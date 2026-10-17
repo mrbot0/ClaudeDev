@@ -1,0 +1,122 @@
+from datetime import datetime
+
+import pytest
+
+from cvt.entries import find_entry, read_entry, validate_entry, write_entry
+from cvt.errors import CvtError
+from cvt.paths import area_path
+
+DEC = {"schema_version": 1, "id": "DEC-0001", "type": "decision", "level": "project",
+       "author": "ArchitectureModeling", "created": "2026-10-17T19:42:05+02:00", "status": "active",
+       "subject": "database-principale", "decision": "PostgreSQL", "reason": "REQ-0014",
+       "impact": "high", "reversible": False}
+
+FND = {"schema_version": 1, "id": "FND-0001", "type": "finding", "level": "project",
+       "author": "Reviewer", "created": "2026-10-17T19:42:05+02:00", "status": "open",
+       "reviewer": "code-reviewer", "severity": "important", "file": "src/a.py", "line": 3,
+       "evidence": "riga 3 divide per zero"}
+
+
+def codes(details):
+    return [d.code for d in details]
+
+
+def test_roundtrip_unicode(tmp_path):
+    p = tmp_path / "DEC-0001.md"
+    write_entry(p, {**DEC, "reason": "perché le transazioni contano 🚀"}, "Note à é")
+    meta, body = read_entry(p)
+    assert meta["reason"] == "perché le transazioni contano 🚀" and body.strip() == "Note à é"
+
+
+def test_roundtrip_datetime_as_iso(tmp_path):
+    p = tmp_path / "DEC-0001.md"
+    write_entry(p, {**DEC, "created": datetime.fromisoformat("2026-10-17T19:42:05+02:00")})
+    assert "2026-10-17T19:42:05+02:00" in p.read_text(encoding="utf-8")
+    meta, _ = read_entry(p)
+    assert validate_entry(meta) == []
+
+
+def test_read_without_frontmatter(tmp_path):
+    p = tmp_path / "x.md"
+    p.write_text("niente frontmatter\n", encoding="utf-8")
+    with pytest.raises(CvtError) as exc:
+        read_entry(p)
+    assert exc.value.code == "SCHEMA_INVALID"
+
+
+def test_valid_decision():
+    assert validate_entry(DEC) == []
+
+
+def test_valid_finding():
+    assert validate_entry(FND) == []
+
+
+def test_naive_date_rejected():
+    d = validate_entry({**DEC, "created": "2026-10-17T19:42:05"})
+    assert len(d) == 1 and d[0].code == "SCHEMA_INVALID" and d[0].where == "created"
+    d = validate_entry({**DEC, "created": datetime(2026, 10, 17, 19, 42)})
+    assert len(d) == 1 and d[0].where == "created"
+
+
+def test_finding_without_evidence():
+    d = validate_entry({**FND, "evidence": ""})
+    assert "EVIDENCE_MISSING" in codes(d)
+
+
+def test_bad_impact():
+    d = validate_entry({**DEC, "impact": "altissimo"})
+    assert codes(d) == ["SCHEMA_INVALID"] and d[0].where == "impact"
+
+
+def test_missing_and_bad_common_fields():
+    d = validate_entry({"type": "nope", "level": "x"})
+    wheres = {x.where for x in d}
+    assert {"schema_version", "id", "type", "level", "author", "created", "status"} <= wheres
+
+
+def test_lesson_confidence_range():
+    base = {**DEC, "id": "LES-0001", "type": "lesson", "signal": "incident", "context": "c",
+            "what_went_wrong": "w", "root_cause": "r", "rule": "r", "evidence": "e",
+            "confidence": 0.5}
+    assert validate_entry(base) == []
+    assert validate_entry({**base, "confidence": 1.5})[0].where == "confidence"
+    assert "EVIDENCE_MISSING" in codes(validate_entry({**base, "evidence": ""}))
+
+
+def test_risk_and_board():
+    risk = {**DEC, "id": "RSK-0001", "type": "risk", "category": "cost",
+            "probability": 3, "impact": 5}
+    assert validate_entry(risk) == []
+    assert validate_entry({**risk, "probability": 6})[0].where == "probability"
+    brd = {**DEC, "id": "BRD-0001", "type": "board", "kind": "claim", "text": "t"}
+    assert validate_entry(brd) == []
+    assert validate_entry({**brd, "kind": "boh"})[0].where == "kind"
+
+
+def test_finding_line_must_be_int():
+    assert validate_entry({**FND, "line": 0})[0].where == "line"
+    assert validate_entry({**FND, "line": True})[0].where == "line"
+
+
+def test_supersedes_unknown(project_root):
+    d = validate_entry({**DEC, "supersedes": ["DEC-0999"]}, project_root)
+    assert codes(d) == ["ID_NOT_FOUND"]
+
+
+def test_supersedes_known(project_root):
+    write_entry(area_path(project_root, "decisioni", create=True) / "DEC-0001.md", DEC)
+    assert validate_entry({**DEC, "id": "DEC-0002", "supersedes": ["DEC-0001"]}, project_root) == []
+
+
+def test_find_entry(project_root):
+    p = area_path(project_root, "decisioni", create=True) / "DEC-0001.md"
+    write_entry(p, DEC)
+    assert find_entry(project_root, "DEC-0001") == p
+    assert find_entry(project_root, "DEC-0042") is None
+
+
+def test_find_entry_general(project_root):
+    p = area_path(project_root, "lezioni", general=True, create=True) / "GLES-0001.md"
+    write_entry(p, {**DEC, "id": "GLES-0001"})
+    assert find_entry(project_root, "GLES-0001") == p
