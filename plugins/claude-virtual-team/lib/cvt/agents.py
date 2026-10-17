@@ -1,0 +1,151 @@
+"""Registro dei 99 agenti del catalogo: gruppo e modello predefinito."""
+
+from cvt.errors import CvtError
+
+# (nome breve, gruppo, modello predefinito della colonna "Modello" del catalogo)
+_CATALOG: tuple[tuple[str, str, str], ...] = (
+    ("EngineeringManager", "manager", "opus"),
+    ("ProductLead", "manager", "sonnet"),
+    ("ArchitectureLead", "manager", "opus"),
+    ("DevelopmentLead", "manager", "sonnet"),
+    ("QualityLead", "manager", "sonnet"),
+    ("DeliveryLead", "manager", "sonnet"),
+    ("PortingLead", "manager", "sonnet"),
+    ("ContextKnowledge", "contesto", "sonnet"),
+    ("DocumentIngestion", "contesto", "haiku"),
+    ("DocumentSynthesis", "contesto", "sonnet"),
+    ("MailArchiveAnalyst", "contesto", "sonnet"),
+    ("KnowledgeCurator", "contesto", "sonnet"),
+    ("LessonsLearned", "contesto", "sonnet"),
+    ("DecisionScribe", "contesto", "sonnet"),
+    ("ProjectReporter", "contesto", "haiku"),
+    ("TeamEvaluator", "contesto", "haiku"),
+    ("RiskRegister", "contesto", "sonnet"),
+    ("RequirementsElicitation", "prodotto", "opus"),
+    ("RequirementsQuality", "prodotto", "opus"),
+    ("UXDesign", "prodotto", "sonnet"),
+    ("Prototyping", "prodotto", "sonnet"),
+    ("FeatureResearch", "prodotto", "opus"),
+    ("ArchitectureModeling", "architettura", "opus"),
+    ("DomainModeling", "architettura", "opus"),
+    ("APIDesign", "architettura", "sonnet"),
+    ("ThreatModeling", "architettura", "opus"),
+    ("TechnologyAdvisor", "architettura", "sonnet"),
+    ("DevilsAdvocate", "architettura", "opus"),
+    ("IaCArchitect", "architettura", "opus"),
+    ("WavePlanner", "sviluppo", "opus"),
+    ("BackendEngineer", "sviluppo", "sonnet"),
+    ("APIEngineer", "sviluppo", "sonnet"),
+    ("FrontendEngineer", "sviluppo", "sonnet"),
+    ("MobileEngineer", "sviluppo", "sonnet"),
+    ("DataEngineer", "sviluppo", "sonnet"),
+    ("IntegrationEngineer", "sviluppo", "sonnet"),
+    ("SecurityEngineer", "sviluppo", "opus"),
+    ("CloudPlatformEngineer", "sviluppo", "sonnet"),
+    ("DependencyManager", "sviluppo", "haiku"),
+    ("DevEnvironment", "sviluppo", "haiku"),
+    ("E2EQuality", "qualita", "sonnet"),
+    ("PlaywrightTest", "qualita", "sonnet"),
+    ("AcceptanceTraceability", "qualita", "sonnet"),
+    ("DynamicSecurityTesting", "qualita", "sonnet"),
+    ("TestData", "qualita", "haiku"),
+    ("CodePorting", "porting", "opus"),
+    ("PlatformPorting", "porting", "sonnet"),
+    ("DatabasePorting", "porting", "sonnet"),
+    ("PortEquivalenceVerifier", "porting", "sonnet"),
+    ("CIPipelineEngineer", "rilascio", "sonnet"),
+    ("DeploymentOrchestrator", "rilascio", "sonnet"),
+    ("InfrastructureProvisioning", "rilascio", "sonnet"),
+    ("ContainerOrchestration", "rilascio", "sonnet"),
+    ("SupplyChainSecurity", "rilascio", "sonnet"),
+    ("ObservabilitySRE", "rilascio", "sonnet"),
+    ("IncidentResponse", "rilascio", "sonnet"),
+    ("CloudCostFinOps", "rilascio", "haiku"),
+    ("SupportTriage", "rilascio", "haiku"),
+    ("TechnicalWriter", "rilascio", "haiku"),
+    ("AIIntegration", "specialisti", "opus"),
+    ("EmbeddedIoT", "specialisti", "sonnet"),
+    ("WebPerformanceSEO", "specialisti", "haiku"),
+    ("ProductAnalytics", "specialisti", "haiku"),
+    ("DesktopEngineer", "specialisti", "sonnet"),
+    ("MLEngineer", "specialisti", "opus"),
+    ("OnPremInfrastructure", "specialisti", "sonnet"),
+    ("BIReporting", "specialisti", "sonnet"),
+    ("BrowserOperator", "browser", "sonnet"),
+    ("BrowserContext", "browser", "haiku"),
+    ("MarketResearch", "business", "sonnet"),
+    ("CompetitiveAnalysis", "business", "sonnet"),
+    ("BusinessEconomics", "business", "opus"),
+    ("BrandMarketingStrategist", "business", "opus"),
+    ("DocumentStudio", "studio", "opus"),
+    ("DataVisualization", "studio", "sonnet"),
+    ("OversightMonitor", "supervisione", "sonnet"),
+    ("InductionAlgorithmic", "pool", "opus"),
+    ("SecuritySAST", "pool", "sonnet"),
+    ("BestPracticeIdiomatic", "pool", "haiku"),
+    ("IntegrationDependencies", "pool", "sonnet"),
+    ("ArchitectureDesignPattern", "pool", "opus"),
+    ("ResourceConcurrency", "pool", "sonnet"),
+    ("TestingRegression", "pool", "sonnet"),
+    ("DocAPIContract", "pool", "haiku"),
+    ("KnowledgeSecurity", "pool", "sonnet"),
+    ("DataEncodingFormat", "pool", "sonnet"),
+    ("LanguageInteroperability", "pool", "opus"),
+    ("DebuggingRCA", "pool", "sonnet"),
+    ("RefactoringSynthesizer", "pool", "opus"),
+    ("PRGitOps", "pool", "haiku"),
+    ("GitBranchConflict", "pool", "sonnet"),
+    ("CICDRelease", "pool", "haiku"),
+    ("PerformanceProfiling", "pool", "sonnet"),
+    ("DatabaseOptimizer", "pool", "sonnet"),
+    ("AccessibilityUX", "pool", "haiku"),
+    ("Localization", "pool", "haiku"),
+    ("ComplianceRegulatory", "pool", "sonnet"),
+    ("LegacyModernization", "pool", "opus"),
+    ("ModelBudgetMeta", "pool", "haiku"),
+)
+
+AGENTS: dict[str, str] = {name: group for name, group, _ in _CATALOG}
+
+DEFAULT_MODELS: dict[str, str] = {name: model for name, _, model in _CATALOG}
+
+# Contano nel limite scheduler.max_developers.
+DEVELOPERS: frozenset[str] = frozenset(
+    {
+        "BackendEngineer",
+        "APIEngineer",
+        "FrontendEngineer",
+        "MobileEngineer",
+        "DataEngineer",
+        "IntegrationEngineer",
+        "SecurityEngineer",
+        "CloudPlatformEngineer",
+        "DependencyManager",
+        "CodePorting",
+        "PlatformPorting",
+        "DatabasePorting",
+        "DesktopEngineer",
+        "EmbeddedIoT",
+        "MLEngineer",
+        "AIIntegration",
+    }
+)
+
+# Modello minimo `sonnet`.
+SECURITY: frozenset[str] = frozenset(
+    {
+        "SecuritySAST",
+        "SecurityEngineer",
+        "ThreatModeling",
+        "KnowledgeSecurity",
+        "SupplyChainSecurity",
+        "DynamicSecurityTesting",
+        "OversightMonitor",
+    }
+)
+
+
+def require_agent(name: str) -> None:
+    """Solleva UNKNOWN_AGENT se `name` non è un agente del catalogo."""
+    if name not in AGENTS:
+        raise CvtError("UNKNOWN_AGENT", f"Agente sconosciuto: {name}")
