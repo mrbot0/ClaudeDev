@@ -24,8 +24,14 @@ def project_root(tmp_path, monkeypatch):
 def run_script():
     """Return a callable running a plugin script and parsing its JSON stdout."""
 
-    def _run(script_rel, *args):
-        env = dict(os.environ)
+    def _run(script_rel, *args, env=None):
+        run_env = dict(os.environ)
+        for key, value in (env or {}).items():
+            if value is None:
+                run_env.pop(key, None)
+            else:
+                run_env[key] = value
+        env = run_env
         env["PYTHONIOENCODING"] = "utf-8"
         proc = subprocess.run(
             [sys.executable, str(PLUGIN_ROOT / script_rel), *args],
