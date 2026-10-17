@@ -177,4 +177,13 @@ def test_cli_claim_conflict_exit_1(project_root, run_script):
     code, out = run_script(SCRIPT, "sync-check", "--agent", "BackendEngineer",
                            "--context-version", "0")
     assert code == 0 and out["status"] == "pass"
-    assert out["details"][0]["code"] == "NEW_BOARD_ITEMS"
+    assert out["details"] == []  # le voci erano tutte proprie
+
+
+def test_sync_check_excludes_own_entries(project_root, monkeypatch):
+    claim(project_root, ["src/a.py"], "W01-T01", "BackendEngineer")  # voce propria (BRD-0001)
+    assert sync_check(project_root, "BackendEngineer", 0) == []
+    monkeypatch.setenv("CVT_NOW", "2026-10-17T11:00:00+02:00")
+    claim(project_root, ["src/b.py"], "W01-T02", "FrontendEngineer")  # voce di un altro, a tutti
+    details = sync_check(project_root, "BackendEngineer", 0)
+    assert [(d.code, d.where) for d in details] == [("NEW_BOARD_ITEMS", "1")]

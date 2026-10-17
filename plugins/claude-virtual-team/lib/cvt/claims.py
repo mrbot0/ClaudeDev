@@ -206,6 +206,8 @@ def sync_check(root: Path, agent: str, context_version: int) -> list[Detail]:
                 continue
             if meta.get("to") not in (None, agent):
                 continue
+            if meta.get("author") == agent:
+                continue  # le proprie voci non contano
             if last_check is None or created > last_check:
                 count += 1
     if count:
