@@ -1,0 +1,39 @@
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture
+def project_root(tmp_path, monkeypatch):
+    """Empty project folder with the CVT_* environment variables set."""
+    root = tmp_path / "project"
+    root.mkdir()
+    monkeypatch.setenv("CVT_PROJECT_ROOT", str(root))
+    monkeypatch.setenv("CVT_GENERAL_MEMORY", str(tmp_path / "general-memory"))
+    monkeypatch.setenv("CVT_NOW", "2026-10-17T10:00:00+02:00")
+    return root
+
+
+@pytest.fixture
+def run_script():
+    """Return a callable running a plugin script and parsing its JSON stdout."""
+
+    def _run(script_rel, *args):
+        env = dict(os.environ)
+        env["PYTHONIOENCODING"] = "utf-8"
+        proc = subprocess.run(
+            [sys.executable, str(PLUGIN_ROOT / script_rel), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+        )
+        return proc.returncode, json.loads(proc.stdout)
+
+    return _run

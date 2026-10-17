@@ -1,0 +1,14 @@
+{
+  "name": "claude-virtual-team-local",
+  "description": "Local marketplace for the Claude Virtual Team plugin",
+  "owner": {
+    "name": "Marco Passaretti"
+  },
+  "plugins": [
+    {
+      "name": "claude-virtual-team",
+      "source": "./plugins/claude-virtual-team",
+      "description": "Claude Virtual Team - multi-agent software engineering team (core)"
+    }
+  ]
+}
