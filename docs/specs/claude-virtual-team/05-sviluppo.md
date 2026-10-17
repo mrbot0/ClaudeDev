@@ -366,3 +366,52 @@ Script:
 |---|---|---|
 | `env-doctor.py` | `--root R` | `TOOL_MISSING`, `VERSION_MISMATCH`, `MCP_UNAVAILABLE`, `MCP_AUTH_REQUIRED` |
 | `devcontainer-build.py` | `--root R` | `BUILD_FAILED`, `START_FAILED` |
+
+---
+
+## 6. Aggiunte della revisione 3
+
+### 6.1 `APIEngineer` [decisione dell'utente]
+
+Segue lo schema comune degli agenti che scrivono codice (sezione 2).
+
+| Voce | Contenuto |
+|---|---|
+| **Scopo** | Implementare le API secondo i contratti di `APIDesign` (REST, gRPC, GraphQL, eventi). |
+| **Quando si attiva** | Task con endpoint o operazioni di contratto nelle wave. |
+| **Skill** | `team-protocol`, `dev-tracking`, `coordination-board`, `induction-method`, `api-engineering`. |
+| **Deterministico** | `contract-test.py`, `openapi-lint.py`, `api-breaking.py`, `api-impl-check.py`. |
+| **Modelli** | `haiku`–`opus`, predefinito `sonnet`. |
+| **Criteri di fine** | Ogni operazione del contratto ha implementazione e test (`api-impl-check.py` `pass`); test di contratto verdi; nessuna modifica incompatibile non approvata; documentazione generata dal contratto. |
+| **Limiti** | Non cambia il contratto (lo chiede ad `ArchitectureLead`); la logica di business resta a `BackendEngineer`. |
+
+```yaml
+---
+name: api-engineer
+description: API specialist of the Claude Virtual Team - implements REST, gRPC, GraphQL and event endpoints from APIDesign contracts with input validation, RFC 9457 errors, versioning, pagination, idempotency, auth and rate limits, generated docs and contract tests, test first.
+tools: Read, Grep, Glob, Bash, Write, Edit
+disallowedTools: Agent
+model: sonnet
+skills:
+  - team-protocol
+  - dev-tracking
+  - coordination-board
+  - induction-method
+  - api-engineering
+---
+```
+
+### 6.2 Metodo di induzione sempre applicato in sviluppo [decisione dell'utente]
+
+Tutti gli sviluppatori (e gli agenti di porting) precaricano la skill `induction-method`: aggiungere `induction-method` alla lista `skills` di ogni frontmatter di questo file. Durante la scrittura, per ogni ciclo o ricorsione:
+1. **Invariante**: cosa resta vero dopo k passi.
+2. **Caso base**: vale prima del primo passo (e per input vuoti o di un elemento).
+3. **Passo induttivo**: se vale dopo k passi, vale dopo k+1.
+4. **Terminazione**: perché il ciclo finisce e cosa garantisce l'invariante alla fine.
+5. **Complessità**: tempo e spazio; se un passo riscandisce i precedenti (O(N²)), cercare uno stato portato avanti (insieme, mappa, accumulatore), ma applicando le regole anti-over-engineering (N piccolo e limitato → la soluzione semplice va bene).
+
+I test corrispondono al caso base, ai casi limite dell'invariante e alla terminazione. Per i task marcati dal `WavePlanner` (cicli, ricorsioni, algoritmi su collezioni) il report contiene invariante, caso base, passo e complessità, controllati da `induction-notes-check.py` (codici `INVARIANT_MISSING`, `COMPLEXITY_MISSING`). `InductionAlgorithmic` resta il revisore che verifica il ragionamento dopo il codice.
+
+### 6.3 Brief delle buone pratiche nella lettura obbligatoria [decisione dell'utente]
+
+La skill `dev-tracking` (4.1) aggiunge alla lettura obbligatoria il file `stato/wave/<W>-buone-pratiche-<linguaggio>.md` prodotto da `BestPracticeIdiomatic` all'inizio della wave. Lo sviluppatore lo legge prima di iniziare e ne tiene presenti le regole per tutto il task; `report-check.py` richiede nel report la riga "Brief delle buone pratiche letto: <file>".

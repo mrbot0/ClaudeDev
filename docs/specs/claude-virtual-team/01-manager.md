@@ -641,3 +641,51 @@ Mai rilanciare lo stesso agente con lo stesso modello e nessun cambiamento.
 | "Questo rilievo è sicuramente sbagliato, lo scarto" | Si valuta solo al limite e sempre con ruling registrato |
 | "Avvio tutti i revisori, così non ne manca nessuno" | La tabella dei revisori esiste per non sprecare posti e token |
 | "L'utente approverebbe di sicuro" | Le approvazioni obbligatorie non si deducono |
+
+---
+
+## 5. Supervisione: `OversightMonitor` (revisione 3) [decisione dell'utente]
+
+| Voce | Contenuto |
+|---|---|
+| **Gruppo / responsabile** | Supervisione / riporta **direttamente all'utente** (non all'`EngineeringManager`) |
+| **Scopo** | Monitoraggio avanzato e indipendente di ciò che fanno `EngineeringManager` e i responsabili. |
+| **Quando si attiva** | Chiusura di ogni fase e di ogni wave; eventi critici: avvio di un'azione in produzione, budget oltre l'80%, `BLOCKED` ripetuto sullo stesso task, cicli di correzione oltre il 3° giro; comando `status` (riepilogo dell'audit). Avviato dallo scheduler in automatico su questi eventi: l'`EngineeringManager` non può saltarlo. |
+| **Input** | `stato/scheduler.json`, registri delle wave, voci `MSEL`, approvazioni `APR`, ruling `RUL`, rilievi, budget, configurazioni (`profiles.yaml`, `routing.yaml`, `models.yaml`, `parametri.yaml`). |
+| **Output** | `stato/supervisione/audit-<fase o wave>.md`; avvisi all'utente; eventuale **fermo del flusso** (`stato/supervisione/halt.json`). |
+| **Skill** | Precaricate: `team-protocol`, `oversight`. |
+| **Strumenti** | `Read`, `Grep`, `Glob`, `Bash` (solo script). `disallowedTools: Agent, Edit, Write`. |
+| **Strumenti deterministici** | `oversight-audit.py`, `anomaly-check.py`, `flow-halt.py`. |
+| **Modelli** | `sonnet`–`opus`, predefinito `sonnet` (minimo `sonnet`). |
+| **Criteri di fine** | Audit scritto; avvisi consegnati; fermo impostato solo per violazioni critiche. |
+| **Limiti** | Non corregge il lavoro dei manager e non prende decisioni al loro posto; non rimuove da solo un fermo (lo rimuove l'utente con il comando `resume`). |
+
+**Regole controllate da `oversight-audit.py`** (codici):
+| Regola | Codice | Gravità |
+|---|---|---|
+| più agenti attivi del limite o più sviluppatori del limite | `LIMIT_VIOLATED` | importante |
+| fase chiusa senza gate superato | `GATE_SKIPPED` | critica |
+| azione in produzione senza `APR` positiva | `PROD_WITHOUT_APPROVAL` | critica (fermo) |
+| revisori diversi da quelli della tabella senza ruling | `ROUTING_DEVIATION` | importante |
+| sicurezza o bug hunting avviati prima del completamento del codice della wave | `SEQUENCE_VIOLATION` | importante |
+| responsabile rimasto attivo mentre i suoi agenti lavoravano | `LEAD_STAYED_ACTIVE` | minore |
+| modello fuori dalla gamma dell'agente o sotto i pavimenti di sicurezza | `MODEL_OUT_OF_RANGE` | importante |
+| decisione su un conflitto senza `RUL` registrato | `UNRECORDED_RULING` | importante |
+| budget oltre il limite senza approvazione | `BUDGET_EXCEEDED` | importante |
+
+**Anomalie rilevate da `anomaly-check.py`**: `FIX_LOOP_NOT_CONVERGING` (≥ 3 giri sullo stesso task), `REPEATED_BLOCKED` (≥ 2 `BLOCKED` sullo stesso task), `STALE_AGENT` (riuso di `progress.py now`), `HIGH_REWORK` (file modificati da più task della stessa wave oltre la soglia).
+
+**Fermo del flusso**: `flow-halt.py set --reason R --code C` scrive `halt.json`; `scheduler.py next` restituisce un elenco vuoto con codice `FLOW_HALTED` finché il fermo è presente; `flow-halt.py clear` viene eseguito solo dal comando `resume` dopo la decisione dell'utente.
+
+```yaml
+---
+name: oversight-monitor
+description: Independent supervision layer of the Claude Virtual Team - audits what the Engineering Manager and leads do (limits, gates, approvals, reviewer routing, sequencing, model ranges, rulings, budget), detects anomalies, reports directly to the user and halts the flow on critical violations.
+tools: Read, Grep, Glob, Bash
+disallowedTools: Agent, Edit, Write
+model: sonnet
+skills:
+  - team-protocol
+  - oversight
+---
+```

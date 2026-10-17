@@ -953,6 +953,7 @@ File generale: `~/.claude/team-memory/calibrazione/parametri.yaml`. Il progetto 
 | `calibration.ema_alpha` | 0.3 | 0.1 | 0.6 | no |
 | `prototyping.max_files` | 15 | 5 | 40 | no |
 | `technology.eol_warning_months` | 12 | 3 | 24 | no |
+| `practice_brief.max_lines` | 80 | 30 | 200 | no |
 | `porting.float_tolerance` | 1e-9 | 1e-12 | 1e-3 | no |
 | `porting.inputs_per_module` | 200 | 50 | 2000 | no |
 | `deploy.max_error_rate_increase` | 0.5 (punti %) | 0.1 | 2.0 | sì (verso più basso) |
@@ -1133,7 +1134,11 @@ agents:
   SecuritySAST:           {min: sonnet, default: sonnet, max: opus}   # la sicurezza non scende sotto sonnet
   BrowserOperator:        {min: sonnet, default: sonnet, max: opus}
   BrowserContext:         {min: haiku,  default: haiku,  max: sonnet}
-  # … una riga per ognuno degli 88 agenti; il predefinito coincide con la colonna "Modello" del catalogo
+  APIEngineer:            {min: haiku,  default: sonnet, max: opus}
+  IaCArchitect:           {min: sonnet, default: opus,   max: opus}
+  FeatureResearch:        {min: sonnet, default: opus,   max: opus}
+  OversightMonitor:       {min: sonnet, default: sonnet, max: opus}   # supervisione: mai sotto sonnet
+  # … una riga per ognuno dei 99 agenti; il predefinito coincide con la colonna "Modello" del catalogo
 task_types:                          # spostamento del predefinito per tipo di compito (in livelli: -1, 0, +1)
   mechanical_edit: -1                # modifica meccanica, es. stessa correzione su più file
   implement_from_plan: -1            # il piano contiene firme, test e valori esatti

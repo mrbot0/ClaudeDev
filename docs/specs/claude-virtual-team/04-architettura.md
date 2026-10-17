@@ -365,3 +365,36 @@ Script:
 ### 3.6 `devils-advocate`
 
 Sezioni: domande guida (tabella 2.6); formato dell'obiezione (affermazione, perché preoccupa, gravità, prova che la risolverebbe); limiti (3-5 obiezioni, niente obiezioni generiche, niente ripetizioni di ADR risolti). Nessuno script.
+
+---
+
+## 4. Aggiunte della revisione 3: `IaCArchitect` [decisione dell'utente]
+
+| Voce | Contenuto |
+|---|---|
+| **Gruppo / responsabile** | Architettura / `ArchitectureLead` |
+| **Scopo** | Progettare l'infrastruttura come codice: strumento, moduli, stato, ambienti, convenzioni, policy-as-code, flusso di applicazione. |
+| **Quando si attiva** | Fase `architettura` quando l'infrastruttura è gestita come codice (cloud o on-premise); porting di cloud; revisione dell'IaC esistente su richiesta. |
+| **Input** | Requisiti di qualità, architettura, scelte di `CloudPlatformEngineer`, vincoli dell'utente (strumenti imposti), IaC esistente. |
+| **Output** | `progetto/architettura/iac.md` (progetto IaC), ADR sullo strumento, moduli di riferimento in `progetto/architettura/iac-esempi/`, regole policy-as-code. |
+| **Skill** | Precaricate: `team-protocol`, `iac-architecture`. Su richiesta: `cloud-platform`, `technology-advisory`, `mcp-usage` (Terraform MCP). |
+| **Strumenti** | `Read`, `Grep`, `Glob`, `Bash`, `Write` (in `progetto/architettura/`). `disallowedTools: Agent, Edit`. |
+| **Deterministico** | `iac-structure-check.py` (struttura dei moduli, versioni dei provider e dei moduli fissate, stato remoto con blocco e cifratura, separazione degli ambienti, etichette obbligatorie), `terraform validate` / `tflint` sui moduli di riferimento, `conftest test` sulle policy. |
+| **Modelli** | `sonnet`–`opus`, predefinito `opus`. |
+| **Criteri di fine** | Progetto approvato con l'architettura; moduli di riferimento validi; policy testate. |
+| **Limiti** | Non applica infrastruttura (lo fa `InfrastructureProvisioning` nel rilascio); nessun segreto nei moduli. |
+
+**Scelta dello strumento** (con `TechnologyAdvisor`): Terraform/OpenTofu come default multi-cloud; Pulumi se il team preferisce linguaggi di programmazione; CloudFormation/CDK, Bicep o Deployment Manager se il progetto è legato a un solo cloud e l'utente lo preferisce; Ansible per la configurazione dei server.
+
+```yaml
+---
+name: iac-architect
+description: Infrastructure-as-code architect of the Claude Virtual Team - Terraform/OpenTofu, Pulumi, CloudFormation/CDK, Bicep, Deployment Manager and Ansible - designing module structure, protected remote state, environments, conventions, policy-as-code and the plan-review-apply flow during architecture.
+tools: Read, Grep, Glob, Bash, Write
+disallowedTools: Agent, Edit
+model: opus
+skills:
+  - team-protocol
+  - iac-architecture
+---
+```

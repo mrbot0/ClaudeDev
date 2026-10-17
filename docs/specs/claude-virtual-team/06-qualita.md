@@ -308,3 +308,15 @@ Sezioni: generazione dallo schema con seed fisso; distribuzioni realistiche; cas
 |---|---|---|
 | `gen-data.py` | `--schema S --seed N --rows R [--edge-cases]` | `SCHEMA_INVALID` |
 | `pii-scan.py` | `--path P` | `PII_FOUND` (blocca la consegna) |
+
+---
+
+## 5. Aggiunta della revisione 3: brief delle buone pratiche [decisione dell'utente]
+
+`BestPracticeIdiomatic` non interviene più solo dopo il codice: **a inizio di ogni wave** prepara per ogni linguaggio e framework dei task il brief `stato/wave/<W>-buone-pratiche-<linguaggio>.md` con la skill `practice-brief`:
+- pratiche del catalogo pertinenti ai task della wave (linguaggio, framework, tag come `pagamenti` o `async`), con esempio giusto e sbagliato;
+- lezioni attive collegate;
+- convenzioni del progetto (dal `codebase_fingerprinter`);
+- lunghezza massima `practice_brief.max_lines` (default 80), per essere tenuto davvero in memoria durante la scrittura.
+
+Script: `practice-brief.py --wave W --lang L` (codici `NO_PRACTICES_FOR_LANG` come avviso, `CATALOG_MISSING`), `brief-size.py` (`BRIEF_TOO_LONG`). Il brief viene citato nel brief di ogni task da `task-brief.py`. A fine wave il revisore verifica la conformità alle stesse pratiche (rapporto di conformità, 13.7 del documento principale). Precaricate aggiornate: `BestPracticeIdiomatic` → `team-protocol`, `review-protocol`, `review-best-practices`, `practice-brief`.

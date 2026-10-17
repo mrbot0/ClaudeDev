@@ -372,9 +372,9 @@ def test_find_entry(project_root): ...  # scritto in progetto/decisioni/DEC-0001
 **Interfaces:**
 - Consumes: `paths`, `CvtError`.
 - Produces:
-  - `agents.AGENTS: dict[str, str]`: nome breve → gruppo, per **tutti i 95 agenti** del catalogo (sezione 4 del documento principale + i 24 della v4.1.0). Gruppi: `manager`, `contesto`, `prodotto`, `architettura`, `sviluppo`, `qualita`, `pool`, `porting`, `rilascio`, `specialisti`, `browser`, `business`, `studio`.
-  - `agents.DEVELOPERS: frozenset[str]` (contano nel limite `scheduler.max_developers`): `BackendEngineer`, `FrontendEngineer`, `MobileEngineer`, `DataEngineer`, `IntegrationEngineer`, `SecurityEngineer`, `CloudPlatformEngineer`, `DependencyManager`, `CodePorting`, `PlatformPorting`, `DatabasePorting`, `DesktopEngineer`, `EmbeddedIoT`, `MLEngineer`, `AIIntegration`.
-  - `agents.SECURITY: frozenset[str]` (modello minimo `sonnet`): `SecuritySAST`, `SecurityEngineer`, `ThreatModeling`, `KnowledgeSecurity`, `SupplyChainSecurity`, `DynamicSecurityTesting`.
+  - `agents.AGENTS: dict[str, str]`: nome breve → gruppo, per **tutti i 99 agenti** del catalogo (sezione 4 del documento principale + i 24 della v4.1.0). Gruppi: `manager`, `contesto`, `prodotto`, `architettura`, `sviluppo`, `qualita`, `pool`, `porting`, `rilascio`, `specialisti`, `browser`, `business`, `studio`, `supervisione`.
+  - `agents.DEVELOPERS: frozenset[str]` (contano nel limite `scheduler.max_developers`): `BackendEngineer`, `APIEngineer`, `FrontendEngineer`, `MobileEngineer`, `DataEngineer`, `IntegrationEngineer`, `SecurityEngineer`, `CloudPlatformEngineer`, `DependencyManager`, `CodePorting`, `PlatformPorting`, `DatabasePorting`, `DesktopEngineer`, `EmbeddedIoT`, `MLEngineer`, `AIIntegration`.
+  - `agents.SECURITY: frozenset[str]` (modello minimo `sonnet`): `SecuritySAST`, `SecurityEngineer`, `ThreatModeling`, `KnowledgeSecurity`, `SupplyChainSecurity`, `DynamicSecurityTesting`, `OversightMonitor`.
   - `agents.require_agent(name: str) -> None`: nome sconosciuto → `CvtError("UNKNOWN_AGENT", ...)`.
   - `defaults.DEFAULT_PARAMETERS: dict[str, object]`: **tutte** le righe della tabella 12.2 del file 00 con il valore iniziale (le liste lessicali come liste di stringhe). La riga `models.weights.*` diventa le 7 chiavi `models.weights.files`, `.cross_module`, `.open_design`, `.risk_tags`, `.context_size`, `.history`, `.novelty` con i valori di `MODEL_WEIGHTS`; i valori con unità (es. `0.5 (punti %)`) si salvano come numero (`0.5`).
   - `defaults.LOCAL_OVERRIDES = {"scheduler.max_active": 3, "scheduler.max_developers": 2, "context.slice_max_tokens.default": 6000, "wave.max_tasks": 3, "fix_loop.max_rounds": 7}`.
@@ -389,9 +389,9 @@ def test_find_entry(project_root): ...  # scritto in progetto/decisioni/DEC-0001
 - [ ] **Step 1: Test**
 
 ```python
-def test_registry_has_95_agents():
+def test_registry_has_99_agents():
     from cvt.agents import AGENTS
-    assert len(AGENTS) == 95
+    assert len(AGENTS) == 99
     assert AGENTS["EngineeringManager"] == "manager" and AGENTS["SecuritySAST"] == "pool"
 
 def test_parameters_default_and_local(project_root):

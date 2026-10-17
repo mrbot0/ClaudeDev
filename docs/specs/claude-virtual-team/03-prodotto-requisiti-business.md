@@ -512,3 +512,53 @@ Script `idea-log.py`:
 | `add` | `--title T --origin utente/proposta --inspiration URL --impact 1-5 --effort 1-5` | `INSPIRATION_MISSING` (per le idee proposte ispirate a fonti esterne) |
 | `rank` | — | idee ordinate per punteggio (pesi in `parametri.yaml`) |
 | `similar` | — | idee quasi uguali da unire |
+
+---
+
+## 6. Aggiunte della revisione 3
+
+### 6.1 `FeatureResearch` [decisione dell'utente]
+
+| Voce | Contenuto |
+|---|---|
+| **Gruppo / responsabile** | Prodotto / `ProductLead` |
+| **Scopo** | Analizzare l'as-is e valutare quali funzioni sono necessarie e quali sarebbe meglio inserire, a livello UX e backend. |
+| **Quando si attiva** | `new-project` su un sistema o prodotto esistente; `feature` e `port`; su richiesta. Prima di `RequirementsElicitation`, così le proposte diventano domande dell'intervista. |
+| **Input** | Indice del codice (`ContextKnowledge`), interfaccia in esecuzione (Playwright MCP, o `BrowserOperator` su richiesta), documenti, requisiti esistenti, matrice dei concorrenti (se `CompetitiveAnalysis` è stato richiesto), lezioni. |
+| **Output** | `progetto/ricerca/as-is.md` (inventario UX e backend), `progetto/ricerca/funzioni.md` con due elenchi: **necessarie** e **consigliate**, ciascuna con motivazione, prova, valore, sforzo, priorità; candidati requisiti. |
+| **Skill** | Precaricate: `team-protocol`, `feature-research`, `untrusted-content`. Su richiesta: `ideation`, `mcp-usage`. |
+| **Strumenti** | `Read`, `Grep`, `Glob`, `Bash`, `Write` (in `progetto/ricerca/`); MCP Playwright. `disallowedTools: Agent, Edit`. |
+| **Deterministico** | `feature-inventory.py` (endpoint, rotte, schermate, componenti, comandi dal codice), `feature-gap.py` (inventario ↔ requisiti ↔ matrice dei concorrenti: funzioni richieste ma assenti, presenti ma non richieste, comuni nel mercato ma assenti), `idea-log.py` (riuso). |
+| **Modelli** | `sonnet`–`opus`, predefinito `opus`. |
+| **Criteri "necessaria"** | requisito non coperto; funzione rotta o incompleta; rischio di sicurezza o di dati; obbligo normativo; funzione presente in tutti i concorrenti (se l'analisi esiste). |
+| **Criteri "consigliata"** | valore per l'utente dimostrabile; vantaggio competitivo; semplificazione di flussi; riduzione dei costi operativi. |
+| **Limiti** | Non scrive requisiti (li propone); nessuna proposta senza prova (file, schermata, fonte o dato). |
+
+```yaml
+---
+name: feature-research
+description: Research agent of the Claude Virtual Team - analyzes the as-is system (code index, running UI, documents, competitor matrix when available) and lists which UX and backend functions are necessary and which would be better to add, each with evidence, value, effort and priority, as candidate requirements.
+tools: Read, Grep, Glob, Bash, Write
+disallowedTools: Agent, Edit
+model: opus
+skills:
+  - team-protocol
+  - feature-research
+  - untrusted-content
+---
+```
+
+### 6.2 `UXDesign` — librerie di frontend [decisione dell'utente]
+
+Il workflow di `UXDesign` (2.3) aggiunge, dopo i wireframe, la **valutazione delle librerie e dei plugin di frontend** con la skill `frontend-libraries`:
+
+| Criterio | Fonte o metodo |
+|---|---|
+| Maturità e manutenzione | `registry-check.py`: ultima versione, frequenza dei rilasci |
+| Accessibilità | documentazione della libreria, componenti con supporto ARIA e tastiera |
+| Peso | `bundle-size.py` sulla build di prova |
+| Licenza | `license-check.py` |
+| Compatibilità | framework e versione del progetto |
+| Modernità e competitività | confronto con le interfacce dei concorrenti (se analizzate) e con i pattern correnti |
+
+Le librerie scelte entrano nel design system e nei prototipi; la scelta finale è una decisione `DEC` collegata al `TechnologyAdvisor`. Precaricate aggiornate: `UXDesign` → `team-protocol`, `ux-design`, `frontend-libraries`.
