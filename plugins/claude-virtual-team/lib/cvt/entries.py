@@ -92,6 +92,10 @@ def _blank(value) -> bool:
     return False
 
 
+def _in(value, allowed) -> bool:
+    return isinstance(value, str) and value in allowed
+
+
 def _is_int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -104,7 +108,7 @@ def _need(meta: dict, field: str, out: list) -> bool:
 
 
 def _need_enum(meta: dict, field: str, allowed: set, out: list) -> None:
-    if _need(meta, field, out) and meta[field] not in allowed:
+    if _need(meta, field, out) and not _in(meta[field], allowed):
         out.append(_bad(field, f"valore non ammesso {meta[field]!r}; attesi: {sorted(allowed)}"))
 
 
@@ -132,7 +136,7 @@ def _common(meta: dict, out: list) -> None:
     entry_id = meta.get("id")
     if not isinstance(entry_id, str) or not ID_PATTERN.match(entry_id):
         out.append(_bad("id", f"formato non valido {entry_id!r}"))
-    if meta.get("type") not in TYPES:
+    if not _in(meta.get("type"), TYPES):
         out.append(_bad("type", f"tipo non ammesso {meta.get('type')!r}"))
     if meta.get("level") not in ("project", "general"):
         out.append(_bad("level", "deve essere 'project' o 'general'"))
@@ -180,7 +184,7 @@ def _specific(meta: dict, out: list) -> None:
         if not _is_int(meta.get("line")) or meta["line"] < 1:
             out.append(_bad("line", "intero maggiore o uguale a 1"))
         _need_evidence(meta, out)
-        if meta.get("status") not in FINDING_STATUSES:
+        if not _in(meta.get("status"), FINDING_STATUSES):
             out.append(_bad("status", f"valore non ammesso {meta.get('status')!r}"))
     elif t == "board":
         _need_enum(meta, "kind", BOARD_KINDS, out)

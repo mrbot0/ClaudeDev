@@ -120,3 +120,12 @@ def test_find_entry_general(project_root):
     p = area_path(project_root, "lezioni", general=True, create=True) / "GLES-0001.md"
     write_entry(p, {**DEC, "id": "GLES-0001"})
     assert find_entry(project_root, "GLES-0001") == p
+
+
+def test_unhashable_values_do_not_raise():
+    d = validate_entry({**DEC, "type": ["decision"]})
+    assert any(x.where == "type" and x.code == "SCHEMA_INVALID" for x in d)
+    d = validate_entry({**DEC, "impact": ["high"]})
+    assert [x.where for x in d] == ["impact"]
+    d = validate_entry({**FND, "status": {"a": 1}})
+    assert any(x.where == "status" and x.code == "SCHEMA_INVALID" for x in d)
