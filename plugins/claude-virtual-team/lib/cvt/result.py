@@ -61,7 +61,7 @@ def _error_result(tool, version, code, message, status=Status.ERROR) -> Result:
 
 
 def _emit(result: Result) -> None:
-    data = json.dumps(result.to_dict(), ensure_ascii=False)
+    data = json.dumps(result.to_dict(), ensure_ascii=False, default=str)
     out = sys.stdout
     try:
         out.buffer.write((data + "\n").encode("utf-8"))
@@ -85,6 +85,15 @@ def run_cli(tool: str, version: str, parser: argparse.ArgumentParser,
         try:
             args = parser.parse_args(argv)
             result = handler(args)
+            if not isinstance(result, Result):
+                raise TypeError(
+                    f"il gestore ha restituito {type(result).__name__} invece di Result")
+            result.to_dict()  # verifica anticipata della forma
+        except SystemExit as e:
+            if e.code in (0, None):  # --help / --version: comportamento argparse
+                raise
+            result = _error_result(tool, version, "ARGS_INVALID",
+                                   "argomenti non validi (vedi stderr)")
         except _ArgsInvalid as e:
             print(f"{parser.prog}: errore: {e}", file=sys.stderr)
             result = _error_result(tool, version, "ARGS_INVALID",

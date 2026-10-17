@@ -88,3 +88,37 @@ def test_non_ascii_not_escaped(capsys):
             lambda a: Result("demo", "1.0.0", Status.PASS, "perché è così"), argv=[])
     raw = capsys.readouterr().out
     assert "perché è così" in raw
+
+
+def test_subparser_error_is_args_invalid(capsys):
+    p = argparse.ArgumentParser()
+    sub = p.add_subparsers(dest="cmd", required=True)
+    go = sub.add_parser("go")
+    go.add_argument("--n", required=True)
+    code = run_cli("demo", "1.0.0", p, lambda a: Result("demo", "1.0.0", Status.PASS, "ok"),
+                   argv=["go"])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+
+
+def test_missing_subcommand_is_args_invalid(capsys):
+    p = argparse.ArgumentParser()
+    p.add_subparsers(dest="cmd", required=True).add_parser("go")
+    code = run_cli("demo", "1.0.0", p, lambda a: None, argv=[])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+
+
+def test_handler_returning_none_is_internal_error(capsys):
+    code = run_cli("demo", "1.0.0", argparse.ArgumentParser(), lambda a: None, argv=[])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 2 and out["details"][0]["code"] == "INTERNAL_ERROR"
+
+
+def test_non_serializable_extra_does_not_crash(capsys):
+    from pathlib import Path
+    code = run_cli("demo", "1.0.0", argparse.ArgumentParser(),
+                   lambda a: Result("demo", "1.0.0", Status.PASS, "ok", extra={"p": Path("a/b")}),
+                   argv=[])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0 and out["p"] == str(Path("a/b"))
