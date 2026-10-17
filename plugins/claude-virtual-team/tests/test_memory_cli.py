@@ -175,3 +175,21 @@ def test_reindex_lists_entries(project_root, run_script, tmp_path):
     # una seconda esecuzione non include l'indice stesso
     code, out = run_script(SCRIPT, "reindex", "--area", "decisioni")
     assert out["count"] == 2
+
+
+def test_read_slice_warns_on_corrupt_pack(project_root, run_script):
+    packs = project_root / ".team-memory/contesto/pacchetti"
+    _entry(project_root, "contesto/pacchetti", "CTX-0001", type="context", version=2)
+    (packs / "CTX-0002.md").write_text("niente frontmatter", encoding="utf-8")
+    code, out = run_script(SCRIPT, "read-slice", "--agent", "BackendEngineer")
+    assert code == 0 and out["context_version"] == 2
+    assert any(d["severity"] == "warning" and "CTX-0002.md" in d["where"]
+               for d in out["details"])
+
+
+def test_read_slice_all_corrupt_names_files(project_root, run_script):
+    packs = project_root / ".team-memory/contesto/pacchetti"
+    packs.mkdir(parents=True)
+    (packs / "CTX-0001.md").write_text("rotto", encoding="utf-8")
+    code, out = run_script(SCRIPT, "read-slice", "--agent", "BackendEngineer")
+    assert code == 3 and "CTX-0001.md" in out["summary"]

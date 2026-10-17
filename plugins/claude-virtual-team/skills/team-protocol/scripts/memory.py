@@ -226,14 +226,17 @@ def cmd_reindex(args, root):
 
 def cmd_read_slice(args, root):
     agents.require_agent(args.agent)
-    found, _ = _scan(paths.area_path(root, "pacchetti"))
+    found, warnings = _scan(paths.area_path(root, "pacchetti"))
     packs = [(f, m) for f, m in found
              if f.name.startswith("CTX-") and isinstance(m.get("version"), int)]
     if not packs:
-        raise CvtError("CONTEXT_MISSING", "Nessun pacchetto di contesto disponibile",
-                       status="not_run")
+        msg = "Nessun pacchetto di contesto disponibile"
+        if warnings:
+            msg += "; pacchetti illeggibili: " + ", ".join(
+                Path(w.where).name for w in warnings if w.where)
+        raise CvtError("CONTEXT_MISSING", msg, status="not_run")
     f, meta = max(packs, key=lambda p: p[1]["version"])
-    return Result(TOOL, VERSION, Status.PASS, f"Pacchetto di contesto v{meta['version']}", [],
+    return Result(TOOL, VERSION, Status.PASS, f"Pacchetto di contesto v{meta['version']}", warnings,
                   extra={"path": str(f), "context_version": meta["version"]})
 
 
