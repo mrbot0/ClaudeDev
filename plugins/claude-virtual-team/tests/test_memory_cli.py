@@ -1,0 +1,177 @@
+import json
+
+import yaml
+
+SCRIPT = "skills/team-protocol/scripts/memory.py"
+
+
+def _yaml(tmp_path, name, data):
+    f = tmp_path / name
+    f.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return f
+
+
+def _decision(**over):
+    d = {"author": "ArchitectureModeling", "status": "active", "subject": "db",
+         "decision": "PostgreSQL", "reason": "REQ-0014", "impact": "high",
+         "reversible": False}
+    d.update(over)
+    return d
+
+
+def _entry(root, area, entry_id, **meta):
+    from cvt.entries import write_entry
+    base = {"schema_version": 1, "id": entry_id, "level": "project",
+            "created": "2026-10-17T10:00:00+02:00", "author": "BackendEngineer",
+            "status": "active"}
+    base.update(meta)
+    write_entry(root / ".team-memory" / area / f"{entry_id}.md", base)
+
+
+def test_decision_add_assigns_id(project_root, run_script, tmp_path):
+    f = _yaml(tmp_path, "d.yaml", _decision())
+    code, out = run_script(SCRIPT, "decision-add", "--type", "decision", "--file", str(f))
+    assert code == 0 and out["id"] == "DEC-0001"
+    target = project_root / ".team-memory/progetto/decisioni/DEC-0001.md"
+    assert target.exists()
+    text = target.read_text(encoding="utf-8")
+    assert "schema_version: 1" in text and "level: project" in text
+    assert "created: '2026-10-17T10:00:00+02:00'" in text or "2026-10-17T10:00:00+02:00" in text
+
+
+def test_decision_add_invalid_writes_nothing(project_root, run_script, tmp_path):
+    bad = _decision()
+    del bad["impact"]
+    f = _yaml(tmp_path, "d.yaml", bad)
+    code, out = run_script(SCRIPT, "decision-add", "--type", "decision", "--file", str(f))
+    assert code == 1 and out["status"] == "fail"
+    assert any(d["code"] == "SCHEMA_INVALID" for d in out["details"])
+    folder = project_root / ".team-memory/progetto/decisioni"
+    assert not folder.exists() or list(folder.iterdir()) == []
+    # un file non valido non consuma l'ID
+    good = _yaml(tmp_path, "g.yaml", _decision())
+    code, out = run_script(SCRIPT, "decision-add", "--type", "decision", "--file", str(good))
+    assert code == 0 and out["id"] == "DEC-0001"
+
+
+def test_next_id_and_unknown_prefix(project_root, run_script):
+    code, out = run_script(SCRIPT, "next-id", "DEC")
+    assert code == 0 and out["id"] == "DEC-0001"
+    code, out = run_script(SCRIPT, "next-id", "ZZZ")
+    assert code == 2 and out["details"][0]["code"] == "PREFIX_UNKNOWN"
+
+
+def test_propose_sets_proposed(project_root, run_script, tmp_path):
+    f = _yaml(tmp_path, "b.yaml", {"type": "board", "author": "BackendEngineer",
+                                   "kind": "announce", "text": "pronto ✓ caffè"})
+    code, out = run_script(SCRIPT, "propose", "--area", "bacheca", "--file", str(f))
+    assert code == 0 and out["id"] == "BRD-0001"
+    text = (project_root / ".team-memory/bacheca/BRD-0001.md").read_text(encoding="utf-8")
+    assert "status: proposed" in text and "caffè" in text
+
+
+def test_propose_errors(project_root, run_script, tmp_path):
+    f = _yaml(tmp_path, "b.yaml", {"type": "board"})
+    code, out = run_script(SCRIPT, "propose", "--area", "nope", "--file", str(f))
+    assert code == 2 and out["details"][0]["code"] == "AREA_UNKNOWN"
+    f2 = _yaml(tmp_path, "s.yaml", {"type": "source"})
+    code, out = run_script(SCRIPT, "propose", "--area", "fonti", "--file", str(f2))
+    assert code == 2 and out["details"][0]["code"] == "SCHEMA_INVALID"
+    code, out = run_script(SCRIPT, "propose", "--area", "bacheca", "--file", str(f))
+    assert code == 1 and out["status"] == "fail"
+
+
+def test_validate(project_root, run_script, tmp_path):
+    _entry(project_root, "progetto/decisioni", "DEC-0001", type="decision", **{
+        k: v for k, v in _decision().items() if k not in ("author", "status")})
+    path = project_root / ".team-memory/progetto/decisioni/DEC-0001.md"
+    code, out = run_script(SCRIPT, "validate", str(path))
+    assert code == 0
+    _entry(project_root, "progetto/decisioni", "DEC-0002", type="decision", subject="x")
+    code, out = run_script(SCRIPT, "validate",
+                           str(project_root / ".team-memory/progetto/decisioni/DEC-0002.md"))
+    assert code == 1 and out["details"]
+
+
+def test_status_report_missing_report(project_root, run_script, tmp_path):
+    f = tmp_path / "s.json"
+    f.write_text(json.dumps({"agent": "BackendEngineer", "task": "W03-T02", "status": "DONE",
+                             "summary": "ok", "report_path": "nope.md"}), encoding="utf-8")
+    code, out = run_script(SCRIPT, "status-report", "--file", str(f))
+    assert code == 1 and out["details"][0]["code"] == "REPORT_MISSING"
+
+
+def test_status_report_valid_and_invalid(project_root, run_script, tmp_path):
+    (project_root / "r.md").write_text("x", encoding="utf-8")
+    f = tmp_path / "s.json"
+    f.write_text(json.dumps({"agent": "BackendEngineer", "task": "T", "status": "DONE",
+                             "summary": "ok", "report_path": "r.md"}), encoding="utf-8")
+    code, out = run_script(SCRIPT, "status-report", "--file", str(f))
+    assert code == 0
+    f.write_text(json.dumps({"agent": "BackendEngineer", "task": "T", "status": "FINITO",
+                             "summary": "ok", "report_path": "r.md"}), encoding="utf-8")
+    code, out = run_script(SCRIPT, "status-report", "--file", str(f))
+    assert code == 1 and out["details"][0]["code"] == "STATUS_INVALID"
+    f.write_text(json.dumps({"agent": "BackendEngineer", "status": "BLOCKED"}),
+                 encoding="utf-8")
+    code, out = run_script(SCRIPT, "status-report", "--file", str(f))
+    assert code == 1 and out["details"][0]["code"] == "STATUS_INVALID"
+
+
+def test_board_read_filters_by_agent(project_root, run_script):
+    for i, to in enumerate(["BackendEngineer", None, "FrontendEngineer"], start=1):
+        _entry(project_root, "bacheca", f"BRD-000{i}", type="board", kind="announce",
+               text=f"t{i}", to=to, created=f"2026-10-17T0{i}:00:00+02:00")
+    code, out = run_script(SCRIPT, "board-read", "--agent", "BackendEngineer")
+    assert code == 0
+    assert [x["id"] for x in out["items"]] == ["BRD-0001", "BRD-0002"]
+    code, out = run_script(SCRIPT, "board-read", "--agent", "BackendEngineer",
+                           "--since", "2026-10-17T01:30:00+02:00")
+    assert [x["id"] for x in out["items"]] == ["BRD-0002"]
+    code, out = run_script(SCRIPT, "board-read", "--agent", "Nessuno")
+    assert code == 2 and out["details"][0]["code"] == "UNKNOWN_AGENT"
+
+
+def test_lessons_sorted_by_confidence(project_root, run_script, tmp_path):
+    common = dict(type="lesson", agents=["BackendEngineer"], tags=["python"])
+    _entry(project_root, "lezioni", "LES-0001", confidence=0.6, **common)
+    _entry(project_root, "lezioni", "LES-0002", confidence=0.9, **common)
+    _entry(project_root, "lezioni", "LES-0003", confidence=0.99, status="superseded", **common)
+    gen = tmp_path / "general-memory" / "lezioni"
+    from cvt.entries import write_entry
+    write_entry(gen / "GLES-0001.md", {"id": "GLES-0001", "type": "lesson", "status": "active",
+                                       "confidence": 0.8, "tags": ["django"], "agents": []})
+    code, out = run_script(SCRIPT, "lessons", "--agent", "BackendEngineer", "--tech", "django")
+    assert code == 0
+    assert [x["id"] for x in out["items"]] == ["LES-0002", "GLES-0001", "LES-0001"]
+
+
+def test_read_slice_without_pack_is_not_run(project_root, run_script):
+    code, out = run_script(SCRIPT, "read-slice", "--agent", "BackendEngineer")
+    assert code == 3 and out["status"] == "not_run"
+    assert out["details"][0]["code"] == "CONTEXT_MISSING"
+
+
+def test_read_slice_picks_newest(project_root, run_script):
+    _entry(project_root, "contesto/pacchetti", "CTX-0001", type="context", version=2)
+    _entry(project_root, "contesto/pacchetti", "CTX-0002", type="context", version=6)
+    code, out = run_script(SCRIPT, "read-slice", "--agent", "BackendEngineer")
+    assert code == 0 and out["context_version"] == 6
+    assert out["path"].endswith("CTX-0002.md")
+
+
+def test_reindex_lists_entries(project_root, run_script, tmp_path):
+    for _ in range(2):
+        f = _yaml(tmp_path, "d.yaml", _decision())
+        run_script(SCRIPT, "decision-add", "--type", "decision", "--file", str(f))
+    code, out = run_script(SCRIPT, "reindex", "--area", "decisioni")
+    assert code == 0 and out["count"] == 2
+    index = (project_root / ".team-memory/progetto/decisioni/_indice.md").read_text(
+        encoding="utf-8")
+    assert "DEC-0001" in index and "DEC-0002" in index
+    assert "| ID | tipo | stato | data | oggetto |" in index
+    code, out = run_script(SCRIPT, "reindex", "--area", "nope")
+    assert code == 2 and out["details"][0]["code"] == "AREA_UNKNOWN"
+    # una seconda esecuzione non include l'indice stesso
+    code, out = run_script(SCRIPT, "reindex", "--area", "decisioni")
+    assert out["count"] == 2

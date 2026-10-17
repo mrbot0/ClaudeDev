@@ -34,6 +34,12 @@ def run_script():
             encoding="utf-8",
             env=env,
         )
-        return proc.returncode, json.loads(proc.stdout)
+        try:
+            data = json.loads(proc.stdout)
+        except ValueError:
+            raise AssertionError(
+                f"stdout is not JSON (exit {proc.returncode}).\n"
+                f"stdout: {proc.stdout!r}\nstderr: {proc.stderr}") from None
+        return proc.returncode, data
 
     return _run
