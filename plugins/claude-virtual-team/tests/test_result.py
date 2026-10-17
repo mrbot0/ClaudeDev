@@ -1,0 +1,90 @@
+import argparse
+import json
+
+from cvt.errors import CvtError
+from cvt.result import Detail, Result, Status, run_cli
+
+
+def test_result_json_shape(capsys):
+    p = argparse.ArgumentParser()
+    code = run_cli("demo", "1.0.0", p,
+                   lambda a: Result("demo", "1.0.0", Status.FAIL, "1 problema",
+                                    [Detail("X_BAD", "error", "male", "a.py")], extra={"items": [1]}),
+                   argv=[])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 1
+    assert out["status"] == "fail" and out["details"][0]["code"] == "X_BAD"
+    assert out["details"][0]["where"] == "a.py"
+    assert out["items"] == [1] and isinstance(out["duration_ms"], int)
+    assert out["tool"] == "demo" and out["version"] == "1.0.0"
+
+
+def test_cvt_error_maps_to_status(capsys):
+    def handler(a):
+        raise CvtError("STATE_LOCKED", "stato bloccato")
+
+    code = run_cli("demo", "1.0.0", argparse.ArgumentParser(), handler, argv=[])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 2
+    assert out["status"] == "error"
+    assert out["details"][0]["code"] == "STATE_LOCKED"
+    assert out["details"][0]["message"] == "stato bloccato"
+
+
+def test_cvt_error_custom_status(capsys):
+    def handler(a):
+        raise CvtError("NOPE", "non eseguito", status="not_run")
+
+    code = run_cli("demo", "1.0.0", argparse.ArgumentParser(), handler, argv=[])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 3 and out["status"] == "not_run"
+
+
+def test_unexpected_exception_is_internal_error(capsys):
+    def handler(a):
+        raise ValueError("boom")
+
+    code = run_cli("demo", "1.0.0", argparse.ArgumentParser(), handler, argv=[])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 2
+    assert out["status"] == "error"
+    assert out["details"][0]["code"] == "INTERNAL_ERROR"
+
+
+def test_bad_arguments_are_args_invalid(capsys):
+    p = argparse.ArgumentParser()
+    p.add_argument("--name", required=True)
+    called = []
+    code = run_cli("demo", "1.0.0", p, lambda a: called.append(1), argv=[])
+    captured = capsys.readouterr()
+    out = json.loads(captured.out)
+    assert code == 2
+    assert out["status"] == "error"
+    assert out["details"][0]["code"] == "ARGS_INVALID"
+    assert called == []
+
+
+def test_not_run_exit_code(capsys):
+    code = run_cli("demo", "1.0.0", argparse.ArgumentParser(),
+                   lambda a: Result("demo", "1.0.0", Status.NOT_RUN, "niente"), argv=[])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 3 and out["status"] == "not_run"
+
+
+def test_pass_exit_code_and_defaults_not_shared(capsys):
+    r1 = Result("d", "1", Status.PASS, "ok")
+    r2 = Result("d", "1", Status.PASS, "ok")
+    r1.details.append(Detail("A", "info", "m"))
+    r1.extra["k"] = 1
+    assert r2.details == [] and r2.extra == {}
+    code = run_cli("demo", "1.0.0", argparse.ArgumentParser(),
+                   lambda a: Result("demo", "1.0.0", Status.PASS, "ok"), argv=[])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0 and out["details"] == []
+
+
+def test_non_ascii_not_escaped(capsys):
+    run_cli("demo", "1.0.0", argparse.ArgumentParser(),
+            lambda a: Result("demo", "1.0.0", Status.PASS, "perché è così"), argv=[])
+    raw = capsys.readouterr().out
+    assert "perché è così" in raw
