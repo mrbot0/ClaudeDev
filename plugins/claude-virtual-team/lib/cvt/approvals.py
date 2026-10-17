@@ -1,0 +1,130 @@
+"""Approvazioni e notifiche (`APR`) in stato/approvazioni/, formato 3.10 del file 00."""
+
+from pathlib import Path
+
+from cvt import clock
+from cvt.entries import APPROVAL_KINDS, read_entry, validate_entry, write_entry
+from cvt.errors import CvtError
+from cvt.ids import ID_PATTERN, next_id
+from cvt.locking import file_lock
+from cvt.paths import area_path
+
+PHASES = ("contesto", "requisiti", "architettura", "piano", "sviluppo",
+          "accettazione", "rilascio", "rilascio-produzione", "business")
+_PLACEHOLDER_ID = "APR-0000"
+
+
+def _fail(code: str, message: str) -> CvtError:
+    return CvtError(code, message, status="fail")
+
+
+def _check_options(meta: dict) -> None:
+    options = meta.get("options")
+    if not isinstance(options, list) or len(options) < 2:
+        raise _fail("SCHEMA_INVALID", "Campo 'options': servono almeno 2 opzioni")
+    ids = []
+    for opt in options:
+        if not isinstance(opt, dict):
+            raise _fail("SCHEMA_INVALID", "Campo 'options': ogni opzione deve essere una mappa")
+        for key in ("id", "label", "consequences"):
+            value = opt.get(key)
+            if value is None or not str(value).strip():
+                raise _fail("SCHEMA_INVALID", f"Campo 'options': manca '{key}' in un'opzione")
+        ids.append(str(opt["id"]))
+    if len(set(ids)) != len(ids):
+        raise _fail("SCHEMA_INVALID", "Campo 'options': id duplicati")
+    rec = meta.get("recommendation")
+    if rec is None or str(rec) not in ids:
+        raise _fail("SCHEMA_INVALID", f"Campo 'recommendation': deve essere uno tra {ids}")
+
+
+def _read(path: Path) -> tuple[dict, str]:
+    try:
+        return read_entry(path)
+    except CvtError as exc:
+        raise _fail(exc.code, exc.message) from None
+
+
+def create(root: Path, phase: str, kind: str, message_file: Path,
+           requested_by: str = "EngineeringManager",
+           prepared_by: str = "ProjectReporter") -> str:
+    """Crea un'approvazione o una notifica; restituisce l'ID `APR-nnnn`."""
+    if phase not in PHASES:
+        raise _fail("PHASE_UNKNOWN", f"Fase sconosciuta: {phase!r}; attese: {list(PHASES)}")
+    if kind not in APPROVAL_KINDS:
+        raise _fail("SCHEMA_INVALID", f"Campo 'kind': valore non ammesso {kind!r}")
+    msg, body = _read(Path(message_file))
+    meta = {
+        "schema_version": 1, "id": _PLACEHOLDER_ID, "type": "approval", "level": "project",
+        "author": requested_by, "created": clock.iso(clock.now()), "status": "pending",
+        "kind": kind, "phase": phase, "question": msg.get("question"),
+        "options": msg.get("options"), "recommendation": msg.get("recommendation"),
+        "requested_by": requested_by, "prepared_by": prepared_by,
+        "answer": None, "answered_at": None, "notes": None,
+    }
+    problems = validate_entry(meta, root)
+    if problems:
+        raise _fail("SCHEMA_INVALID", "; ".join(d.message for d in problems))
+    if kind == "approval":
+        _check_options(meta)
+    elif meta["options"] is not None:
+        _check_options(meta)
+    apr_id = next_id("APR", root)
+    meta["id"] = apr_id
+    write_entry(area_path(root, "approvazioni", create=True) / f"{apr_id}.md", meta, body)
+    return apr_id
+
+
+def _path(root: Path, approval_id: str) -> Path:
+    if not isinstance(approval_id, str) or not ID_PATTERN.match(approval_id) \
+            or not approval_id.startswith("APR-"):
+        raise _fail("APPROVAL_NOT_FOUND", f"Approvazione inesistente: {approval_id}")
+    path = area_path(root, "approvazioni") / f"{approval_id}.md"
+    if not path.is_file():
+        raise _fail("APPROVAL_NOT_FOUND", f"Approvazione inesistente: {approval_id}")
+    return path
+
+
+def record(root: Path, approval_id: str, answer: str, notes: str | None = None) -> dict:
+    """Registra la risposta dell'utente; restituisce un riepilogo."""
+    path = _path(root, approval_id)
+    with file_lock(path):
+        meta, body = _read(path)
+        if meta.get("answer") is not None:
+            raise _fail("ALREADY_ANSWERED",
+                        f"{approval_id} ha già la risposta {meta['answer']!r}")
+        if not isinstance(answer, str) or not answer.strip():
+            raise _fail("OPTION_UNKNOWN", "Risposta vuota")
+        if meta.get("kind") == "approval":
+            ids = [str(o.get("id")) for o in meta.get("options") or [] if isinstance(o, dict)]
+            if answer not in ids:
+                raise _fail("OPTION_UNKNOWN", f"Opzione {answer!r} sconosciuta; attese: {ids}")
+        answered_at = clock.iso(clock.now())
+        meta.update(answer=answer, answered_at=answered_at, notes=notes, status="answered")
+        write_entry(path, meta, body)
+    return {"id": approval_id, "phase": meta.get("phase"), "answer": answer,
+            "answered_at": answered_at}
+
+
+def _all(root: Path):
+    d = area_path(root, "approvazioni")
+    if not d.is_dir():
+        return
+    for path in sorted(d.glob("APR-*.md")):
+        meta, _ = _read(path)
+        yield meta
+
+
+def pending(root: Path) -> list[dict]:
+    """Approvazioni senza risposta, per data e ID."""
+    out = [{"id": m.get("id"), "phase": m.get("phase"), "kind": m.get("kind"),
+            "question": m.get("question"), "created": m.get("created")}
+           for m in _all(root) if m.get("answer") is None]
+    return sorted(out, key=lambda p: (str(p["created"]), str(p["id"])))
+
+
+def is_approved(root: Path, phase: str) -> bool:
+    """Esiste un'approvazione (kind approval) della fase con risposta diversa da 'reject'."""
+    return any(m.get("kind") == "approval" and m.get("phase") == phase
+               and m.get("answer") is not None and m.get("answer") != "reject"
+               for m in _all(root))
