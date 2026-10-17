@@ -78,3 +78,33 @@ def test_atomic_write_unicode(tmp_path):
     atomic_write_text(p, "nuovo")
     assert p.read_text(encoding="utf-8") == "nuovo"
     assert [x.name for x in p.parent.iterdir()] == ["m.md"]
+
+
+def _steal_worker(target_str, marker_str):
+    from pathlib import Path
+    target, marker = Path(target_str), Path(marker_str)
+    for _ in range(5):
+        with file_lock(target, timeout_s=60):
+            if not create_exclusive(marker, "x"):
+                raise SystemExit(3)  # sezione critica sovrapposta
+            time.sleep(0.01)
+            marker.unlink()
+
+
+def test_concurrent_stale_steal_never_overlaps(tmp_path):
+    target = tmp_path / "state.json"
+    lock = tmp_path / "state.json.lock"
+    lock.write_text("old")
+    old = time.time() - 120
+    os.utime(lock, (old, old))
+    marker = tmp_path / "inside.marker"
+    ctx = multiprocessing.get_context("spawn")
+    procs = [ctx.Process(target=_steal_worker, args=(str(target), str(marker))) for _ in range(8)]
+    for p in procs:
+        p.start()
+    for p in procs:
+        p.join(120)
+        assert p.exitcode == 0
+    assert not lock.exists()
+    assert not marker.exists()
+    assert not (tmp_path / "state.json.lock.steal").exists()

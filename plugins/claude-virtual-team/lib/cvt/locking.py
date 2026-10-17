@@ -38,26 +38,34 @@ def _read(path: Path):
 
 
 def _try_steal(lock: Path, stale_after_s: float) -> bool:
-    """Rimuove il lock se è vecchio; True se l'ha rimosso."""
+    """Rimuove il lock se è scaduto; True se l'ha rimosso.
+
+    Gli "stealer" sono serializzati da una guardia `<lock>.steal` (creazione
+    esclusiva): sotto la guardia nessun altro stealer può spostare o ricreare
+    il lock, e lo stato del lock viene riletto prima di cancellarlo.
+    """
+    guard = lock.with_name(lock.name + ".steal")
+    gtoken = f"{os.getpid()}:{uuid.uuid4().hex}"
+    if not create_exclusive(guard, gtoken):
+        # guardia abbandonata da uno stealer morto: scade come un lock
+        try:
+            if time.time() - guard.stat().st_mtime > stale_after_s:
+                guard.unlink()
+        except OSError:
+            pass
+        return False
     try:
-        seen_token = _read(lock)
-        if time.time() - lock.stat().st_mtime <= stale_after_s:
+        try:
+            # staleness: mtime reale e time.time(), non cvt.clock.now() (CVT_NOW non deve far sembrare scaduti i lock veri)
+            if time.time() - lock.stat().st_mtime <= stale_after_s:
+                return False
+            lock.unlink()
+        except OSError:
             return False
-        # rinomina atomica verso un nome unico: un solo concorrente può spostare il file
-        grave = lock.with_name(f"{lock.name}.stale-{uuid.uuid4().hex}")
-        os.replace(str(lock), str(grave))
-    except OSError:
-        return False
-    if _read(grave) != seen_token:
-        # abbiamo spostato un lock nuovo preso da un altro: ripristinalo
-        create_exclusive(lock, _read(grave) or "")
-        with contextlib.suppress(OSError):
-            grave.unlink()
-        return False
-    with contextlib.suppress(OSError):
-        grave.unlink()
-    print(f"AVVISO: lock scaduto rimosso: {lock}", file=sys.stderr)
-    return True
+        print(f"AVVISO: lock scaduto rimosso: {lock}", file=sys.stderr)
+        return True
+    finally:
+        _release(guard, gtoken)
 
 
 def _release(lock: Path, token: str) -> None:
