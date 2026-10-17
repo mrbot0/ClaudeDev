@@ -39,19 +39,53 @@ def load_project(root: Path) -> dict:
     return data
 
 
+TIERS = ("haiku", "sonnet", "opus")
+
+
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _check_param(path: Path, name: str, value) -> None:
+    """Il valore deve avere il tipo del default (numero, testo o lista)."""
+    default = DEFAULT_PARAMETERS.get(name, LOCAL_OVERRIDES.get(name))
+    if default is None:
+        return
+    if _is_number(default):
+        ok = _is_number(value)
+        expected = "un numero"
+    elif isinstance(default, str):
+        ok = isinstance(value, str)
+        expected = "un testo"
+    elif isinstance(default, list):
+        ok = isinstance(value, list)
+        expected = "una lista"
+    else:
+        return
+    if not ok:
+        raise CvtError("CONFIG_INVALID",
+                       f"{path}: il parametro '{name}' deve essere {expected}, non {value!r}.")
+
+
 def _apply_file(params: dict, path: Path, profile: str) -> None:
     if not path.is_file():
         return
-    profiles = load_yaml(path).get("profiles") or {}
+    profiles = load_yaml(path).get("profiles")
+    if profiles is None:
+        profiles = {}
     if not isinstance(profiles, dict):
-        raise CvtError("CONFIG_INVALID", f"'profiles' non valido in {path}.")
+        raise CvtError("CONFIG_INVALID", f"{path}: 'profiles' deve essere una mappa.")
     sections = ["cloud"] if profile == "cloud" else ["cloud", profile]
     for section in sections:
-        entries = profiles.get(section) or {}
+        entries = profiles.get(section)
+        if entries is None:
+            entries = {}
         if not isinstance(entries, dict):
-            raise CvtError("CONFIG_INVALID", f"Sezione '{section}' non valida in {path}.")
+            raise CvtError("CONFIG_INVALID",
+                           f"{path}: la sezione '{section}' deve essere una mappa.")
         for name, entry in entries.items():
             if isinstance(entry, dict) and "value" in entry:
+                _check_param(path, str(name), entry["value"])
                 params[name] = entry["value"]
 
 
@@ -78,13 +112,33 @@ def load_models(root: Path | None) -> dict:
         path = paths.area_path(root, "config") / "models.yaml"
         if path.is_file():
             data = load_yaml(path)
-            for name, rng in (data.get("agents") or {}).items():
-                try:
-                    agents[name] = (rng["min"], rng["default"], rng["max"])
-                except (KeyError, TypeError) as exc:
+            raw_agents = data.get("agents")
+            if raw_agents is None:
+                raw_agents = {}
+            if not isinstance(raw_agents, dict):
+                raise CvtError("CONFIG_INVALID", f"{path}: 'agents' deve essere una mappa.")
+            for name, rng in raw_agents.items():
+                if not isinstance(rng, dict) or not all(k in rng for k in ("min", "default", "max")):
                     raise CvtError(
                         "CONFIG_INVALID",
-                        f"Gamma incompleta per l'agente {name} in {path}.",
-                    ) from exc
-            task_types.update(data.get("task_types") or {})
+                        f"{path}: gamma incompleta per l'agente {name} (servono min, default, max).")
+                for k in ("min", "default", "max"):
+                    if rng[k] not in TIERS:
+                        raise CvtError(
+                            "CONFIG_INVALID",
+                            f"{path}: agents.{name}.{k} non valido {rng[k]!r} "
+                            f"(atteso haiku|sonnet|opus).")
+                agents[name] = (rng["min"], rng["default"], rng["max"])
+            raw_types = data.get("task_types")
+            if raw_types is None:
+                raw_types = {}
+            if not isinstance(raw_types, dict):
+                raise CvtError("CONFIG_INVALID", f"{path}: 'task_types' deve essere una mappa.")
+            for name, shift in raw_types.items():
+                if isinstance(shift, bool) or not isinstance(shift, int) or not -1 <= shift <= 1:
+                    raise CvtError(
+                        "CONFIG_INVALID",
+                        f"{path}: task_types.{name} deve essere un intero da -1 a 1, "
+                        f"non {shift!r}.")
+                task_types[name] = shift
     return {"agents": agents, "task_types": task_types}

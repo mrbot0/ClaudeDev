@@ -61,13 +61,41 @@ def test_next_id_and_unknown_prefix(project_root, run_script):
     assert code == 2 and out["details"][0]["code"] == "PREFIX_UNKNOWN"
 
 
+def _lesson(**over):
+    d = {"type": "lesson", "author": "BackendEngineer", "signal": "test_failure",
+         "context": "ctx", "what_went_wrong": "bug", "root_cause": "causa",
+         "rule": "regola", "evidence": "test rosso", "confidence": 0.8, "tags": ["caffè"]}
+    d.update(over)
+    return d
+
+
 def test_propose_sets_proposed(project_root, run_script, tmp_path):
-    f = _yaml(tmp_path, "b.yaml", {"type": "board", "author": "BackendEngineer",
-                                   "kind": "announce", "text": "pronto ✓ caffè"})
-    code, out = run_script(SCRIPT, "propose", "--area", "bacheca", "--file", str(f))
-    assert code == 0 and out["id"] == "BRD-0001"
-    text = (project_root / ".team-memory/bacheca/BRD-0001.md").read_text(encoding="utf-8")
+    f = _yaml(tmp_path, "l.yaml", _lesson(rule="usa il caffè ✓"))
+    code, out = run_script(SCRIPT, "propose", "--area", "lezioni", "--file", str(f))
+    assert code == 0 and out["id"] == "LES-0001"
+    text = (project_root / ".team-memory/lezioni/LES-0001.md").read_text(encoding="utf-8")
     assert "status: proposed" in text and "caffè" in text
+
+
+def test_propose_md_keeps_body(project_root, run_script, tmp_path):
+    from cvt.entries import read_entry, write_entry
+    f = tmp_path / "voce.md"
+    write_entry(f, _lesson(), "Corpo della lezione: è già così ✓\n")
+    code, out = run_script(SCRIPT, "propose", "--area", "lezioni", "--file", str(f))
+    assert code == 0 and out["id"] == "LES-0001"
+    meta, body = read_entry(project_root / ".team-memory/lezioni/LES-0001.md")
+    assert meta["status"] == "proposed" and meta["id"] == "LES-0001"
+    assert body == "Corpo della lezione: è già così ✓\n"
+
+
+def test_decision_add_md_keeps_body(project_root, run_script, tmp_path):
+    from cvt.entries import read_entry, write_entry
+    f = tmp_path / "d.md"
+    write_entry(f, dict(_decision(), type="decision"), "Dettagli\n")
+    code, out = run_script(SCRIPT, "decision-add", "--type", "decision", "--file", str(f))
+    assert code == 0 and out["id"] == "DEC-0001"
+    _, body = read_entry(project_root / ".team-memory/progetto/decisioni/DEC-0001.md")
+    assert body == "Dettagli\n"
 
 
 def test_propose_errors(project_root, run_script, tmp_path):
@@ -77,8 +105,31 @@ def test_propose_errors(project_root, run_script, tmp_path):
     f2 = _yaml(tmp_path, "s.yaml", {"type": "source"})
     code, out = run_script(SCRIPT, "propose", "--area", "fonti", "--file", str(f2))
     assert code == 2 and out["details"][0]["code"] == "SCHEMA_INVALID"
-    code, out = run_script(SCRIPT, "propose", "--area", "bacheca", "--file", str(f))
+    bad = _yaml(tmp_path, "l.yaml", {"type": "lesson", "author": "BackendEngineer"})
+    code, out = run_script(SCRIPT, "propose", "--area", "lezioni", "--file", str(bad))
     assert code == 1 and out["status"] == "fail"
+
+
+def test_propose_refuses_dedicated_types(project_root, run_script, tmp_path):
+    for etype, area in (("finding", "rilievi"), ("approval", "approvazioni"),
+                        ("board", "bacheca")):
+        f = _yaml(tmp_path, f"{etype}.yaml", {"type": etype, "author": "BackendEngineer"})
+        code, out = run_script(SCRIPT, "propose", "--area", area, "--file", str(f))
+        assert code == 2 and out["details"][0]["code"] == "SCHEMA_INVALID"
+        assert "non proponibile" in out["details"][0]["message"]
+    assert not (project_root / ".team-memory/bacheca").exists()
+
+
+def test_propose_wrong_area_refused(project_root, run_script, tmp_path):
+    f = _yaml(tmp_path, "l.yaml", _lesson())
+    code, out = run_script(SCRIPT, "propose", "--area", "decisioni", "--file", str(f))
+    assert code == 1 and out["status"] == "fail"
+    assert out["details"][0]["code"] == "AREA_UNKNOWN"
+    assert not (project_root / ".team-memory/progetto/decisioni").exists()
+    # l'ID non viene consumato
+    ok = _yaml(tmp_path, "l2.yaml", _lesson())
+    code, out = run_script(SCRIPT, "propose", "--area", "lezioni", "--file", str(ok))
+    assert code == 0 and out["id"] == "LES-0001"
 
 
 def test_validate(project_root, run_script, tmp_path):

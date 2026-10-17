@@ -18,9 +18,13 @@ from cvt.result import Detail, Result, Status, run_cli  # noqa: E402
 TOOL = "memory"
 VERSION = "1.0.0"
 AGENT_STATUSES = ("DONE", "DONE_WITH_CONCERNS", "NEEDS_CONTEXT", "BLOCKED")
+# Tipi proponibili (R17): finding, approval e board hanno strumenti dedicati.
 PROPOSE_PREFIX = {
-    "decision": "DEC", "ruling": "RUL", "lesson": "LES", "risk": "RSK",
-    "finding": "FND", "board": "BRD", "knowledge": "KNW", "approval": "APR",
+    "decision": "DEC", "ruling": "RUL", "lesson": "LES", "risk": "RSK", "knowledge": "KNW",
+}
+PROPOSE_AREA = {
+    "decision": "decisioni", "ruling": "decisioni", "lesson": "lezioni",
+    "risk": "rischi", "knowledge": "conoscenza",
 }
 
 
@@ -34,14 +38,25 @@ def _plain(value):
     return value
 
 
-def _load_yaml_map(file: str) -> dict:
+def _load_yaml_map(file: str) -> tuple[dict, str]:
+    """Voce da file: frontmatter `.md` (con corpo) oppure YAML semplice (corpo vuoto)."""
+    path = Path(file)
     try:
-        data = yaml.safe_load(Path(file).read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CvtError("SCHEMA_INVALID", f"File illeggibile: {file} ({exc})") from None
+    if text.startswith("\ufeff"):
+        text = text[1:]
+    if text.startswith("---"):
+        meta, body = entries.read_entry(path)
+        return meta, body
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
         raise CvtError("SCHEMA_INVALID", f"File YAML illeggibile: {file} ({exc})") from None
     if not isinstance(data, dict):
         raise CvtError("SCHEMA_INVALID", f"Il file YAML deve contenere una mappa: {file}")
-    return data
+    return data, ""
 
 
 def _fail(summary: str, details: list[Detail]) -> Result:
@@ -72,7 +87,7 @@ def _scan(directory: Path):
     return found, warnings
 
 
-def _write_new(root, meta, area, prefix, general=False) -> Result:
+def _write_new(root, meta, area, prefix, general=False, body="") -> Result:
     """Valida con ID segnaposto, poi assegna l'ID reale e scrive."""
     check = dict(meta, id=f"{prefix}-0000")
     problems = entries.validate_entry(check, root)
@@ -81,7 +96,7 @@ def _write_new(root, meta, area, prefix, general=False) -> Result:
     entry_id = ids.next_id(prefix, root)
     meta = dict(meta, id=entry_id)
     target = paths.area_path(root, area, general=general, create=True) / f"{entry_id}.md"
-    entries.write_entry(target, meta)
+    entries.write_entry(target, meta, body)
     return Result(TOOL, VERSION, Status.PASS, f"Voce {entry_id} scritta", [],
                   extra={"id": entry_id, "path": str(target)})
 
@@ -101,23 +116,29 @@ def cmd_next_id(args, root):
 
 
 def cmd_decision_add(args, root):
-    meta = _prepare(_load_yaml_map(args.file), "project")
+    data, body = _load_yaml_map(args.file)
+    meta = _prepare(data, "project")
     meta["type"] = args.type
     prefix = "DEC" if args.type == "decision" else "RUL"
-    return _write_new(root, meta, "decisioni", prefix)
+    return _write_new(root, meta, "decisioni", prefix, body=body)
 
 
 def cmd_propose(args, root):
     if args.area not in paths.AREAS:
         raise CvtError("AREA_UNKNOWN", f"Area sconosciuta: {args.area}")
-    data = _load_yaml_map(args.file)
+    data, body = _load_yaml_map(args.file)
     etype = data.get("type")
     if not isinstance(etype, str) or etype not in PROPOSE_PREFIX:
         raise CvtError("SCHEMA_INVALID", f"tipo non proponibile: {etype!r}")
+    if args.area != PROPOSE_AREA[etype]:
+        raise CvtError("AREA_UNKNOWN",
+                       f"Area '{args.area}' non ammessa per il tipo {etype}: "
+                       f"usare '{PROPOSE_AREA[etype]}'", status="fail")
     general = etype == "knowledge"
     meta = _prepare(data, "general" if general else "project")
     meta["status"] = "proposed"
-    return _write_new(root, meta, args.area, PROPOSE_PREFIX[etype], general=general)
+    return _write_new(root, meta, args.area, PROPOSE_PREFIX[etype], general=general,
+                      body=body)
 
 
 def cmd_validate(args, root):

@@ -13,7 +13,7 @@ PROJECT_PREFIXES = {
     "BRD", "APR", "CAL", "MSEL", "MSG", "PT", "BLIM", "BPAG", "BPRC", "BRUN",
 }
 GENERAL_PREFIXES = {"GLES", "KNW", "BPR"}
-ID_PATTERN = re.compile(r"^([A-Z]+)-(\d{4,})$")
+ID_PATTERN = re.compile(r"([A-Z]+)-(\d{4,})\Z")
 
 
 def _read_counters(path: Path) -> dict:

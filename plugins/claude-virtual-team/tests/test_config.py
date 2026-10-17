@@ -101,3 +101,68 @@ def test_models_override(project_root):
     assert m["agents"]["DocumentIngestion"] == ("haiku", "sonnet", "opus")
     assert m["task_types"]["design"] == 0 and m["task_types"]["classify"] == -1
     assert m["agents"]["WavePlanner"] == ("sonnet", "opus", "opus")
+
+
+def _models_yaml(root, text):
+    cfg = root / ".team-memory" / "config"
+    cfg.mkdir(parents=True, exist_ok=True)
+    (cfg / "models.yaml").write_text(text, encoding="utf-8")
+
+
+@pytest.mark.parametrize("text, key", [
+    ("agents:\n  - WavePlanner\n", "agents"),
+    ("agents:\n  WavePlanner: {min: small, default: sonnet, max: opus}\n", "agents.WavePlanner.min"),
+    ("agents:\n  WavePlanner: {min: haiku, default: sonnet}\n", "WavePlanner"),
+    ("agents:\n  WavePlanner: sonnet\n", "WavePlanner"),
+    ("task_types: [design]\n", "task_types"),
+    ("task_types:\n  design: 2\n", "task_types.design"),
+    ("task_types:\n  design: alto\n", "task_types.design"),
+    ("task_types:\n  design: true\n", "task_types.design"),
+])
+def test_models_malformed_is_config_invalid(project_root, text, key):
+    _models_yaml(project_root, text)
+    with pytest.raises(CvtError) as e:
+        load_models(project_root)
+    assert e.value.code == "CONFIG_INVALID"
+    assert "models.yaml" in e.value.message and key in e.value.message
+
+
+@pytest.mark.parametrize("value", ["dieci", True, [1], None])
+def test_parameter_wrong_type_is_config_invalid(project_root, value):
+    _write_params(project_root / ".team-memory", "cloud", "scheduler.max_active", value)
+    with pytest.raises(CvtError) as e:
+        load_parameters(project_root)
+    assert e.value.code == "CONFIG_INVALID"
+    assert "parametri.yaml" in e.value.message and "scheduler.max_active" in e.value.message
+
+
+def test_parameters_sections_must_be_mappings(project_root):
+    base = project_root / ".team-memory" / "calibrazione"
+    base.mkdir(parents=True)
+    for text in ("profiles: [cloud]\n", "profiles:\n  cloud: [a]\n"):
+        (base / "parametri.yaml").write_text(text, encoding="utf-8")
+        with pytest.raises(CvtError) as e:
+            load_parameters(project_root)
+        assert e.value.code == "CONFIG_INVALID"
+
+
+def test_scheduler_cli_malformed_config_exit_2(project_root, run_script):
+    script = "skills/team-scheduler/scripts/scheduler.py"
+    base = project_root / ".team-memory" / "calibrazione"
+    base.mkdir(parents=True)
+    (base / "parametri.yaml").write_text(
+        "profiles:\n  cloud:\n    scheduler.max_active: {value: dieci}\n", encoding="utf-8")
+    code, out = run_script(script, "--root", str(project_root), "status")
+    assert code == 2 and out["status"] == "error"
+    assert out["details"][0]["code"] == "CONFIG_INVALID"
+    (base / "parametri.yaml").unlink()
+    _models_yaml(project_root, "agents:\n  - WavePlanner\n")
+    code, out = run_script(script, "--root", str(project_root), "enqueue", "--agent",
+                           "SecuritySAST", "--task", "x", "--task-type", "review",
+                           "--priority", "2")
+    assert code == 2 and out["details"][0]["code"] == "CONFIG_INVALID"
+    _models_yaml(project_root, "agents:\n  WavePlanner: {min: small, default: sonnet, max: opus}\n")
+    code, out = run_script(script, "--root", str(project_root), "enqueue", "--agent",
+                           "SecuritySAST", "--task", "x", "--task-type", "review",
+                           "--priority", "2")
+    assert code == 2 and out["details"][0]["code"] == "CONFIG_INVALID"

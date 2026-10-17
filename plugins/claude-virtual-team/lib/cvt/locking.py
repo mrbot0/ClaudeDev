@@ -25,8 +25,13 @@ def create_exclusive(path: Path, content: str) -> bool:
         if path.exists() or os.access(str(path.parent), os.W_OK):
             return False
         raise
-    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-        f.write(content)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(content)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            path.unlink()
+        raise
     return True
 
 

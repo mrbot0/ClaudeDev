@@ -135,3 +135,24 @@ def test_cli_roundtrip(project_root, run_script):
     assert code == 0 and out["next_task"] == "W03-T02"
     code, out = run_script(LEDGER, "append", "--task", "W03-T02", "--event", "nope")
     assert code == 2 and out["details"][0]["code"] == "EVENT_UNKNOWN"
+
+
+def test_start_rejects_bad_model(project_root, run_script):
+    with pytest.raises(CvtError) as e:
+        start(project_root, "W03-T02", "BackendEngineer", "gpt-4", ["a.py"])
+    assert e.value.code == "ARGS_INVALID"
+    assert not (project_root / ".team-memory/stato/in-lavorazione.json").exists()
+    code, out = run_script(PROGRESS, "start", "--task", "W03-T02", "--agent", "BackendEngineer",
+                           "--model", "gpt-4", "--files", "a.py")
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+
+
+def test_progress_now_malformed_parameter(project_root, run_script):
+    d = project_root / ".team-memory/calibrazione"
+    d.mkdir(parents=True)
+    (d / "parametri.yaml").write_text(
+        "profiles:\n  cloud:\n    progress.stale_after_minutes: {value: tanto}\n",
+        encoding="utf-8")
+    code, out = run_script(PROGRESS, "now")
+    assert code == 2 and out["details"][0]["code"] == "CONFIG_INVALID"
+    assert "parametri.yaml" in out["details"][0]["message"]

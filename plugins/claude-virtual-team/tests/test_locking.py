@@ -108,3 +108,28 @@ def test_concurrent_stale_steal_never_overlaps(tmp_path):
     assert not lock.exists()
     assert not marker.exists()
     assert not (tmp_path / "state.json.lock.steal").exists()
+
+
+def test_create_exclusive_write_failure_leaves_no_file(tmp_path, monkeypatch):
+    target = tmp_path / "x.lock"
+    real_fdopen = os.fdopen
+
+    class _Broken:
+        def __init__(self, f):
+            self._f = f
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self._f.close()
+
+        def write(self, _):
+            raise OSError("disco pieno")
+
+    monkeypatch.setattr(os, "fdopen", lambda *a, **k: _Broken(real_fdopen(*a, **k)))
+    with pytest.raises(OSError):
+        create_exclusive(target, "token")
+    monkeypatch.undo()
+    assert not target.exists()
+    assert create_exclusive(target, "token") is True

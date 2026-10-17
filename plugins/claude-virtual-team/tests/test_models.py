@@ -85,7 +85,7 @@ def test_hint_without_reason(project_root):
 def test_task_type_not_allowed(project_root):
     with pytest.raises(CvtError) as e:
         select_model(project_root, "BackendEngineer", "W03-T02", "inventato", {})
-    assert e.value.code == "TASK_TYPE_NOT_ALLOWED"
+    assert e.value.code == "TASK_TYPE_NOT_ALLOWED" and e.value.status == "fail"
 
 
 def test_history_from_ledger(project_root):

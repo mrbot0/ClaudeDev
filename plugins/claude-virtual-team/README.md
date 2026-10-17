@@ -9,6 +9,7 @@ Ogni script stampa su stdout **un solo** JSON con `tool`, `version`, `status`, `
 ## Struttura
 
 ```
+.claude-plugin/plugin.json   manifest del plugin
 lib/cvt/                     libreria condivisa (orario, ID, lock, percorsi, risultati, ...)
 skills/<skill>/scripts/      script a riga di comando
 tests/                       test pytest (pythonpath = lib, da pytest.ini nella radice del repository)

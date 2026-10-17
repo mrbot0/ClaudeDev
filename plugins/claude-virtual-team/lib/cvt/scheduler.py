@@ -119,13 +119,15 @@ def enqueue(root: Path, agent: str, task: str, task_type: str, priority: int,
         for entry in [*state["queue"], *state["active"]]:
             if entry["agent"] == agent and entry["task"] == task:
                 raise CvtError("ALREADY_ACTIVE",
-                               f"{agent} su {task} è già in coda o attivo.")
+                               f"{agent} su {task} è già in coda o attivo.",
+                               status="fail")
         item = {"agent": agent, "task": task, "task_type": task_type,
                 "priority": priority, "depends_on": deps, "reason": reason,
                 "signals": dict(signals or {}), "seq": state["next_seq"]}
         if _has_cycle(state["queue"], item):
             raise CvtError("DEPENDENCY_CYCLE",
-                           f"{task} con dipendenze {deps} crea un ciclo tra i task in coda.")
+                           f"{task} con dipendenze {deps} crea un ciclo tra i task in coda.",
+                           status="fail")
         state["next_seq"] += 1
         state["queue"].append(item)
         _save(root, state)
@@ -220,7 +222,7 @@ def done(root: Path, agent: str, task: str, status: str) -> list[str]:
         idx = next((i for i, a in enumerate(state["active"])
                     if a["agent"] == agent and a["task"] == task), None)
         if idx is None:
-            raise CvtError("NOT_ACTIVE", f"{agent} su {task} non è attivo.")
+            raise CvtError("NOT_ACTIVE", f"{agent} su {task} non è attivo.", status="fail")
         entry = state["active"].pop(idx)
         state["done"].append({"agent": agent, "task": task, "status": status,
                               "model": entry.get("model"),

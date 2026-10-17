@@ -114,10 +114,10 @@ def test_cycle_detected(project_root):
     enqueue(project_root, "APIEngineer", "B", "implement_from_plan", 1, ["C"])
     with pytest.raises(CvtError) as e:
         enqueue(project_root, "DataEngineer", "C", "implement_from_plan", 1, ["A"])
-    assert e.value.code == "DEPENDENCY_CYCLE"
+    assert e.value.code == "DEPENDENCY_CYCLE" and e.value.status == "fail"
     with pytest.raises(CvtError) as e:
         enqueue(project_root, "DataEngineer", "S", "implement_from_plan", 1, ["S"])
-    assert e.value.code == "DEPENDENCY_CYCLE"
+    assert e.value.code == "DEPENDENCY_CYCLE" and e.value.status == "fail"
     assert len(status_view(project_root)["queue"]) == 2
 
 
@@ -125,11 +125,11 @@ def test_already_active_and_priority(project_root):
     enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
     with pytest.raises(CvtError) as e:
         enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
-    assert e.value.code == "ALREADY_ACTIVE"
+    assert e.value.code == "ALREADY_ACTIVE" and e.value.status == "fail"
     start(project_root, "SecuritySAST", "W01-review", "sonnet", None)
     with pytest.raises(CvtError) as e:
         enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
-    assert e.value.code == "ALREADY_ACTIVE"
+    assert e.value.code == "ALREADY_ACTIVE" and e.value.status == "fail"
     for bad in (0, 5, True):
         with pytest.raises(CvtError) as e:
             enqueue(project_root, "SecuritySAST", "W01-x", "review", bad)
@@ -234,3 +234,13 @@ def test_failing_item_is_skipped_not_fatal(project_root, run_script):
     assert code == 0 and [b["task"] for b in out["batch"]] == ["W01-good"]
     w = [d for d in out["details"] if d["code"] == "TASK_TYPE_NOT_ALLOWED"]
     assert w and w[0]["severity"] == "warning" and w[0]["where"] == "W01-bad"
+
+
+def test_done_not_active_is_fail(project_root, run_script):
+    with pytest.raises(CvtError) as e:
+        done(project_root, "SecuritySAST", "mai-avviato", "DONE")
+    assert e.value.code == "NOT_ACTIVE" and e.value.status == "fail"
+    code, out = run_script(SCRIPT, "--root", str(project_root), "done", "--agent",
+                           "SecuritySAST", "--task", "mai-avviato", "--status", "DONE")
+    assert code == 1 and out["status"] == "fail"
+    assert out["details"][0]["code"] == "NOT_ACTIVE"

@@ -114,7 +114,8 @@ def select_model(root: Path | None, agent: str, task: str, task_type: str,
         raise CvtError("CONFIG_INVALID", f"Nessuna gamma di modelli per l'agente {agent}.")
     lo, _default, hi = (_tier(t, "Gamma") for t in models["agents"][agent])
     if task_type not in models["task_types"]:
-        raise CvtError("TASK_TYPE_NOT_ALLOWED", f"Tipo di compito non ammesso: {task_type!r}")
+        raise CvtError("TASK_TYPE_NOT_ALLOWED",
+                       f"Tipo di compito non ammesso: {task_type!r}", status="fail")
     profile = _profile(root)
     params = config.load_parameters(root, profile)
 

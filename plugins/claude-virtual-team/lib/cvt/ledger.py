@@ -127,6 +127,8 @@ def _stamp(line: str) -> str:
 def start(root: Path, task: str, agent: str, model: str, files: list[str],
           selection: str | None = None, step: str = "1") -> str:
     wave = wave_of(task)
+    if model not in ("haiku", "sonnet", "opus"):
+        raise CvtError("ARGS_INVALID", f"modello non valido: {model!r}")
     for v, what in ((agent, "agente"), (model, "modello"), (selection or "-", "selezione")):
         _check_text(v, what)
     with file_lock(active_path(root)):

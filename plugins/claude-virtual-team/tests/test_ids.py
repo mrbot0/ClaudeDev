@@ -77,3 +77,12 @@ def test_parallel_ids_unique(project_root):
     assert len(ids) == 120
     assert len(set(ids)) == 120
     assert sorted(ids) == [f"BRD-{n:04d}" for n in range(1, 121)]
+
+
+def test_trailing_newline_rejected():
+    for bad in ("DEC-0001\n", "DEC-0001\r\n"):
+        with pytest.raises(CvtError) as e:
+            parse_id(bad)
+        assert e.value.code == "ID_FORMAT"
+        assert ID_PATTERN.match(bad) is None
+    assert parse_id("DEC-0001") == ("DEC", 1)
