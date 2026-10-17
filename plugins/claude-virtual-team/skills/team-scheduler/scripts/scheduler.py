@@ -44,9 +44,12 @@ def handler(args) -> Result:
             return Result(TOOL, VERSION, Status.PASS,
                           "Nessun agente da avviare: flusso fermo",
                           [Detail("FLOW_HALTED", "warning", msg)], extra={"batch": []})
-        batch = scheduler.next_batch(root, args.max)
+        batch, skipped = scheduler.next_batch_report(root, args.max)
+        details = [Detail(s["code"], "warning",
+                          f"{s['agent']} su {s['task']} scartato: {s['message']}", s["task"])
+                   for s in skipped]
         return Result(TOOL, VERSION, Status.PASS, f"{len(batch)} agenti da avviare ora",
-                      [], extra={"batch": batch})
+                      details, extra={"batch": batch})
     if cmd == "start":
         scheduler.start(root, args.agent, args.task, args.model, args.selection)
         return Result(TOOL, VERSION, Status.PASS,

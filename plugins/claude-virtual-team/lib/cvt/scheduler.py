@@ -111,6 +111,9 @@ def enqueue(root: Path, agent: str, task: str, task_type: str, priority: int,
         raise CvtError("ARGS_INVALID", "depends_on deve contenere id di task non vuoti.")
     if signals is not None and not isinstance(signals, dict):
         raise CvtError("ARGS_INVALID", "signals deve essere un oggetto.")
+    if task_type not in config.load_models(root)["task_types"]:
+        raise CvtError("TASK_TYPE_NOT_ALLOWED",
+                       f"Tipo di compito non ammesso: {task_type!r}", status="fail")
     with file_lock(_state_path(root)):
         state = _load(root)
         for entry in [*state["queue"], *state["active"]]:
@@ -129,10 +132,15 @@ def enqueue(root: Path, agent: str, task: str, task_type: str, priority: int,
     return item
 
 
-def next_batch(root: Path, max_n: int | None = None) -> list[dict]:
-    """Voci avviabili ora. Non scrive nulla. Flusso fermo: elenco vuoto."""
+def next_batch_report(root: Path, max_n: int | None = None) -> tuple[list[dict], list[dict]]:
+    """(avviabili, scartate). Non scrive nulla.
+
+    Una voce la cui scelta del modello fallisce (CvtError) viene scartata e
+    riportata in `scartate` ({agent, task, code, message}) senza occupare posti
+    e senza bloccare le altre.
+    """
     if halt_info(root) is not None:
-        return []
+        return [], []
     state = _load(root)
     limits = _limits(root, _profile(root))
     satisfied = _satisfied(state)
@@ -142,21 +150,33 @@ def next_batch(root: Path, max_n: int | None = None) -> list[dict]:
     if max_n is not None:
         free = min(free, max_n)
     out: list[dict] = []
+    skipped: list[dict] = []
     for item in _order(state["queue"]):
         if free <= 0:
             break
         if not all(d in satisfied for d in item.get("depends_on") or []):
             continue
-        if item["agent"] in DEVELOPERS:
-            if dev_free <= 0:
-                continue
+        is_dev = item["agent"] in DEVELOPERS
+        if is_dev and dev_free <= 0:
+            continue
+        try:
+            msel = models.select_model(root, item["agent"], item["task"],
+                                       item["task_type"], item.get("signals") or {})
+        except CvtError as exc:
+            skipped.append({"agent": item["agent"], "task": item["task"],
+                            "code": exc.code, "message": exc.message})
+            continue
+        if is_dev:
             dev_free -= 1
         free -= 1
-        msel = models.select_model(root, item["agent"], item["task"], item["task_type"],
-                                   item.get("signals") or {})
         out.append({"agent": item["agent"], "task": item["task"],
                     "task_type": item["task_type"], "model": msel["final"], "msel": msel})
-    return out
+    return out, skipped
+
+
+def next_batch(root: Path, max_n: int | None = None) -> list[dict]:
+    """Voci avviabili ora (le scartate si vedono con next_batch_report)."""
+    return next_batch_report(root, max_n)[0]
 
 
 def start(root: Path, agent: str, task: str, model: str, selection: str | None) -> None:

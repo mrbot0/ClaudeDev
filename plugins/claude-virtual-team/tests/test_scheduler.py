@@ -209,3 +209,28 @@ def test_cli_flow(project_root, run_script):
     code, out = run_script(SCRIPT, "--root", r, "start", "--agent", "SecuritySAST",
                            "--task", "zzz", "--model", "sonnet")
     assert code == 1 and out["details"][0]["code"] == "NOT_QUEUED"
+
+
+def test_enqueue_unknown_task_type_fails_and_writes_nothing(project_root):
+    enqueue(project_root, "SecuritySAST", "W01-ok", "review", 2)
+    before = _state(project_root).read_bytes()
+    with pytest.raises(CvtError) as e:
+        enqueue(project_root, "SecuritySAST", "W01-bad", "nonsense_type", 2)
+    assert e.value.code == "TASK_TYPE_NOT_ALLOWED" and e.value.status == "fail"
+    assert _state(project_root).read_bytes() == before
+    assert len(status_view(project_root)["queue"]) == 1
+
+
+def test_failing_item_is_skipped_not_fatal(project_root, run_script):
+    enqueue(project_root, "SecuritySAST", "W01-good", "review", 2)
+    enqueue(project_root, "TestingRegression", "W01-bad", "review", 1)
+    state = json.loads(_state(project_root).read_text(encoding="utf-8"))
+    for q in state["queue"]:
+        if q["task"] == "W01-bad":
+            q["task_type"] = "gone_type"  # voce scritta a mano / config cambiata
+    _state(project_root).write_text(json.dumps(state), encoding="utf-8")
+    assert [b["task"] for b in next_batch(project_root)] == ["W01-good"]
+    code, out = run_script(SCRIPT, "--root", str(project_root), "next")
+    assert code == 0 and [b["task"] for b in out["batch"]] == ["W01-good"]
+    w = [d for d in out["details"] if d["code"] == "TASK_TYPE_NOT_ALLOWED"]
+    assert w and w[0]["severity"] == "warning" and w[0]["where"] == "W01-bad"
