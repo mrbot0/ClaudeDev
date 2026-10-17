@@ -187,3 +187,30 @@ def test_sync_check_excludes_own_entries(project_root, monkeypatch):
     claim(project_root, ["src/b.py"], "W01-T02", "FrontendEngineer")  # voce di un altro, a tutti
     details = sync_check(project_root, "BackendEngineer", 0)
     assert [(d.code, d.where) for d in details] == [("NEW_BOARD_ITEMS", "1")]
+
+
+def _announce(root, n, created="2026-10-17T10:00:00+02:00"):
+    entries.write_entry(
+        area_path(root, "bacheca", create=True) / f"BRD-{n:04d}.md",
+        {"schema_version": 1, "id": f"BRD-{n:04d}", "type": "board", "level": "project",
+         "author": "ProductLead", "created": created, "status": "active",
+         "kind": "announce", "to": None, "text": "nota"})
+
+
+def test_sync_check_same_second_entry_not_missed(project_root):
+    _announce(project_root, 1)
+    assert [d.where for d in sync_check(project_root, "BackendEngineer", 0)] == ["1"]
+    _announce(project_root, 2)  # stesso secondo di `created` e di last_check
+    assert [d.where for d in sync_check(project_root, "BackendEngineer", 0)] == ["1"]
+
+
+def test_sync_check_reports_each_entry_once(project_root):
+    _announce(project_root, 1)
+    _announce(project_root, 2)
+    assert [d.where for d in sync_check(project_root, "BackendEngineer", 3)] == ["2"]
+    assert sync_check(project_root, "BackendEngineer", 3) == []
+    assert sync_check(project_root, "BackendEngineer", 3) == []
+    import json
+    state = json.loads((area_path(project_root, "stato") / "sync"
+                        / "BackendEngineer.json").read_text(encoding="utf-8"))
+    assert state["context_version"] == 3 and state["last_check"]

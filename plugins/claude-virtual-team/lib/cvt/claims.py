@@ -3,7 +3,6 @@ import hashlib
 import json
 import os
 import time
-from datetime import datetime
 from pathlib import Path
 
 from cvt import clock, entries, ids
@@ -156,14 +155,6 @@ def who_owns(root: Path, file: str) -> dict | None:
     return data
 
 
-def _to_dt(value) -> datetime:
-    if isinstance(value, datetime):
-        if value.tzinfo is None:
-            raise CvtError("SCHEMA_INVALID", f"data/ora senza fuso orario: {value}")
-        return value
-    return clock.parse_iso(str(value))
-
-
 def sync_check(root: Path, agent: str, context_version: int) -> list[Detail]:
     """Avvisi: pacchetto di contesto più recente e nuove voci della bacheca."""
     require_agent(agent)
@@ -188,33 +179,37 @@ def sync_check(root: Path, agent: str, context_version: int) -> list[Detail]:
             f"l'agente è alla {context_version}", str(latest[1])))
 
     state_file = area_path(root, "stato") / "sync" / f"{agent}.json"
-    last_check = None
+    seen: set[str] = set()
     if state_file.is_file():
         try:
-            raw = json.loads(state_file.read_text(encoding="utf-8")).get("last_check")
-            last_check = clock.parse_iso(raw) if raw else None
-        except (OSError, ValueError, AttributeError, CvtError):
-            last_check = None
+            raw = json.loads(state_file.read_text(encoding="utf-8")).get("seen")
+            if isinstance(raw, list):
+                seen = {x for x in raw if isinstance(x, str)}
+        except (OSError, ValueError, AttributeError):
+            seen = set()
     count = 0
     board_dir = area_path(root, "bacheca")
     if board_dir.is_dir():
         for f in sorted(board_dir.glob("*.md")):
             try:
                 meta, _ = entries.read_entry(f)
-                created = _to_dt(meta.get("created"))
             except CvtError:
                 continue
+            entry_id = str(meta.get("id", f.stem))
+            if entry_id in seen:
+                continue
+            seen.add(entry_id)
             if meta.get("to") not in (None, agent):
                 continue
             if meta.get("author") == agent:
                 continue  # le proprie voci non contano
-            if last_check is None or created > last_check:
-                count += 1
+            count += 1
     if count:
         details.append(Detail(
             "NEW_BOARD_ITEMS", "warning",
             f"{count} nuove voci della bacheca per {agent}", str(count)))
     atomic_write_text(state_file, json.dumps(
-        {"last_check": clock.iso(clock.now()), "context_version": context_version},
+        {"last_check": clock.iso(clock.now()), "context_version": context_version,
+         "seen": sorted(seen)},
         ensure_ascii=False, indent=2) + "\n")
     return details
