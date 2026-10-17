@@ -64,7 +64,9 @@ def test_max_developers_5(project_root):
 def test_local_profile_limits(project_root):
     cfg = project_root / ".team-memory" / "config"
     cfg.mkdir(parents=True)
-    (cfg / "project.yaml").write_text("schema_version: 1\nprofile: local\n", encoding="utf-8")
+    (cfg / "project.yaml").write_text(
+        "schema_version: 1\nprofile: local\nlocal_models: {haiku: m1, sonnet: m2, opus: m3}\n",
+        encoding="utf-8")
     for i, a in enumerate(REVIEWERS[:6]):
         enqueue(project_root, a, f"W01-r{i}", "review", 2)
     assert len(next_batch(project_root)) == 3
