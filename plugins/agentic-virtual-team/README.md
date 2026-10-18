@@ -96,12 +96,13 @@ checks:
 
 Sequenza di avvio di un agente:
 
-1. `scheduler.py next`: anteprima, non scrive.
-2. `scheduler.py start --agent A --task T`: senza `--model` sceglie il modello con `model-select`, registra la voce `MSEL` e avvia, in un solo comando.
-3. Strumento `Agent` con il modello restituito.
-4. `scheduler.py done`.
+1. `scheduler.py enqueue --agent A --task T ...`: mette il task in coda (senza questo passo `start` fallisce con `NOT_QUEUED`).
+2. `scheduler.py next`: anteprima, non scrive.
+3. `scheduler.py start --agent A --task T`: senza `--model` sceglie il modello con `model-select`, registra la voce `MSEL` e avvia, in un solo comando.
+4. Strumento `Agent` con il modello restituito.
+5. `scheduler.py done`.
 
-Per le escalation (giri di correzione, `--hint`) si usa `model-select.py select` seguito da `start --model M --selection MSEL-n`.
+Per rilanciare un task occorre un nuovo `enqueue`. Per le escalation (giri di correzione, `--hint`) si usa `model-select.py select` seguito da `start --model M --selection MSEL-n`.
 
 `scheduler.py cancel --agent A --task T --reason S` toglie la voce dalla coda, la registra in `cancelled` e riporta soltanto i dipendenti diretti con `DEPENDENTS_BLOCKED`, uno per ogni task in coda che non potrà più partire.
 
