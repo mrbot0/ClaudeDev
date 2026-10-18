@@ -31,6 +31,15 @@ In `progetto/contratti/`, un file per contratto. Il contratto è la fonte: gli a
 
 Il nome del file porta la versione: `<nome>-vN` (per esempio `ordini-api-v2`). Una modifica incompatibile crea una nuova versione, non riscrive la vecchia. Le wave citano la versione che usano.
 
+## Come una wave cita un contratto
+
+Ogni interfaccia che una wave riceve da un'altra la cita alla fine della riga con la forma `[contratto: <nome>-vN]` (per esempio `[contratto: auth-v2]`). La citazione è obbligatoria:
+
+- su ogni voce di "Riceve dalle wave precedenti";
+- su ogni voce "Usa:" di un task il cui produttore `(Wnn-Tnn)` è in un'altra wave.
+
+Una voce "Usa:" il cui produttore è nella stessa wave non ha bisogno di contratto. Un file `progetto/contratti/<nome>-vN.*` deve esistere per ogni citazione.
+
 ## Cambiare un contratto a wave in corso
 
 1. Ruling che motiva il cambio (skill `rulings`).
@@ -47,8 +56,11 @@ Non cambiare un contratto già usato da una wave in corso senza ruling e notific
 python "${CLAUDE_PLUGIN_ROOT}/skills/contract-first/scripts/contracts-check.py" --root "${CLAUDE_PROJECT_DIR}" check --waves docs/waves/
 ```
 
-- `CONTRACT_MISSING`: un'interfaccia usata in una wave non ha un contratto. Scrivilo.
+- `CONTRACT_MISSING`: un'interfaccia di un'altra wave non ha la citazione, oppure il contratto citato non esiste. Scrivilo o aggiungi la citazione.
 - `CONTRACT_VERSION_MISMATCH`: una wave cita una versione superata. Aggiorna la wave.
+
+- `NO_WAVES` (`not_run`): la cartella indicata non contiene file `wave-*.md`.
+- `WAVE_INVALID`: un file di wave non si legge. Correggilo.
 
 Se lo script manca o dà `not_run`, dichiaralo nel report: non è mai un successo.
 
@@ -56,4 +68,4 @@ Se lo script manca o dà `not_run`, dichiaralo nel report: non è mai un success
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `contracts-check.py check --waves docs/waves/` | confronta le interfacce delle wave con i contratti | `CONTRACT_MISSING`, `CONTRACT_VERSION_MISMATCH` |
+| `contracts-check.py check --waves docs/waves/` | confronta le interfacce delle wave con i contratti | `CONTRACT_MISSING`, `CONTRACT_VERSION_MISMATCH`, `NO_WAVES`, `WAVE_INVALID` |

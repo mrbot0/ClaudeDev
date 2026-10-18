@@ -37,7 +37,7 @@ Una wave è un gruppo di task senza dipendenze reciproche e su file disgiunti, e
 
 Ogni task ha due elenchi:
 
-- **Usa**: ciò che viene dalle wave precedenti, con nome, firma e tipi esatti e il task che lo produce (`get_session()` (W01-T03)).
+- **Usa**: ciò che viene dalle wave precedenti, con nome, firma e tipi esatti e il task che lo produce (`get_session()` (W01-T03)). Se il produttore è in un'altra wave, chiudi la riga con `[contratto: <nome>-vN]` (`get_session()` (W01-T03) [contratto: db-sessione-v1]); la stessa citazione va su ogni voce di "Riceve dalle wave precedenti" (skill `contract-first`).
 - **Produce**: ciò che le wave successive useranno, con firma e tipi esatti.
 
 Ogni interfaccia usata deve essere prodotta in una wave precedente. Nomi e tipi sono identici in tutte le wave.
