@@ -16,12 +16,21 @@ Quando `QualityLead` deve scegliere i revisori per un task o per una wave. Non a
 La tabella `config/routing.yaml` associa ciò che la patch contiene ai revisori da attivare. Non la riscrivi a mente: la applica lo script.
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/skills/reviewer-routing/scripts/route-reviewers.py" --root "${CLAUDE_PROJECT_DIR}" route --diff <pacchetto> [--tags <T1,T2>]
+python "${CLAUDE_PLUGIN_ROOT}/skills/reviewer-routing/scripts/route-reviewers.py" --root "${CLAUDE_PROJECT_DIR}" route --diff <pacchetto> [--tags <T1,T2>] [--req-categories <C1,C2>] [--browser-tests]
 ```
 
 - `--diff` è il pacchetto di revisione del task (`review-package.py`, skill `wave-execution`).
 - `--tags` porta i marchi dell'architettura (per esempio `pii`, `payments`).
-- `reviewers` è la lista ordinata, con `priority` e la regola che ha attivato ciascun revisore. `before` elenca gli agenti da eseguire prima (per esempio `DependencyManager` se un manifest è cambiato senza il lockfile).
+- `--req-categories` porta le categorie degli `NFR` del task (per esempio `prestazioni`).
+- `--browser-tests` si passa solo se i test browser sono richiesti: i revisori `optional_reviewers` della tabella (per esempio `PlaywrightTest`) entrano in `reviewers`; senza il flag restano in `optional`.
+- `reviewers` è la lista ordinata per priorità e poi per regola, con `priority` e gli indici delle regole che hanno attivato ciascun revisore. `before` elenca gli agenti da eseguire prima e si restituisce ogni volta che la sua regola scatta. `optional` elenca i revisori opzionali non attivati.
+- Le chiavi dentro un `match` sono alternative: ne basta una. Le righe cercate da `content_patterns` sono solo quelle aggiunte.
+- Flag della tabella:
+  - `any_code`: un file non cancellato e non binario in un linguaggio riconosciuto.
+  - `new_modules`: il diff aggiunge un file che apre un modulo (`__init__.py`, `index.ts`, `index.js`, `mod.rs`, `go.mod`, `package.json`, `pyproject.toml`, `Cargo.toml`).
+  - `public_api_changed`: una riga aggiunta o tolta, fuori dai file di test, che inizia con `def <lettera>`, `class <Maiuscola>`, `export ` o `public `, oppure un file toccato sotto `**/openapi*` o `.team-memory/progetto/contratti/**`.
+  - `deprecated_apis`: una riga aggiunta che contiene `deprecat` (senza distinguere le maiuscole).
+  - `tags` e `requirements_category`: si confrontano con `--tags` e `--req-categories`.
 - `ROUTING_INVALID`: la tabella non è valida. Fermati e dichiaralo.
 
 ## 2. Priorità
@@ -60,4 +69,4 @@ Se `findings.py` o `dedupe-findings.py` non sono disponibili, dichiaralo nel rep
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `route-reviewers.py route --diff <pacchetto> [--tags T1,T2]` | `reviewers` (ordinati, con `priority` e regola) e `before` | `ROUTING_INVALID` |
+| `route-reviewers.py route --diff <pacchetto> [--tags T1,T2] [--req-categories C1,C2] [--browser-tests]` | `reviewers` (ordinati, con `priority` e regole), `before` e `optional` | `ROUTING_INVALID`, `DIFF_NOT_FOUND`, `CONFIG_MISSING` |
