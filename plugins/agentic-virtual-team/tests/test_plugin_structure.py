@@ -81,7 +81,9 @@ NUCLEUS_SKILLS: list[str] = [
     "review-security-sast",
     "patch-synthesis",
 ]
-COMMANDS: list[str] = []
+FULL = ["new-project", "feature", "fix", "review", "ingest-docs", "status", "resume"]
+STUBS = ["port", "release", "mail", "studio", "business", "browser", "calibrate", "local-mode"]
+COMMANDS = FULL + STUBS
 
 AGENT_FILES = sorted((PLUGIN_ROOT / "agents").glob("*.md"))
 SKILL_FILES = sorted((PLUGIN_ROOT / "skills").glob("*/SKILL.md"))
@@ -115,3 +117,16 @@ def test_hooks():
 
 def test_pending():
     assert pc.check_pending(PENDING, PLUGIN_ROOT) == []
+
+
+@pytest.mark.parametrize("name", STUBS)
+def test_stub_commands(name):
+    meta, body = pc.parse_frontmatter(PLUGIN_ROOT / "skills" / name / "SKILL.md")
+    assert meta.get("disable-model-invocation") is True and "non è ancora disponibile" in body
+
+
+@pytest.mark.parametrize("name", [n for n in FULL if n != "status"])
+def test_flow_commands_load_manager_skills(name):
+    _, body = pc.parse_frontmatter(PLUGIN_ROOT / "skills" / name / "SKILL.md")
+    for s in ("team-protocol", "orchestrate-flow", "team-scheduler"):
+        assert f"agentic-virtual-team:{s}" in body
