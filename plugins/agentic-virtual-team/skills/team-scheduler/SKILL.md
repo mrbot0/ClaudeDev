@@ -46,6 +46,14 @@ Se le dipendenze non sono finite dà `DEPENDENCY_PENDING`: non avviare, aspetta.
 python "${CLAUDE_PLUGIN_ROOT}/skills/team-scheduler/scripts/scheduler.py" --root "${CLAUDE_PROJECT_DIR}" done --agent <Agente> --task <ID-task> --status <stato>
 ```
 
+Subito dopo `done` registra il consumo con i token restituiti dallo strumento `Agent`:
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/budget-control/scripts/budget.py" --root "${CLAUDE_PROJECT_DIR}" add --agent <Agente> --task <ID-task> --tokens <N>
+```
+
+Se lo strumento non restituisce i token, dichiaralo nel riepilogo di fase: il consuntivo è incompleto.
+
 `done` sblocca i dipendenti e li elenca in `unblocked`. `--status` accetta `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED` e `error`. `error` vale solo per il guasto dell'agente o dell'API (non è uno stato del contratto di `progress.py finish`, che non lo accetta).
 
 ## Annullare una voce in coda

@@ -95,6 +95,13 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/team-scheduler/scripts/scheduler.py" --root
 python "${CLAUDE_PLUGIN_ROOT}/skills/team-scheduler/scripts/scheduler.py" --root "${CLAUDE_PROJECT_DIR}" done --agent <Agente> --task <ID-task> --status <stato>
 ```
 
+   Subito dopo registra il consumo con i token restituiti dallo strumento `Agent`:
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/budget-control/scripts/budget.py" --root "${CLAUDE_PROJECT_DIR}" add --agent <Agente> --task <ID-task> --tokens <N>
+```
+
+   Se lo strumento non restituisce i token, dichiaralo nel riepilogo di fase: il consuntivo è incompleto.
 6. **Piano di un responsabile.** Se il responsabile restituisce un piano di assegnazione, validalo (skill `lead-planning`) e metti in coda gli agenti del piano. Il responsabile ha già terminato: non resta attivo. Per la fase `sviluppo` il ciclo per task (avvio, revisione, giri di correzione, escalation) lo esegui tu nella sessione principale seguendo la skill `wave-execution`.
 7. **Contratti di stato.** Dopo ogni agente leggi il `summary` (sezione "Leggere il summary"). `DONE`: prosegui. `DONE_WITH_CONCERNS`: leggi i dubbi; se toccano correttezza o ambito, risolvili prima di andare avanti, se sono osservazioni annotale. `NEEDS_CONTEXT` con un blocco di domande per l'utente: chiedi all'utente (un solo messaggio) e rilancia lo stesso agente con le risposte. `NEEDS_CONTEXT` per una fetta di contesto mancante: la prepara `ContextKnowledge` (se non è installato, vedi sotto) e poi rilanci lo stesso task. Ogni rilancio segue la procedura di `team-scheduler` (`enqueue`, poi `start --model <modello precedente>`). `BLOCKED`: segui la gestione in `team-scheduler`.
 8. **Chiusura di fase.** Avvia `DecisionScribe` (se installato) ed esegui il gate:

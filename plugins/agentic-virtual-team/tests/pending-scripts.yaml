@@ -1,5 +1,4 @@
 # Script citati dalle skill del nucleo e realizzati nel piano 1C: togliere la riga quando lo script esiste
-skills/budget-control/scripts/budget.py: 1C
 skills/untrusted-content/scripts/injection-scan.py: 1C
 skills/web-research-policy/scripts/research-log.py: 1C
 skills/mcp-usage/scripts/mcp-health.py: 1C

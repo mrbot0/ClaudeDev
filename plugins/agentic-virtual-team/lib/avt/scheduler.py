@@ -33,13 +33,16 @@ def halt_reason(info: dict) -> str:
     return f": {reason}" if reason else ""
 
 
-def _profile(root: Path) -> str:
+def profile(root: Path) -> str:
     try:
         return str(config.load_project(root).get("profile") or "cloud")
     except AvtError as exc:
         if exc.code == "CONFIG_MISSING":
             return "cloud"
         raise
+
+
+_profile = profile  # alias retrocompatibile
 
 
 def _limits(root: Path, profile: str) -> dict:

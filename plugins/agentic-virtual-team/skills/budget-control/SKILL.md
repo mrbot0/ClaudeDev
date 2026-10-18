@@ -21,6 +21,16 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/budget-control/scripts/budget.py" --root "$
 
 Stima per fase dai profili e dalle medie storiche. `NO_HISTORY` vuol dire che non c'è storico: la stima è quella di default e va dichiarata come tale.
 
+## Registrare il consumo
+
+Lo esegue l'`EngineeringManager` dopo ogni `scheduler.py done`, con il conteggio dei token restituito dallo strumento `Agent` (E12):
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/budget-control/scripts/budget.py" --root "${CLAUDE_PROJECT_DIR}" add --agent <Agente> --task <ID-task> --tokens <N>
+```
+
+`--model <modello>` è facoltativo: se manca vale il modello registrato dallo scheduler per quell'agente e quel task. Il comando riscrive `stato/budget.json` e ricalcola `tight`, che vale `true` dall'80% del budget (`budget.run_max_tokens`) e che `model-select.py` legge. Se lo strumento non restituisce i token, dichiaralo nel riepilogo di fase: il consuntivo è incompleto.
+
 ## Consuntivo
 
 ```
@@ -53,6 +63,7 @@ Restituisce `tight: true/false` e la percentuale consumata. `tight` è il segnal
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
+| `budget.py add --agent A --task T --tokens N [--model M]` | registra il consumo di un agente e ricalcola `tight` | `ARGS_INVALID` (token negativi), `UNKNOWN_AGENT` |
 | `budget.py estimate --flow F` | stima per fase dai profili e dalle medie storiche | `NO_HISTORY` (stima di default dichiarata) |
 | `budget.py report [--phase F] [--wave W]` | consumo per agente, modello, fase | n/d |
 | `budget.py check` | `tight: true/false` e percentuale consumata | `BUDGET_WARNING` (80% o più), `BUDGET_EXCEEDED` |
