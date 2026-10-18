@@ -61,7 +61,7 @@ duplicate_of: null
 
 **Nessun rilievo senza prova**: `evidence` è obbligatoria, e `file:riga` anche.
 
-Passa il rilievo YAML direttamente a `findings.py add` con un here-document di `Bash`: `--file -` legge da stdin (UTF-8), senza file temporanei. `findings.py` arriva con il piano 1C e deve accettare `--file -` come `memory.py`; `add` valida il rilievo prima di scriverlo.
+Passa il rilievo YAML direttamente a `findings.py add` con un here-document di `Bash`: `--file -` legge da stdin (UTF-8), senza file temporanei. `findings.py` arriva con il piano 1C-4 e deve accettare `--file -` come `memory.py`; `add` valida il rilievo prima di scriverlo.
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" add --file - <<'EOF'
@@ -145,4 +145,4 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/dedupe-findings.py"
 | `findings.py set-status --id FND-n --status S --resolution R` | cambia lo stato (responsabile) | n/d |
 | `dedupe-findings.py --task T` (o `--wave W`) | coppie uguali: il secondo diventa `duplicate_of` | n/d |
 
-Gli script sono in consegna nel piano 1C. Se `findings.py` o `dedupe-findings.py` mancano o danno `not_run`, dichiaralo nel `summary` e scrivi i rilievi nel formato `FND` nel messaggio finale: non è mai un successo.
+Gli script sono in consegna nel piano 1C-4. Se `findings.py` o `dedupe-findings.py` mancano o danno `not_run`, dichiaralo nel `summary` e scrivi i rilievi nel formato `FND` nel messaggio finale: non è mai un successo.

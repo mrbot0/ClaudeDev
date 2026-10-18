@@ -30,7 +30,7 @@ Dopo ogni modifica gira da solo il livello 1 (hook). A fine comportamento esegui
 python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 2 --files <file1> <file2>
 ```
 
-Oggi il livello 2 restituisce `not_run` con il codice `LEVEL_NOT_AVAILABLE`, finché il piano 1C non lo realizza. In quel caso esegui i test con il comando del progetto (`project.yaml`, o quello indicato nel brief) e scrivi nel report il comando e il risultato. `not_run` non è mai un successo: dichiaralo.
+Oggi il livello 2 restituisce `not_run` con il codice `LEVEL_NOT_AVAILABLE`, finché il piano 1C-4 non lo realizza. In quel caso esegui i test con il comando del progetto (`project.yaml`, o quello indicato nel brief) e scrivi nel report il comando e il risultato. `not_run` non è mai un successo: dichiaralo.
 
 ## Errori tipici
 

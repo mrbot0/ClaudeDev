@@ -73,7 +73,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/frontend-engineering/scripts/bundle-size.py
 | `run-checks.py run --level 1-2 [--files ...]` | controlli del livello indicato | `CHECK_FAILED`, `TOOL_NOT_INSTALLED` |
 | `bundle-size.py` | dimensione dei bundle rispetto al limite del progetto | `BUNDLE_TOO_LARGE` |
 
-`bundle-size.py` è in consegna nel piano 1C; il livello 2 di `run-checks.py` può restituire `not_run`. Se uno script manca o dà `not_run`, dichiaralo nel report: il controllo non è eseguito e non è un successo.
+`bundle-size.py` è in consegna nel piano 1C-4; il livello 2 di `run-checks.py` può restituire `not_run`. Se uno script manca o dà `not_run`, dichiaralo nel report: il controllo non è eseguito e non è un successo.
 
 ## Riferimenti
 

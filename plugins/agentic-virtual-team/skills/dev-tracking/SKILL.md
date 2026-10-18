@@ -122,4 +122,4 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/dev-tracking/scripts/progress.py" --root "$
 | `plan-drift.py --task T --base SHA --head SHA` | file toccati contro file dichiarati | `UNDECLARED_FILE`, `DECLARED_NOT_TOUCHED` |
 | `report-check.py <report.md>` | il report ha tutte le sezioni | `SECTION_MISSING`, `DRIFT_NOT_EXPLAINED` |
 
-`plan-drift.py` e `report-check.py` possono non essere ancora disponibili (sono in consegna nel piano 1C). Se uno script manca o restituisce `not_run`, dichiaralo nel report e fai il controllo a mano: non è mai un successo.
+`plan-drift.py` e `report-check.py` possono non essere ancora disponibili (sono in consegna nel piano 1C-4). Se uno script manca o restituisce `not_run`, dichiaralo nel report e fai il controllo a mano: non è mai un successo.

@@ -70,4 +70,4 @@ Una convenzione del progetto che dipende da file non modificati, una duplicazion
 | `practice-rule.py generate --practice BPR-n` | genera e prova una regola di lint o Semgrep dalla pratica | `CHECK_FAILED`, `TOOL_NOT_INSTALLED` |
 | `run-checks.py run --level 1 --files F...` (skill `deterministic-checks`) | formatter e linter sui file del diff | vedi `deterministic-checks` |
 
-`practice-rule.py` è in consegna nel piano 1C. Se manca o dà `not_run`, dichiaralo: non è mai un successo.
+`practice-rule.py` è in consegna nel piano 1C-4. Se manca o dà `not_run`, dichiaralo: non è mai un successo.

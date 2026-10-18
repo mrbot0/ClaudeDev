@@ -56,4 +56,4 @@ Un comportamento che dipende da test o moduli fuori dal diff, o da altri task de
 | `run-checks.py run --level 2 --files F...` (skill `deterministic-checks`) | controllo dei tipi sui file cambiati | `LEVEL_NOT_AVAILABLE` (oggi `not_run`), `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT` |
 | `run-checks.py run --level 3 --files F...` (skill `deterministic-checks`) | test collegati ai file cambiati | `LEVEL_NOT_AVAILABLE` (oggi `not_run`), `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT` |
 
-I livelli 2-3 sono in consegna nel piano 1C. Se danno `not_run`, dichiaralo nel verdetto: non è mai un successo.
+I livelli 2-3 sono in consegna nel piano 1C-4. Se danno `not_run`, dichiaralo nel verdetto: non è mai un successo.

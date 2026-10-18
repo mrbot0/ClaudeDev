@@ -12,7 +12,7 @@ Ogni script stampa su stdout **un solo** JSON con `tool`, `version`, `status`, `
 .claude-plugin/plugin.json   manifest del plugin
 agents/                      26 agenti
 hooks/hooks.json             hook di livello 1 (PostToolUse)
-tests/pending-scripts.yaml   script citati dalle skill e previsti nel piano 1C
+tests/pending-scripts.yaml   script citati dalle skill e previsti nei piani 1C-2, 1C-3, 1C-4
 lib/avt/                     libreria condivisa (orario, ID, lock, percorsi, risultati, ...)
 skills/<skill>/scripts/      script a riga di comando
 tests/                       test pytest (pythonpath = lib, da pytest.ini nella radice del repository)
@@ -39,6 +39,21 @@ Tutti accettano `--root <cartella>` (in alternativa a `AVT_PROJECT_ROOT`). Perco
 | `skills/team-scheduler/scripts/scheduler.py` | `python scheduler.py status` |
 | `skills/team-scheduler/scripts/model-select.py` | `python model-select.py explain --id MSEL-0001` |
 | `skills/user-checkpoint/scripts/approval.py` | `python approval.py pending` |
+| `skills/orchestrate-flow/scripts/flow-profile.py` | `python flow-profile.py init` / `python flow-profile.py feature --fact wave=first --record` |
+| `skills/orchestrate-flow/scripts/phase-gate.py` | gate di una fase del flusso |
+| `skills/lead-planning/scripts/validate-assignment.py` | validazione del piano di assegnazione di un responsabile |
+| `skills/contract-first/scripts/contracts-check.py` | citazioni dei contratti nei file di wave |
+| `skills/wave-execution/scripts/task-brief.py` | brief di un task |
+| `skills/wave-execution/scripts/review-package.py` | pacchetto di revisione di un task |
+| `skills/reviewer-routing/scripts/route-reviewers.py` | scelta dei revisori da un pacchetto o da un diff |
+| `skills/wave-exit-gate/scripts/wave-gate.py` | gate di uscita della wave |
+| `skills/budget-control/scripts/budget.py` | `python budget.py add --agent A --task T --tokens N` |
+
+## Configurazione del progetto
+
+`flow-profile.py init` crea `.team-memory/config/` con `project.yaml`, `profiles.yaml` e `routing.yaml` (copiati da `skills/orchestrate-flow/templates/`) e `models.yaml` (generato dai valori predefiniti della libreria). Non sovrascrive mai un file esistente: lo lascia e lo segnala con `CONFIG_EXISTS` (`warning`). In `project.yaml` il campo `name` è il nome della cartella del progetto in kebab-case; `stack` e `checks` restano vuoti e vanno completati (da `DevEnvironment` o dall'utente).
+
+`flow-profile.py <flusso> [--fact nome=valore] [--record]` valuta le condizioni `when` dei passi. `<nome>` è un percorso puntato di `project.yaml` (`stack.cloud`) oppure un fatto di esecuzione: `wave`, `smoke_tests_requested`, `architecture_changed`, `browser_tests_requested`. Un fatto si fornisce con `--fact nome=valore` (ripetibile); se non è fornito, la condizione resta `runtime` e la valuta l'`EngineeringManager`. Un nome sconosciuto o un'espressione fuori grammatica dà `CONDITION_INVALID`.
 
 ## Variabili d'ambiente
 
@@ -67,7 +82,7 @@ I cinque revisori `best-practice-idiomatic`, `testing-regression`, `security-sas
 
 Completi (7): `/agentic-virtual-team:new-project [descrizione]`, `feature <funzionalità>`, `fix <bug>`, `review [percorso, ramo o PR]`, `ingest-docs <file o cartelle>`, `status`, `resume`.
 
-Nel piano 1B `flow-profile.py` e `phase-gate.py` non sono ancora disponibili (arrivano con il piano 1C): i comandi completi si fermano al primo gate. L'`EngineeringManager` lo dichiara all'utente e si ferma lì; nessun gate viene mai trattato come superato. Con il piano 1C `phase-gate.py` restituirà l'esito del gate di ogni fase.
+`flow-profile.py` e `phase-gate.py` sono disponibili (piano 1C-1): `flow-profile.py` restituisce il profilo del flusso, `phase-gate.py` l'esito del gate di ogni fase. Nessun gate viene mai trattato come superato se lo script non lo dice.
 
 Segnaposto (8, `disable-model-invocation: true`, rispondono con un messaggio fisso "non ancora disponibile"): `port`, `release`, `mail`, `studio`, `business`, `browser`, `calibrate` (auto-ricalibrazione), `local-mode` (piano 1E). Gli agenti dei flussi che il nucleo non contiene vengono dichiarati all'utente e saltati.
 
@@ -110,6 +125,8 @@ Per rilanciare un task occorre un nuovo `enqueue`. Per le escalation (giri di co
 
 `scheduler.py cancel --agent A --task T --reason S` toglie la voce dalla coda, la registra in `cancelled` e riporta soltanto i dipendenti diretti con `DEPENDENTS_BLOCKED`, uno per ogni task in coda che non potrà più partire.
 
+`budget.py add --agent A --task T --tokens N [--model M]` registra il consumo di token di un agente in `stato/budget.json` e ricalcola `tight` (vero dall'80% di `budget.run_max_tokens`), che `model-select.py` legge. L'`EngineeringManager` lo esegue dopo ogni `scheduler.py done`.
+
 ## Registro
 
 Il registro della wave (`ledger.py`) usa un formato a campi separati da ` | `:
@@ -122,4 +139,4 @@ Il registro della wave (`ledger.py`) usa un formato a campi separati da ` | `:
 
 ## Script previsti
 
-Le skill citano alcuni script che saranno realizzati nel piano 1C. L'elenco, con il piano responsabile, è in `tests/pending-scripts.yaml`: una riga si toglie quando lo script esiste.
+Le skill citano alcuni script che saranno realizzati nei piani 1C-2 (contesto e conoscenza), 1C-3 (prodotto, architettura, pianificazione delle wave) e 1C-4 (sviluppo, qualità e livelli 2-4 di `run-checks.py`). L'elenco, con il piano responsabile, è in `tests/pending-scripts.yaml`: una riga si toglie quando lo script esiste.

@@ -40,7 +40,7 @@ Per i comandi esatti segui le skill `orchestrate-flow` (flusso, fasi, gate, ripr
    3. se un responsabile restituisce un piano di assegnazione, validalo (`lead-planning`) e metti in coda gli agenti del piano. Il responsabile ha già terminato: non lo aspetti;
    4. per la fase `sviluppo` il ciclo per task (avvio, revisione, giri di correzione, escalation) lo esegui tu, nella sessione principale, seguendo la skill `wave-execution`. `DevelopmentLead` e `QualityLead` ti danno i piani di assegnazione, i ruling e i verdetti e poi terminano;
    5. raccogli i contratti di stato (vedi sotto);
-   6. a fine fase avvia `DecisionScribe` (se installato) ed esegui il gate di fase. Nel piano 1B gli script di profilo e di gate non sono ancora disponibili: ti fermi al primo gate, lo dichiari all'utente e non lo tratti mai come superato;
+   6. a fine fase avvia `DecisionScribe` (se installato) ed esegui il gate di fase. Gli script di profilo e di gate sono disponibili attraverso le skill `orchestrate-flow` e `wave-exit-gate`: un gate che non risulta superato non lo tratti mai come superato e lo dichiari all'utente;
    7. se il gate è `approval`, `ProjectReporter` prepara il messaggio, crea la voce `APR` e ne restituisce l'ID: tu non la crei. Presenta il messaggio all'utente e registra la risposta con `approval.py record` su quell'ID (`user-checkpoint`); ogni approvazione ha anche l'opzione `reject`. Con `reject` registra le note dell'utente, rilancia il responsabile di fase con le note, fai emettere una nuova `APR` e non avviare la fase successiva nel frattempo. Se il gate è `notification`, presenta e prosegui.
 4. Alla fine del flusso: riepilogo aggiornato, notifica finale, coda vuota.
 

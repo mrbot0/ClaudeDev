@@ -18,7 +18,7 @@ Quando serve verificare in modo deterministico il codice cambiato, prima di chie
 3. **Livello 3**: test collegati ai file cambiati.
 4. **Livello 4**: build e scansioni di sicurezza.
 
-I livelli 2-4 restituiscono `LEVEL_NOT_AVAILABLE` (stato `not_run`) finché il piano 1C non li realizza: dichiaralo nel report, non trattarlo come successo.
+I livelli 2-4 restituiscono `LEVEL_NOT_AVAILABLE` (stato `not_run`) finché il piano 1C-4 non li realizza: dichiaralo nel report, non trattarlo come successo.
 
 ## Solo i file cambiati
 

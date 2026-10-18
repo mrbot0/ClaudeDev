@@ -71,4 +71,4 @@ Un rilievo che richiede conoscenza fuori dal diff (altri task, altri moduli): no
 | `run-checks.py run --level 1\|2\|3 --files F...` (skill `deterministic-checks`) | formatta, controlla i tipi e testa i file toccati | `LEVEL_NOT_AVAILABLE` (oggi `not_run`), `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT` |
 | `plan-drift.py --task T --base SHA --head SHA` (skill `dev-tracking`) | file toccati contro file dichiarati | `UNDECLARED_FILE`, `DECLARED_NOT_TOUCHED` |
 
-`dedupe-findings.py` e `plan-drift.py` sono in consegna nel piano 1C; i livelli 2-3 di `run-checks.py` anche. Se uno script manca o dà `not_run`, dichiaralo nel report e fai il controllo a mano: non è mai un successo.
+`dedupe-findings.py` e `plan-drift.py` sono in consegna nel piano 1C-4; i livelli 2-3 di `run-checks.py` anche. Se uno script manca o dà `not_run`, dichiaralo nel report e fai il controllo a mano: non è mai un successo.
