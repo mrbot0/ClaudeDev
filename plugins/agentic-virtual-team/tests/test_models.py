@@ -93,7 +93,7 @@ def test_history_from_ledger(project_root):
         ledger.append(project_root, "W03-T02", "fix-round", [])
     m = select_model(project_root, "BackendEngineer", "W03-T02", "debug", {})
     assert m["signals"]["history"] == 1 and "history" not in m["missing_signals"]
-    m = select_model(project_root, "SecuritySAST", "W03-review", "debug", {})
+    m = select_model(project_root, "SecuritySAST", "review", "debug", {})
     assert "history" in m["missing_signals"]
 
 

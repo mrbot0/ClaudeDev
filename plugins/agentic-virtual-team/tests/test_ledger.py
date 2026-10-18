@@ -19,7 +19,7 @@ def test_start_updates_ledger_and_active(project_root):
     start(project_root, "W03-T02", "BackendEngineer", "sonnet", ["src/ordini/export.py"], "MSEL-0001")
     rows = read(project_root, "W03")
     assert rows[0]["event"] == "start" and rows[0]["task"] == "W03-T02"
-    assert rows[0]["fields"] == ["BackendEngineer", "sonnet", "MSEL-0001", "files=src/ordini/export.py"]
+    assert rows[0]["fields"] == ["BackendEngineer", "sonnet", "MSEL-0001", "base=-", "files=src/ordini/export.py"]
     active = _active(project_root)
     assert active[0]["agent"] == "BackendEngineer" and active[0]["files"] == ["src/ordini/export.py"]
     assert active[0]["step"] == "1" and active[0]["wave"] == "W03"
@@ -156,3 +156,58 @@ def test_progress_now_malformed_parameter(project_root, run_script):
     code, out = run_script(PROGRESS, "now")
     assert code == 2 and out["details"][0]["code"] == "CONFIG_INVALID"
     assert "parametri.yaml" in out["details"][0]["message"]
+
+
+def test_non_wave_task_ids(project_root):
+    assert wave_of("W03-review") == "W03" and wave_of("W03-post-code") == "W03"
+    for bad in ("W03-", "W03-Review", "W3-T1", "T02", "W03-T02\n"):
+        with pytest.raises(AvtError):
+            wave_of(bad)
+    append(project_root, "W03-review", "review", ["spec=ok", "quality=ok"])
+    assert read(project_root, "W03")[0]["task"] == "W03-review"
+
+
+def test_start_line_matches_spec_5_3(project_root):
+    line = start(project_root, "W03-T02", "BackendEngineer", "sonnet", ["src/a.py"],
+                 "MSEL-0120", base="4f2a9c1")
+    assert line == ("2026-10-17T10:00:00+02:00 | W03-T02 | start | BackendEngineer | sonnet"
+                    " | MSEL-0120 | base=4f2a9c1 | files=src/a.py")
+
+
+def test_finish_line_matches_spec_5_3(project_root):
+    start(project_root, "W03-T02", "BackendEngineer", "sonnet", ["src/a.py"])
+    line = finish(project_root, "W03-T02", "DONE", commits="4f2a9c1..8d01b2e", tests="5/5")
+    assert line.endswith("| finish | DONE | commits=4f2a9c1..8d01b2e | tests=5/5")
+    start(project_root, "W03-T03", "BackendEngineer", "sonnet", ["src/b.py"])
+    assert finish(project_root, "W03-T03", "BLOCKED").endswith("| finish | BLOCKED")
+
+
+def test_finish_rejects_bad_values(project_root):
+    start(project_root, "W03-T02", "BackendEngineer", "sonnet", ["src/a.py"])
+    for kw in ({"status": "OK"}, {"commits": "abc"}, {"tests": "5"}):
+        args = {"status": "DONE", **kw}
+        with pytest.raises(AvtError) as e:
+            finish(project_root, "W03-T02", **args)
+        assert e.value.code == "ARGS_INVALID"
+    assert [r["event"] for r in read(project_root, "W03")] == ["start"]
+    assert [a["task"] for a in _active(project_root)] == ["W03-T02"]
+
+
+def test_start_rejects_bad_base(project_root):
+    with pytest.raises(AvtError) as e:
+        start(project_root, "W03-T02", "BackendEngineer", "sonnet", ["a.py"], base="HEAD")
+    assert e.value.code == "ARGS_INVALID"
+    assert read(project_root, "W03") == []
+
+
+def test_cli_start_finish_fields(project_root, run_script):
+    code, out = run_script(PROGRESS, "start", "--task", "W03-T02", "--agent", "BackendEngineer",
+                           "--model", "sonnet", "--files", "a.py", "--base", "4f2a9c1")
+    assert code == 0, out
+    code, out = run_script(PROGRESS, "finish", "--task", "W03-T02", "--status", "DONE",
+                           "--commits", "4f2a9c1..8d01b2e", "--tests", "5/5")
+    assert code == 0, out
+    rows = read(project_root, "W03")
+    assert rows[0]["fields"] == ["BackendEngineer", "sonnet", "-", "base=4f2a9c1", "files=a.py"]
+    assert rows[1]["fields"] == ["DONE", "commits=4f2a9c1..8d01b2e", "tests=5/5"]
+    assert _active(project_root) == []

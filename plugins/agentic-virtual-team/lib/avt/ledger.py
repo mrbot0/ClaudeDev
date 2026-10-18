@@ -13,18 +13,25 @@ EVENTS = {"start", "step-done", "finish", "review", "fix-round", "escalate",
           "parked", "ruling", "complete", "blocked"}
 
 _SEP = " | "
-_TASK_RE = re.compile(r"^(W\d{2,})-T\d{2,}$")
+_TASK_RE = re.compile(r"(W\d{2,})-(?:T\d{2,}|[a-z][a-z0-9]*(?:-[a-z0-9]+)*)")
+_SHA = r"[0-9a-f]{7,40}"
+_BASE_RE = re.compile(_SHA)
+_COMMITS_RE = re.compile(rf"{_SHA}(?:\.\.{_SHA})?")
+_TESTS_RE = re.compile(r"\d+/\d+")
+
+FINISH_STATUSES = ("DONE", "DONE_WITH_CONCERNS", "NEEDS_CONTEXT", "BLOCKED")
 
 
 def wave_of(task: str) -> str:
-    m = _TASK_RE.match(task or "")
+    m = _TASK_RE.fullmatch(task or "")
     if not m:
-        raise AvtError("TASK_ID_INVALID", f"ID di task non valido: {task!r} (atteso Wnn-Tnn)")
+        raise AvtError("TASK_ID_INVALID",
+                       f"ID di task non valido: {task!r} (atteso Wnn-Tnn o Wnn-<nome>)")
     return m.group(1)
 
 
-def ledger_path(root: Path, wave: str) -> Path:
-    return paths.area_path(root, "wave", create=True) / f"{wave}.ledger.md"
+def ledger_path(root: Path, wave: str, create: bool = True) -> Path:
+    return paths.area_path(root, "wave", create=create) / f"{wave}.ledger.md"
 
 
 def active_path(root: Path) -> Path:
@@ -56,7 +63,7 @@ def append(root: Path, task: str, event: str, fields: list[str]) -> str:
 
 
 def read(root: Path, wave: str) -> list[dict]:
-    path = ledger_path(root, wave)
+    path = ledger_path(root, wave, create=False)
     if not path.exists():
         return []
     rows = []
@@ -67,7 +74,7 @@ def read(root: Path, wave: str) -> list[dict]:
             continue
         parts = line.split(_SEP)
         corrupt = AvtError("LEDGER_CORRUPT", f"{path.name}:{n}: riga non interpretabile")
-        if len(parts) < 3 or parts[2] not in EVENTS or not _TASK_RE.match(parts[1]):
+        if len(parts) < 3 or parts[2] not in EVENTS or not _TASK_RE.fullmatch(parts[1]):
             raise corrupt
         try:
             clock.parse_iso(parts[0])
@@ -125,16 +132,20 @@ def _stamp(line: str) -> str:
 
 
 def start(root: Path, task: str, agent: str, model: str, files: list[str],
-          selection: str | None = None, step: str = "1") -> str:
+          selection: str | None = None, step: str = "1",
+          base: str | None = None) -> str:
     wave = wave_of(task)
     if model not in ("haiku", "sonnet", "opus"):
         raise AvtError("ARGS_INVALID", f"modello non valido: {model!r}")
     for v, what in ((agent, "agente"), (model, "modello"), (selection or "-", "selezione")):
         _check_text(v, what)
+    if base is not None and not _BASE_RE.fullmatch(base):
+        raise AvtError("ARGS_INVALID", f"base non valida: {base!r} (atteso un hash git esadecimale)")
     with file_lock(active_path(root)):
         data = _load_active(root)
         line = append(root, task, "start",
-                      [agent, model, selection or "-", "files=" + ",".join(files)])
+                      [agent, model, selection or "-", f"base={base or '-'}",
+                       "files=" + ",".join(files)])
         stamp = _stamp(line)
         data["active"] = [e for e in data["active"] if e.get("task") != task]
         data["active"].append({"agent": agent, "model": model, "wave": wave,
@@ -164,12 +175,25 @@ def step_done(root: Path, task: str, step: str, note: str) -> str:
     return line
 
 
-def finish(root: Path, task: str, status: str) -> str:
+def finish(root: Path, task: str, status: str, commits: str | None = None,
+           tests: str | None = None) -> str:
     wave_of(task)
+    if status not in FINISH_STATUSES:
+        raise AvtError("ARGS_INVALID",
+                       f"stato non valido: {status!r} (atteso uno tra {', '.join(FINISH_STATUSES)})")
+    if commits is not None and not _COMMITS_RE.fullmatch(commits):
+        raise AvtError("ARGS_INVALID", f"commit non validi: {commits!r} (atteso A oppure A..B)")
+    if tests is not None and not _TESTS_RE.fullmatch(tests):
+        raise AvtError("ARGS_INVALID", f"test non validi: {tests!r} (atteso N/M)")
+    fields = [status]
+    if commits is not None:
+        fields.append(f"commits={commits}")
+    if tests is not None:
+        fields.append(f"tests={tests}")
     with file_lock(active_path(root)):
         data = _load_active(root)
         _entry(data, task)
-        line = append(root, task, "finish", [status])
+        line = append(root, task, "finish", fields)
         data["active"] = [e for e in data["active"] if e.get("task") != task]
         _save_active(root, data, _stamp(line))
     return line

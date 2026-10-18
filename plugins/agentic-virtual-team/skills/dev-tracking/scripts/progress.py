@@ -19,7 +19,7 @@ def handler(args) -> Result:
     if cmd == "start":
         agents.require_agent(args.agent)
         line = ledger.start(root, args.task, args.agent, args.model, args.files,
-                            args.selection)
+                            args.selection, base=args.base)
         return Result(TOOL, VERSION, Status.PASS, f"Task {args.task} avviato", [],
                       extra={"line": line})
     if cmd == "step-done":
@@ -28,7 +28,7 @@ def handler(args) -> Result:
                       f"Passo {args.step} di {args.task} completato", [],
                       extra={"line": line})
     if cmd == "finish":
-        line = ledger.finish(root, args.task, args.status)
+        line = ledger.finish(root, args.task, args.status, args.commits, args.tests)
         return Result(TOOL, VERSION, Status.PASS,
                       f"Task {args.task} concluso ({args.status})", [],
                       extra={"line": line})
@@ -48,6 +48,7 @@ def main() -> int:
     p.add_argument("--model", required=True)
     p.add_argument("--files", nargs="+", required=True)
     p.add_argument("--selection")
+    p.add_argument("--base")
     p = sub.add_parser("step-done")
     p.add_argument("--task", required=True)
     p.add_argument("--step", required=True)
@@ -55,6 +56,8 @@ def main() -> int:
     p = sub.add_parser("finish")
     p.add_argument("--task", required=True)
     p.add_argument("--status", required=True)
+    p.add_argument("--commits")
+    p.add_argument("--tests")
     sub.add_parser("now")
     return run_cli(TOOL, VERSION, parser, handler)
 
