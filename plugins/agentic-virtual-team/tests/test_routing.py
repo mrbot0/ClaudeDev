@@ -239,3 +239,12 @@ def test_any_code_skips_non_code_files(project_root, path):
     _install(project_root)
     agents = _agents(_route(project_root, _modified(path, added=["valore = 1"])))
     assert not {"BestPracticeIdiomatic", "TestingRegression", "SecuritySAST"} & set(agents)
+
+
+def test_parse_is_strict_by_default():
+    with pytest.raises(AvtError) as exc:
+        diffs.parse("nessun diff qui\n")
+    assert exc.value.code == "DIFF_INVALID"
+    with pytest.raises(AvtError):
+        diffs.parse("# Pacchetto\n\n## Diff\n```diff\n```\n")
+    assert diffs.parse("nessun diff qui\n", strict=False) == []

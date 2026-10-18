@@ -142,3 +142,25 @@ def test_wave_task_problems_are_plan_invalid(root):
     details = assignments.validate(root, make_plan(), "DevelopmentLead")
     assert [(d.code, d.where) for d in details] == [("PLAN_INVALID", "W03-T01")]
     assert "campo File senza percorsi" in details[0].message
+
+
+@pytest.mark.parametrize("field,value", [("task", ["W03-T01"]), ("task", {"id": 1}),
+                                         ("agent", ["BackendEngineer"]), ("agent", 7)])
+def test_non_text_task_or_agent_is_plan_invalid(root, run_script, field, value):
+    plan = make_plan(t2_deps=())
+    plan["assignments"][0][field] = value
+    details = assignments.validate(root, plan, "DevelopmentLead")
+    assert [(d.code, d.where) for d in details] == [("PLAN_INVALID", "assignments[0]")]
+    assert field in details[0].message
+    code, out = run_script(SCRIPT, "validate", write(root, plan), "--lead", "DevelopmentLead")
+    assert code == 1 and out["details"][0]["code"] == "PLAN_INVALID"
+
+
+def test_int_task_ids_are_coerced(root):
+    plan = make_plan(t2_deps=())
+    plan["assignments"][0]["task"] = 101
+    plan["assignments"][1]["depends_on"] = [101]
+    assert assignments.validate(root, plan, "DevelopmentLead") == []
+    plan["assignments"][1]["task"] = "101"
+    assert [(d.code, d.where) for d in assignments.validate(root, plan, "DevelopmentLead")
+            if d.code == "PLAN_INVALID"] == [("PLAN_INVALID", "101")]

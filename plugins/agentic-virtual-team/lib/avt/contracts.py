@@ -8,7 +8,7 @@ from avt.result import Detail
 
 CITATION = re.compile(r"\[contratto:\s*([a-z0-9]+(?:-[a-z0-9]+)*)-v(\d+)\]")
 _FILE_NAME = re.compile(r"^([a-z0-9]+(?:-[a-z0-9]+)*)-v(\d+)\.[^.]+$")
-_PRODUCER = re.compile(r"\((W\d{2,})-T\d{2,}\)")
+_PRODUCER = re.compile(r"\b(W\d{2,})-T\d{2,}\b")  # con o senza parentesi
 
 
 def _versions(root: Path) -> dict[str, set[int]]:

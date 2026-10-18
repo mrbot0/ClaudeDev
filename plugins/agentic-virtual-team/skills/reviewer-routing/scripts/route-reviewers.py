@@ -26,7 +26,7 @@ def handler(args) -> Result:
                       [Detail("DIFF_NOT_FOUND", "error", message)])
     rules = routing.load_rules(root)
     text = diff_path.read_text(encoding="utf-8", errors="replace")
-    out = routing.route(rules, diffs.parse(text, strict=True), _csv(args.tags), _csv(args.req_categories),
+    out = routing.route(rules, diffs.parse(text), _csv(args.tags), _csv(args.req_categories),
                         args.browser_tests)
     return Result(TOOL, VERSION, Status.PASS,
                   f"{len(out['reviewers'])} revisori, {len(out['before'])} da eseguire prima",

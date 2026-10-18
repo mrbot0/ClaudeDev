@@ -104,8 +104,8 @@ def _set_path(change: FileChange, path: str | None, raw: str) -> None:
         change.path, change.unparsed = path, False
 
 
-def parse(text: str, strict: bool = False) -> list[FileChange]:
-    """Con `strict` un pacchetto senza blocco diff, o un diff senza file, è DIFF_INVALID."""
+def parse(text: str, strict: bool = True) -> list[FileChange]:
+    """Un pacchetto senza blocco diff, o un diff senza file, è DIFF_INVALID (`strict=False` lo accetta)."""
     lines = _diff_block([line.rstrip("\r") for line in text.split("\n")], strict)
     changes: list[FileChange] = []
     cur: FileChange | None = None

@@ -122,7 +122,16 @@ def validate(root: Path, plan: dict, lead: str) -> list[Detail]:
             details.append(_err("PLAN_INVALID", f"assignments[{i}] non è una mappa", None))
             continue
         task, agent, ttype = a.get("task"), a.get("agent"), a.get("task_type")
-        where = str(task) if task else f"assignments[{i}]"
+        if isinstance(task, int) and not isinstance(task, bool):
+            task = str(task)
+        bad = [(k, v) for k, v in (("task", task), ("agent", agent))
+               if v is not None and not isinstance(v, str)]
+        if bad:
+            details.append(_err("PLAN_INVALID",
+                                "; ".join(f"'{k}' deve essere un testo, non {v!r}" for k, v in bad),
+                                f"assignments[{i}]"))
+            continue
+        where = task if task else f"assignments[{i}]"
         missing = [k for k in ("task", "agent", "task_type") if not a.get(k)]
         if missing:
             details.append(_err("PLAN_INVALID", f"Campi mancanti: {', '.join(missing)}", where))

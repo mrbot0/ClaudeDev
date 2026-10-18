@@ -1,6 +1,8 @@
 import shutil
 from pathlib import Path
 
+import pytest
+
 from avt import contracts
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
@@ -104,3 +106,12 @@ def test_cli_invalid_wave(run_script, project_root):
     (waves / "wave-09-rotta.md").write_text("niente front matter\n", encoding="utf-8")
     code, out = run_script(SCRIPT, "--root", str(project_root), "check", "--waves", "docs/waves/")
     assert code == 1 and out["details"][0]["code"] == "WAVE_INVALID"
+
+
+@pytest.mark.parametrize("producer", ["da W01-T03", "W01-T03", "[W01-T03]"])
+def test_other_wave_producer_without_parentheses_needs_contract(tmp_path, producer):
+    text = _fixture_text().replace("  * Usa: `get_session()` (W01-T03) [contratto: db-sessione-v1]",
+                                   f"  * Usa: `get_session()` {producer}")
+    waves = _setup(tmp_path, text)
+    details = contracts.check(tmp_path, waves)
+    assert [(d.code, d.where) for d in details] == [("CONTRACT_MISSING", "W03-T01")]

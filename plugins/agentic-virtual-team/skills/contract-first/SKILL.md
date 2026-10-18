@@ -36,7 +36,7 @@ Il nome del file porta la versione: `<nome>-vN` (per esempio `ordini-api-v2`). U
 Ogni interfaccia che una wave riceve da un'altra la cita alla fine della riga con la forma `[contratto: <nome>-vN]` (per esempio `[contratto: auth-v2]`). La citazione è obbligatoria:
 
 - su ogni voce di "Riceve dalle wave precedenti";
-- su ogni voce "Usa:" di un task il cui produttore `(Wnn-Tnn)` è in un'altra wave.
+- su ogni voce "Usa:" di un task il cui produttore `Wnn-Tnn` (con o senza parentesi, per esempio `da W01-T03`) è in un'altra wave.
 
 Una voce "Usa:" il cui produttore è nella stessa wave non ha bisogno di contratto. Un file `progetto/contratti/<nome>-vN.*` deve esistere per ogni citazione.
 
