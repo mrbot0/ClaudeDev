@@ -27,7 +27,7 @@ Se il comando indica già il flusso, la classificazione è fatta. Altrimenti usa
 - Se mescola più flussi (per esempio "aggiungi una funzione e rilascia"), esegui i flussi in sequenza e dichiaralo all'utente.
 - Flussi non presenti nel nucleo (`port`, `release`, `business`, `studio`, `mail`, `browser`): di' all'utente che non sono ancora disponibili e fermati.
 
-**Disponibilità nel piano 1B.** `flow-profile.py` e `phase-gate.py` non sono ancora disponibili: arrivano con il piano 1C (sono in `tests/pending-scripts.yaml`). Finché mancano, un comando completo si ferma al primo gate: dichiaralo all'utente e fermati lì. Nessun gate vale come superato e non lo dichiari tu al posto dello script. Fino al primo gate lavori con le pagine di `references/flows/`.
+Solo `phase-gate.py` manca ancora (arriva in un passo successivo del piano 1C): senza di esso un comando si ferma al primo gate e nessun gate vale come superato.
 
 Prima del flusso, se manca `.team-memory/config/project.yaml`, inizializza la configurazione (quando `flow-profile.py` sarà disponibile; finché manca, dichiara che la configurazione non è stata creata):
 
@@ -35,13 +35,13 @@ Prima del flusso, se manca `.team-memory/config/project.yaml`, inizializza la co
 python "${CLAUDE_PLUGIN_ROOT}/skills/orchestrate-flow/scripts/flow-profile.py" --root "${CLAUDE_PROJECT_DIR}" init
 ```
 
-Poi leggi il profilo del flusso e registralo in `stato/` (finché lo script manca, prendi fasi e agenti dalla pagina del flusso e dichiara che le condizioni `when` non sono state valutate):
+Poi leggi il profilo del flusso e registralo in `stato/flusso.json`:
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/skills/orchestrate-flow/scripts/flow-profile.py" --root "${CLAUDE_PROJECT_DIR}" <flusso>
+python "${CLAUDE_PLUGIN_ROOT}/skills/orchestrate-flow/scripts/flow-profile.py" --root "${CLAUDE_PROJECT_DIR}" <flusso> --record [--fact <nome>=<valore>]
 ```
 
-Il risultato elencherà le fasi con le condizioni `when` già valutate. Una pagina per flusso, con fasi, agenti e punti di approvazione, è in `references/flows/`.
+Il risultato elenca le fasi con le condizioni `when` già valutate; i passi con condizione falsa stanno in `skipped`. I fatti di esecuzione ammessi sono `wave`, `smoke_tests_requested`, `architecture_changed` e `browser_tests_requested`: passali con `--fact` (ripetibile) quando li conosci. Un passo con `condition: "runtime"` dipende da un fatto non fornito: valutala tu, prima di mettere in coda il passo. Una pagina per flusso, con fasi, agenti e punti di approvazione, è in `references/flows/`.
 
 ## ID dei task e tipi di compito
 
@@ -183,11 +183,11 @@ Riparti dal primo passo non completato: un task con `complete` nel registro non 
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `flow-profile.py <flusso>` | fasi risolte del flusso, con le condizioni `when` valutate | `FLOW_UNKNOWN`, `CONDITION_INVALID` |
+| `flow-profile.py <flusso> [--record] [--fact nome=valore]` | fasi risolte del flusso, con le condizioni `when` valutate; con `--record` scrive `stato/flusso.json` | `FLOW_UNKNOWN`, `CONDITION_INVALID`, `CONFIG_MISSING` |
 | `flow-profile.py init` | crea `.team-memory/config/` da modelli in un progetto nuovo | n/d |
 | `phase-gate.py <fase> [--wave W]` | esito del gate di fase e motivi | `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE` |
 
-Nel piano 1B `flow-profile.py` e `phase-gate.py` non sono ancora disponibili (piano 1C). Se uno script manca o dà `not_run`, dichiaralo nel report: non è mai un successo.
+Se uno script manca o dà `not_run`, dichiaralo nel report: non è mai un successo.
 
 ## Riferimenti
 

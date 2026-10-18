@@ -4,7 +4,8 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/dev-tracking/scripts/progress.py", "skills/wave-execution/scripts/ledger.py",
            "skills/team-scheduler/scripts/scheduler.py", "skills/team-scheduler/scripts/model-select.py",
            "skills/user-checkpoint/scripts/approval.py",
-           "skills/deterministic-checks/scripts/run-checks.py"]
+           "skills/deterministic-checks/scripts/run-checks.py",
+           "skills/orchestrate-flow/scripts/flow-profile.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -15,6 +16,7 @@ READ_ONLY_COMMANDS = {
     "skills/team-scheduler/scripts/model-select.py": ["explain", "--id", "MSEL-0001"],
     "skills/user-checkpoint/scripts/approval.py": ["pending"],
     "skills/deterministic-checks/scripts/run-checks.py": ["run", "--level", "1", "--files", "a.py"],
+    "skills/orchestrate-flow/scripts/flow-profile.py": ["feature"],
 }
 
 

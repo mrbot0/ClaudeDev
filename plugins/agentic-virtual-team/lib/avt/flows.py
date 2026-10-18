@@ -1,0 +1,238 @@
+"""Profili dei flussi (config/profiles.yaml): lettura, condizioni `when`, risoluzione."""
+
+import json
+import re
+from pathlib import Path
+
+from avt import clock, config, paths
+from avt.agents import AGENTS
+from avt.errors import AvtError
+from avt.locking import atomic_write_text
+
+# Fatti che si conoscono solo a runtime (E2): si forniscono con --fact nome=valore.
+RUNTIME_FACTS = ("wave", "smoke_tests_requested", "architecture_changed",
+                 "browser_tests_requested")
+
+# Chiavi di primo livello di project.yaml (00 §9): un percorso `when` è valido se parte da una di queste.
+PROJECT_KEYS = ("schema_version", "name", "language", "profile", "stack", "checks",
+                "environments", "dast_allowlist", "mcp", "plugins", "local_models",
+                "hybrid", "user_approvals")
+
+GATES = ("approval", "notification", "wave_exit", "none")
+PHASE_KEYS = {"id", "lead", "steps", "gate", "gate_when", "per_wave"}
+STEP_KEYS = {"parallel", "instances", "optional", "when", "priority", "plus_routing",
+             "developers_from_plan"}
+
+_NAME = r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*"
+_COMPARE = re.compile(rf"^({_NAME})\s*(==|!=)\s*(\S+)$")
+_BARE = re.compile(rf"^({_NAME})$")
+_TRUE = ("true", "yes", "1", "si", "sì")
+
+
+def _invalid(expr: str, why: str) -> AvtError:
+    return AvtError("CONDITION_INVALID", f"Condizione non valida '{expr}': {why}", status="fail")
+
+
+def _as_text(value) -> str:
+    if value is None:
+        return "none"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def _lookup(project: dict, dotted: str) -> str:
+    """Valore testuale di un percorso di project.yaml; assente = `none`."""
+    cur = project
+    for part in dotted.split("."):
+        if not isinstance(cur, dict) or part not in cur:
+            return "none"
+        cur = cur[part]
+    return _as_text(cur)
+
+
+def evaluate(expr: str, project: dict, facts: dict[str, str]) -> bool | str:
+    """Valuta una condizione `when`: True, False oppure "runtime" (fatto non fornito)."""
+    text = (expr or "").strip()
+    m = _COMPARE.match(text)
+    if m:
+        name, op, expected = m.groups()
+    else:
+        m = _BARE.match(text)
+        if not m:
+            raise _invalid(expr, "fuori grammatica (<nome> == <valore>, <nome> != <valore> o <nome>)")
+        name, op, expected = m.group(1), None, None
+    if name in RUNTIME_FACTS:
+        if name not in facts:
+            return "runtime"
+        actual = str(facts[name])
+    elif name.split(".")[0] in PROJECT_KEYS:
+        actual = _lookup(project, name)
+    else:
+        raise _invalid(expr, f"'{name}' non è un percorso di project.yaml né un fatto di esecuzione")
+    if op is None:
+        return actual.strip().lower() in _TRUE
+    return (actual == expected) if op == "==" else (actual != expected)
+
+
+def _bad(path: Path, message: str) -> AvtError:
+    return AvtError("CONFIG_INVALID", f"{path}: {message}")
+
+
+def _agent_list(path: Path, where: str, value) -> list[str]:
+    if not isinstance(value, list):
+        raise _bad(path, f"{where}: serve una lista di agenti.")
+    for name in value:
+        if not isinstance(name, str) or name not in AGENTS:
+            raise _bad(path, f"{where}: agente sconosciuto {name!r}.")
+    return list(value)
+
+
+def _parse_step(path: Path, where: str, raw) -> dict:
+    step = {"agents": [], "parallel": False, "optional": False, "instances": None,
+            "priority": None, "dynamic": None, "when": None}
+    if isinstance(raw, list):
+        step["agents"] = _agent_list(path, where, raw)
+        return step
+    if not isinstance(raw, dict):
+        raise _bad(path, f"{where}: un passo è una lista di agenti o una mappa.")
+    extra = set(raw) - STEP_KEYS
+    if extra:
+        raise _bad(path, f"{where}: chiavi non ammesse {sorted(extra)}.")
+    if "parallel" in raw:
+        step["agents"] = _agent_list(path, where, raw["parallel"])
+        step["parallel"] = True
+    if raw.get("developers_from_plan"):
+        if "parallel" in raw:
+            raise _bad(path, f"{where}: developers_from_plan non si combina con parallel.")
+        step["dynamic"] = "developers_from_plan"
+    elif "parallel" not in raw:
+        raise _bad(path, f"{where}: serve 'parallel' o 'developers_from_plan'.")
+    if raw.get("plus_routing"):
+        if "parallel" not in raw:
+            raise _bad(path, f"{where}: plus_routing richiede parallel.")
+        step["dynamic"] = "plus_routing"
+    if "optional" in raw:
+        if not isinstance(raw["optional"], bool):
+            raise _bad(path, f"{where}: optional deve essere true o false.")
+        step["optional"] = raw["optional"]
+    if "instances" in raw:
+        if not isinstance(raw["instances"], str):
+            raise _bad(path, f"{where}: instances deve essere un testo.")
+        step["instances"] = raw["instances"]
+    if "priority" in raw:
+        pr = raw["priority"]
+        if isinstance(pr, bool) or not isinstance(pr, int):
+            raise _bad(path, f"{where}: priority deve essere un intero.")
+        step["priority"] = pr
+    if "when" in raw:
+        if not isinstance(raw["when"], str):
+            raise _bad(path, f"{where}: when deve essere un testo.")
+        step["when"] = raw["when"]
+    return step
+
+
+def _parse_phase(path: Path, where: str, raw) -> dict:
+    if not isinstance(raw, dict):
+        raise _bad(path, f"{where}: una fase è una mappa.")
+    extra = set(raw) - PHASE_KEYS
+    if extra:
+        raise _bad(path, f"{where}: chiavi non ammesse {sorted(extra)}.")
+    pid = raw.get("id")
+    if not isinstance(pid, str) or not pid:
+        raise _bad(path, f"{where}: manca 'id'.")
+    where = f"{where} ({pid})"
+    lead = raw.get("lead")
+    if lead is not None and (not isinstance(lead, str) or lead not in AGENTS):
+        raise _bad(path, f"{where}: responsabile sconosciuto {lead!r}.")
+    gate = raw.get("gate")
+    gate = "none" if gate is None else gate
+    if gate not in GATES:
+        raise _bad(path, f"{where}: gate {gate!r} non ammesso ({', '.join(GATES)}).")
+    gate_when = raw.get("gate_when")
+    if gate_when is not None and not isinstance(gate_when, str):
+        raise _bad(path, f"{where}: gate_when deve essere un testo.")
+    per_wave = raw.get("per_wave", False)
+    if not isinstance(per_wave, bool):
+        raise _bad(path, f"{where}: per_wave deve essere true o false.")
+    steps_raw = raw.get("steps")
+    if not isinstance(steps_raw, list):
+        raise _bad(path, f"{where}: 'steps' deve essere una lista.")
+    steps = [_parse_step(path, f"{where}, passo {i}", s) for i, s in enumerate(steps_raw, 1)]
+    return {"id": pid, "lead": lead, "per_wave": per_wave, "gate": gate,
+            "gate_when": gate_when, "steps": steps}
+
+
+def load_profiles(root: Path) -> dict:
+    """Legge config/profiles.yaml e lo normalizza: {flusso: {"phases": [...]}}."""
+    path = paths.area_path(root, "config") / "profiles.yaml"
+    if not path.is_file():
+        raise AvtError("CONFIG_MISSING", f"File di configurazione mancante: {path}",
+                       status="not_run")
+    data = config.load_yaml(path)
+    flows_raw = data.get("flows")
+    if not isinstance(flows_raw, dict):
+        raise _bad(path, "'flows' deve essere una mappa.")
+    out: dict = {}
+    for name, flow in flows_raw.items():
+        if not isinstance(flow, dict) or not isinstance(flow.get("phases"), list):
+            raise _bad(path, f"flusso {name}: serve 'phases' come lista.")
+        phases = [_parse_phase(path, f"flusso {name}, fase {i}", p)
+                  for i, p in enumerate(flow["phases"], 1)]
+        ids = [p["id"] for p in phases]
+        if len(ids) != len(set(ids)):
+            raise _bad(path, f"flusso {name}: ID di fase duplicati.")
+        out[str(name)] = {"phases": phases}
+    return out
+
+
+def _load_project_or_empty(root: Path) -> dict:
+    path = paths.area_path(root, "config") / "project.yaml"
+    return config.load_yaml(path) if path.is_file() else {}
+
+
+def resolve(root: Path, flow: str, facts: dict[str, str]) -> dict:
+    """Fasi e passi del flusso con le condizioni `when` valutate."""
+    profiles = load_profiles(root)
+    if flow not in profiles:
+        raise AvtError("FLOW_UNKNOWN", f"Flusso non disponibile nel nucleo: {flow}", status="fail")
+    project = _load_project_or_empty(root)
+    phases, skipped = [], []
+    for phase in profiles[flow]["phases"]:
+        steps = []
+        for step in phase["steps"]:
+            cond = evaluate(step["when"], project, facts) if step["when"] else True
+            if cond is False:
+                skipped.append({"phase": phase["id"], "agents": step["agents"],
+                                "when": step["when"]})
+                continue
+            steps.append({**step, "agents": list(step["agents"]), "condition": cond})
+        phases.append({**phase, "steps": steps})
+    return {"id": flow, "phases": phases, "skipped": skipped}
+
+
+def _flusso_path(root: Path) -> Path:
+    return paths.area_path(root, "stato") / "flusso.json"
+
+
+def record(root: Path, flow: str, facts: dict, resolved: dict) -> Path:
+    """Scrive stato/flusso.json (E1)."""
+    path = _flusso_path(root)
+    doc = {"schema_version": 1, "flow": flow, "recorded": clock.iso(clock.now()),
+           "facts": dict(facts), "resolved": resolved}
+    atomic_write_text(path, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+    return path
+
+
+def load_recorded(root: Path) -> dict:
+    """Legge stato/flusso.json; assente -> FLOW_NOT_RECORDED (not_run)."""
+    path = _flusso_path(root)
+    if not path.is_file():
+        raise AvtError("FLOW_NOT_RECORDED", f"Nessun flusso registrato: {path}", status="not_run")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise AvtError("CONFIG_INVALID", f"File di stato illeggibile {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise AvtError("CONFIG_INVALID", f"{path}: attesa una mappa.")
+    return data

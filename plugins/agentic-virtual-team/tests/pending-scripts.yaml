@@ -1,5 +1,4 @@
 # Script citati dalle skill del nucleo e realizzati nel piano 1C: togliere la riga quando lo script esiste
-skills/orchestrate-flow/scripts/flow-profile.py: 1C
 skills/orchestrate-flow/scripts/phase-gate.py: 1C
 skills/lead-planning/scripts/validate-assignment.py: 1C
 skills/contract-first/scripts/contracts-check.py: 1C

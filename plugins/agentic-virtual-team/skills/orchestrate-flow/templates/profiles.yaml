@@ -1,0 +1,165 @@
+schema_version: 1
+flows:
+  new-project:
+    phases:
+      - id: contesto
+        steps:
+          - [ContextKnowledge]                          # passo sequenziale
+          - parallel: [DocumentIngestion]
+            instances: per_document_group
+          - [DocumentSynthesis]
+          - [ContextKnowledge]
+        gate: null
+      - id: requisiti
+        lead: ProductLead
+        steps:
+          - [RequirementsElicitation]
+          - [RequirementsQuality]
+          - parallel: [UXDesign, Prototyping]
+            optional: true
+          - [DecisionScribe]
+        gate: approval                                   # approval | notification | wave_exit | none
+      - id: architettura
+        lead: ArchitectureLead
+        steps:
+          - [ContextKnowledge]
+          - parallel: [ArchitectureModeling, DomainModeling]
+          - parallel: [APIDesign, ThreatModeling, TechnologyAdvisor]
+          - parallel: [CloudPlatformEngineer]
+            when: "stack.cloud != none"
+          - [DevilsAdvocate]
+          - [ArchitectureModeling]
+          - [DecisionScribe]
+        gate: approval
+      - id: piano
+        lead: DevelopmentLead
+        steps:
+          - [WavePlanner]
+          - [RiskRegister]
+          - [DecisionScribe]
+        gate: notification
+      - id: sviluppo
+        lead: DevelopmentLead
+        per_wave: true
+        steps:
+          - [ContextKnowledge]
+          - [BestPracticeIdiomatic]
+          - parallel: [DevEnvironment, CIPipelineEngineer]
+            when: "wave == first"
+          - developers_from_plan: true                   # gli agenti li decide il piano della wave
+          - [DependencyManager]
+          - parallel: [SecuritySAST, KnowledgeSecurity, SupplyChainSecurity, TestingRegression, E2EQuality, ResourceConcurrency]
+            plus_routing: true                           # aggiunge i revisori dalla tabella dei file
+          - [RefactoringSynthesizer]
+          - [ContextKnowledge]
+          - parallel: [DecisionScribe, LessonsLearned, TeamEvaluator]
+            priority: 4
+        gate: wave_exit
+      - id: accettazione
+        lead: QualityLead
+        steps:
+          - [AcceptanceTraceability]
+          - [TechnicalWriter]
+          - [DecisionScribe]
+        gate: notification
+      - id: rilascio
+        lead: DeliveryLead
+        steps:
+          - [InfrastructureProvisioning]
+          - [ContainerOrchestration]
+          - [SupplyChainSecurity]
+          - [DynamicSecurityTesting]
+          - [DeploymentOrchestrator]
+          - parallel: [PlaywrightTest]
+            when: "smoke_tests_requested"
+          - [ObservabilitySRE]
+          - [CloudCostFinOps]
+          - [DecisionScribe]
+        gate: approval                                   # prima della produzione
+  feature:
+    phases:
+      - id: contesto
+        steps:
+          - [ContextKnowledge]
+        gate: none
+      - id: requisiti
+        lead: ProductLead
+        steps:
+          - [RequirementsElicitation]
+          - [RequirementsQuality]
+        gate: approval
+      - id: architettura
+        lead: ArchitectureLead
+        steps:
+          - [ArchitectureModeling]
+        gate: approval
+        gate_when: "architecture_changed"
+      - id: piano
+        lead: DevelopmentLead
+        steps:
+          - [WavePlanner]
+        gate: none
+      - id: sviluppo
+        lead: DevelopmentLead
+        per_wave: true
+        steps:                       # come new-project.sviluppo, senza DevEnvironment e CIPipelineEngineer
+          - [ContextKnowledge]
+          - [BestPracticeIdiomatic]
+          - developers_from_plan: true
+          - [DependencyManager]
+          - parallel: [SecuritySAST, KnowledgeSecurity, SupplyChainSecurity, TestingRegression, E2EQuality, ResourceConcurrency]
+            plus_routing: true
+          - [RefactoringSynthesizer]
+          - [ContextKnowledge]
+          - parallel: [DecisionScribe, LessonsLearned, TeamEvaluator]
+            priority: 4
+        gate: wave_exit
+      - id: accettazione
+        lead: QualityLead
+        steps:
+          - [AcceptanceTraceability]
+          - [DecisionScribe]
+        gate: none
+  fix:
+    phases:
+      - id: contesto
+        steps:
+          - [ContextKnowledge]
+        gate: none
+      - id: sviluppo
+        lead: DevelopmentLead
+        steps:
+          - [DebuggingRCA]
+          - developers_from_plan: true
+          - [TestingRegression]
+          - parallel: []
+            plus_routing: true
+          - [LessonsLearned]
+          - [DecisionScribe]
+        gate: none
+  review:
+    phases:
+      - id: contesto
+        steps:
+          - [ContextKnowledge]
+        gate: none
+      - id: revisione
+        lead: QualityLead
+        steps:
+          - [ModelBudgetMeta]
+          - parallel: []
+            plus_routing: true
+          - [RefactoringSynthesizer]
+          - [TestingRegression]
+          - [PRGitOps]
+        gate: none
+  ingest-docs:
+    phases:
+      - id: contesto
+        steps:
+          - parallel: [DocumentIngestion]
+            instances: per_document_group
+          - [DocumentSynthesis]
+          - [ContextKnowledge]
+          - [DecisionScribe]
+        gate: none
