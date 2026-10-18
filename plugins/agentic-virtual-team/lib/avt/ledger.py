@@ -4,10 +4,10 @@ import re
 from datetime import timedelta
 from pathlib import Path
 
-from cvt import clock, config, paths
-from cvt.errors import CvtError
-from cvt.locking import atomic_write_text, file_lock
-from cvt.result import Detail
+from avt import clock, config, paths
+from avt.errors import AvtError
+from avt.locking import atomic_write_text, file_lock
+from avt.result import Detail
 
 EVENTS = {"start", "step-done", "finish", "review", "fix-round", "escalate",
           "parked", "ruling", "complete", "blocked"}
@@ -19,7 +19,7 @@ _TASK_RE = re.compile(r"^(W\d{2,})-T\d{2,}$")
 def wave_of(task: str) -> str:
     m = _TASK_RE.match(task or "")
     if not m:
-        raise CvtError("TASK_ID_INVALID", f"ID di task non valido: {task!r} (atteso Wnn-Tnn)")
+        raise AvtError("TASK_ID_INVALID", f"ID di task non valido: {task!r} (atteso Wnn-Tnn)")
     return m.group(1)
 
 
@@ -34,7 +34,7 @@ def active_path(root: Path) -> Path:
 def _check_text(value: str, what: str) -> str:
     value = str(value)
     if _SEP in value or "\n" in value or "\r" in value:
-        raise CvtError("ARGS_INVALID",
+        raise AvtError("ARGS_INVALID",
                        f"{what} non può contenere ' | ' né andare a capo: {value!r}")
     return value
 
@@ -42,7 +42,7 @@ def _check_text(value: str, what: str) -> str:
 def append(root: Path, task: str, event: str, fields: list[str]) -> str:
     wave = wave_of(task)
     if event not in EVENTS:
-        raise CvtError("EVENT_UNKNOWN", f"evento sconosciuto: {event!r}")
+        raise AvtError("EVENT_UNKNOWN", f"evento sconosciuto: {event!r}")
     parts = [clock.iso(clock.now()), task, event]
     parts += [_check_text(f, "un campo") for f in fields]
     line = _SEP.join(parts)
@@ -66,12 +66,12 @@ def read(root: Path, wave: str) -> list[dict]:
         if not line or line.startswith("#"):
             continue
         parts = line.split(_SEP)
-        corrupt = CvtError("LEDGER_CORRUPT", f"{path.name}:{n}: riga non interpretabile")
+        corrupt = AvtError("LEDGER_CORRUPT", f"{path.name}:{n}: riga non interpretabile")
         if len(parts) < 3 or parts[2] not in EVENTS or not _TASK_RE.match(parts[1]):
             raise corrupt
         try:
             clock.parse_iso(parts[0])
-        except CvtError:
+        except AvtError:
             raise corrupt from None
         rows.append({"time": parts[0], "task": parts[1], "event": parts[2],
                      "fields": parts[3:]})
@@ -108,9 +108,9 @@ def _load_active(root: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        raise CvtError("SCHEMA_INVALID", f"file illeggibile: {path}") from None
+        raise AvtError("SCHEMA_INVALID", f"file illeggibile: {path}") from None
     if not isinstance(data, dict) or not isinstance(data.get("active"), list):
-        raise CvtError("SCHEMA_INVALID", f"formato non valido: {path}")
+        raise AvtError("SCHEMA_INVALID", f"formato non valido: {path}")
     return data
 
 
@@ -128,7 +128,7 @@ def start(root: Path, task: str, agent: str, model: str, files: list[str],
           selection: str | None = None, step: str = "1") -> str:
     wave = wave_of(task)
     if model not in ("haiku", "sonnet", "opus"):
-        raise CvtError("ARGS_INVALID", f"modello non valido: {model!r}")
+        raise AvtError("ARGS_INVALID", f"modello non valido: {model!r}")
     for v, what in ((agent, "agente"), (model, "modello"), (selection or "-", "selezione")):
         _check_text(v, what)
     with file_lock(active_path(root)):
@@ -148,7 +148,7 @@ def _entry(data: dict, task: str) -> dict:
     for e in data["active"]:
         if e.get("task") == task:
             return e
-    raise CvtError("TASK_NOT_STARTED", f"task mai iniziato o già concluso: {task}",
+    raise AvtError("TASK_NOT_STARTED", f"task mai iniziato o già concluso: {task}",
                    status="fail")
 
 

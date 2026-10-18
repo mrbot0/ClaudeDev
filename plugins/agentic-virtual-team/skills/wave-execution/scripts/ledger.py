@@ -6,9 +6,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
-from cvt import ledger, paths  # noqa: E402
-from cvt.errors import CvtError  # noqa: E402
-from cvt.result import Result, Status, run_cli  # noqa: E402
+from avt import ledger, paths  # noqa: E402
+from avt.errors import AvtError  # noqa: E402
+from avt.result import Result, Status, run_cli  # noqa: E402
 
 TOOL = "ledger"
 VERSION = "1.0.0"
@@ -19,7 +19,7 @@ def handler(args) -> Result:
     if args.command == "append":
         for item in args.field:
             if "=" not in item:
-                raise CvtError("ARGS_INVALID", f"--field richiede k=v: {item!r}")
+                raise AvtError("ARGS_INVALID", f"--field richiede k=v: {item!r}")
         line = ledger.append(root, args.task, args.event, list(args.field))
         return Result(TOOL, VERSION, Status.PASS,
                       f"Evento {args.event} registrato per {args.task}", [],

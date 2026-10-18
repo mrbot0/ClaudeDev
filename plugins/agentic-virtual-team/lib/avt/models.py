@@ -2,11 +2,11 @@
 import json
 from pathlib import Path
 
-from cvt import config, ids, ledger, paths
-from cvt.agents import SECURITY, require_agent
-from cvt.defaults import MODEL_WEIGHTS
-from cvt.errors import CvtError
-from cvt.locking import atomic_write_text
+from avt import config, ids, ledger, paths
+from avt.agents import SECURITY, require_agent
+from avt.defaults import MODEL_WEIGHTS
+from avt.errors import AvtError
+from avt.locking import atomic_write_text
 
 TIERS = ("haiku", "sonnet", "opus")
 SIGNALS = ("files", "cross_module", "open_design", "risk_tags", "context_size",
@@ -22,7 +22,7 @@ def _number(raw: dict, key: str) -> float:
         return 1.0 if value else 0.0
     if isinstance(value, (int, float)):
         return float(value)
-    raise CvtError("ARGS_INVALID", f"Segnale '{key}' non numerico: {value!r}")
+    raise AvtError("ARGS_INVALID", f"Segnale '{key}' non numerico: {value!r}")
 
 
 def normalize_signals(raw: dict) -> tuple[dict[str, float], list[str]]:
@@ -36,7 +36,7 @@ def normalize_signals(raw: dict) -> tuple[dict[str, float], list[str]]:
             continue
         n = _number(raw, key)
         if n < 0:
-            raise CvtError("ARGS_INVALID", f"Segnale '{key}' negativo: {n}")
+            raise AvtError("ARGS_INVALID", f"Segnale '{key}' negativo: {n}")
         if key == "files":
             out[key] = min(n / 8, 1.0)
         elif key == "risk_tags":
@@ -55,7 +55,7 @@ def _profile(root: Path | None) -> str:
         return "cloud"
     try:
         return str(config.load_project(root).get("profile") or "cloud")
-    except CvtError as exc:
+    except AvtError as exc:
         if exc.code == "CONFIG_MISSING":
             return "cloud"
         raise
@@ -70,7 +70,7 @@ def _budget_tight(root: Path | None) -> bool:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise CvtError("STATE_CORRUPT", f"budget.json illeggibile: {exc}") from exc
+        raise AvtError("STATE_CORRUPT", f"budget.json illeggibile: {exc}") from exc
     return isinstance(data, dict) and data.get("tight") is True
 
 
@@ -80,7 +80,7 @@ def _fix_rounds(root: Path | None, task: str) -> tuple[int, bool]:
         return 0, False
     try:
         wave = ledger.wave_of(task)
-    except CvtError:
+    except AvtError:
         return 0, False
     rows = ledger.read(root, wave)
     return sum(1 for r in rows if r["task"] == task and r["event"] == "fix-round"), True
@@ -88,7 +88,7 @@ def _fix_rounds(root: Path | None, task: str) -> tuple[int, bool]:
 
 def _tier(name: str, what: str) -> int:
     if name not in TIERS:
-        raise CvtError("ARGS_INVALID", f"{what} non valido: {name!r} (atteso haiku|sonnet|opus)")
+        raise AvtError("ARGS_INVALID", f"{what} non valido: {name!r} (atteso haiku|sonnet|opus)")
     return TIERS.index(name)
 
 
@@ -99,9 +99,9 @@ def select_model(root: Path | None, agent: str, task: str, task_type: str,
                  budget_tight: bool | None = None) -> dict:
     require_agent(agent)
     if hint not in (-1, 0, 1):
-        raise CvtError("ARGS_INVALID", f"hint deve essere +1 o -1, non {hint!r}")
+        raise AvtError("ARGS_INVALID", f"hint deve essere +1 o -1, non {hint!r}")
     if hint and not (hint_reason or "").strip():
-        raise CvtError("ARGS_INVALID", "Un hint di complessità richiede --hint-reason.")
+        raise AvtError("ARGS_INVALID", "Un hint di complessità richiede --hint-reason.")
     raw = dict(raw_signals or {})
     if "history" not in raw or raw["history"] is None:
         rounds, known = _fix_rounds(root, task)
@@ -111,10 +111,10 @@ def select_model(root: Path | None, agent: str, task: str, task_type: str,
 
     models = config.load_models(root)
     if agent not in models["agents"]:
-        raise CvtError("CONFIG_INVALID", f"Nessuna gamma di modelli per l'agente {agent}.")
+        raise AvtError("CONFIG_INVALID", f"Nessuna gamma di modelli per l'agente {agent}.")
     lo, _default, hi = (_tier(t, "Gamma") for t in models["agents"][agent])
     if task_type not in models["task_types"]:
-        raise CvtError("TASK_TYPE_NOT_ALLOWED",
+        raise AvtError("TASK_TYPE_NOT_ALLOWED",
                        f"Tipo di compito non ammesso: {task_type!r}", status="fail")
     profile = _profile(root)
     params = config.load_parameters(root, profile)
@@ -191,10 +191,10 @@ def resolve_alias(root: Path | None, alias: str, profile: str) -> str:
         if alias in cloud_tiers:
             return alias
     elif profile != "local":
-        raise CvtError("CONFIG_INVALID", f"Profilo sconosciuto: {profile!r}")
+        raise AvtError("CONFIG_INVALID", f"Profilo sconosciuto: {profile!r}")
     model = local.get(alias) if isinstance(local, dict) else None
     if not model:
-        raise CvtError("CONFIG_INVALID",
+        raise AvtError("CONFIG_INVALID",
                        f"project.yaml: local_models non associa l'alias '{alias}'.")
     return str(model)
 
@@ -210,12 +210,12 @@ def record(root: Path, msel: dict) -> str:
 def load(root: Path, msel_id: str) -> dict:
     path = paths.area_path(root, "modelli") / f"{msel_id}.json"
     if not path.is_file():
-        raise CvtError("MSEL_NOT_FOUND", f"Scelta del modello non trovata: {msel_id}",
+        raise AvtError("MSEL_NOT_FOUND", f"Scelta del modello non trovata: {msel_id}",
                        status="fail")
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise CvtError("STATE_CORRUPT", f"{path.name} illeggibile: {exc}") from exc
+        raise AvtError("STATE_CORRUPT", f"{path.name} illeggibile: {exc}") from exc
 
 
 def explain(msel: dict) -> str:

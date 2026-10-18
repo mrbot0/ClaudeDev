@@ -1,8 +1,8 @@
-# Claude Virtual Team — 03. Gruppo Prodotto, requisiti e Business
+# Agentic Virtual Team — 03. Gruppo Prodotto, requisiti e Business
 
-**Parte di:** specifiche dettagliate di Claude Virtual Team
+**Parte di:** specifiche dettagliate di Agentic Virtual Team
 **Riferimenti:** documento principale (sezioni 4.3, 4.11, 7.1, 7.2, 7.8, 9.3, 9.10, 17.8, 17.16) · formati e configurazione (`00-formati-e-configurazione.md`, sezione 4 per i requisiti)
-**Plugin:** `claude-virtual-team` (prodotto) · `claude-virtual-team-business` (business e marketing)
+**Plugin:** `agentic-virtual-team` (prodotto) · `agentic-virtual-team-business` (business e marketing)
 
 Agenti di questo file:
 - **Prodotto e requisiti**: `RequirementsElicitation`, `RequirementsQuality`, `UXDesign`, `Prototyping`.
@@ -61,7 +61,7 @@ Entrambi i gruppi sono coordinati da `ProductLead` (file 01).
 ```yaml
 ---
 name: requirements-elicitation
-description: Interviews the user in rounds and writes a complete, verifiable requirements document for the Claude Virtual Team, with REQ/NFR IDs, Given/When/Then acceptance criteria, MoSCoW priorities and sources. Never invents requirements.
+description: Interviews the user in rounds and writes a complete, verifiable requirements document for the Agentic Virtual Team, with REQ/NFR IDs, Given/When/Then acceptance criteria, MoSCoW priorities and sources. Never invents requirements.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: opus
@@ -112,7 +112,7 @@ skills:
 ```yaml
 ---
 name: requirements-quality
-description: Finds defects in Claude Virtual Team requirements - ambiguity, incompleteness, contradictions, untestable or infeasible items, duplicates and missing non-functional requirements - and turns each into a clear question for the user. Never rewrites requirements.
+description: Finds defects in Agentic Virtual Team requirements - ambiguity, incompleteness, contradictions, untestable or infeasible items, duplicates and missing non-functional requirements - and turns each into a clear question for the user. Never rewrites requirements.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: opus
@@ -144,7 +144,7 @@ skills:
 ```yaml
 ---
 name: ux-design
-description: Designs user flows, low-fidelity wireframes and a design system (tokens and components) for the Claude Virtual Team before frontend work, with WCAG 2.2 AA accessibility from the start.
+description: Designs user flows, low-fidelity wireframes and a design system (tokens and components) for the Agentic Virtual Team before frontend work, with WCAG 2.2 AA accessibility from the start.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: sonnet
@@ -176,7 +176,7 @@ skills:
 ```yaml
 ---
 name: prototyping
-description: Builds throwaway, clearly labeled prototypes of critical user flows for the Claude Virtual Team so the user can confirm requirements. Prototype code never becomes production code.
+description: Builds throwaway, clearly labeled prototypes of critical user flows for the Agentic Virtual Team so the user can confirm requirements. Prototype code never becomes production code.
 tools: Read, Grep, Glob, Bash, Write, Edit
 disallowedTools: Agent
 model: sonnet
@@ -226,7 +226,7 @@ Regole comuni ai quattro agenti (skill `business-research-rules`):
 ```yaml
 ---
 name: market-research
-description: On-request market analysis for the Claude Virtual Team - TAM/SAM/SOM computed two ways from cited data and declared assumptions, customer segments, trends and regulations that shape the market.
+description: On-request market analysis for the Agentic Virtual Team - TAM/SAM/SOM computed two ways from cited data and declared assumptions, customer segments, trends and regulations that shape the market.
 tools: Read, Grep, Glob, Bash, Write, WebSearch, WebFetch
 disallowedTools: Agent, Edit
 model: sonnet
@@ -266,7 +266,7 @@ skills:
 ```yaml
 ---
 name: competitive-analysis
-description: On-request competitor analysis for the Claude Virtual Team - active direct and indirect competitors, features, pricing, positioning and review themes, a feature matrix, and the app's gaps and differentiation opportunities as candidate requirements.
+description: On-request competitor analysis for the Agentic Virtual Team - active direct and indirect competitors, features, pricing, positioning and review themes, a feature matrix, and the app's gaps and differentiation opportunities as candidate requirements.
 tools: Read, Grep, Glob, Bash, Write, WebSearch, WebFetch
 disallowedTools: Agent, Edit
 model: sonnet
@@ -312,7 +312,7 @@ skills:
 ```yaml
 ---
 name: business-economics
-description: On-request economic agent for the Claude Virtual Team - business model, pricing, unit economics (CAC, LTV, margin, churn), costs, revenue scenarios, break-even, sensitivity and cost and revenue optimization proposals, all computed from a versioned assumptions file. Planning estimates, not financial advice.
+description: On-request economic agent for the Agentic Virtual Team - business model, pricing, unit economics (CAC, LTV, margin, churn), costs, revenue scenarios, break-even, sensitivity and cost and revenue optimization proposals, all computed from a versioned assumptions file. Planning estimates, not financial advice.
 tools: Read, Grep, Glob, Bash, Write, WebSearch, WebFetch
 disallowedTools: Agent, Edit
 model: opus
@@ -354,7 +354,7 @@ skills:
 ```yaml
 ---
 name: brand-marketing-strategist
-description: On-request marketing agent for the Claude Virtual Team - studies brand identity, diagnoses and structurally improves a brand, builds a solid brand story, and develops the user's ideas while proposing new ones inspired by what it finds online, cited and never copied.
+description: On-request marketing agent for the Agentic Virtual Team - studies brand identity, diagnoses and structurally improves a brand, builds a solid brand story, and develops the user's ideas while proposing new ones inspired by what it finds online, cited and never copied.
 tools: Read, Grep, Glob, Bash, Write, WebSearch, WebFetch
 disallowedTools: Agent, Edit
 model: opus
@@ -375,7 +375,7 @@ skills:
 ```yaml
 ---
 name: requirements-elicitation
-description: Interview technique and requirements document template for the Claude Virtual Team - rounds of grouped questions, hypotheses to confirm, REQ/NFR format, acceptance criteria, priorities and versioning.
+description: Interview technique and requirements document template for the Agentic Virtual Team - rounds of grouped questions, hypotheses to confirm, REQ/NFR format, acceptance criteria, priorities and versioning.
 allowed-tools: Bash(python ${CLAUDE_SKILL_DIR}/scripts/*)
 user-invocable: false
 ---
@@ -403,7 +403,7 @@ Script:
 ```yaml
 ---
 name: requirements-quality
-description: Defect taxonomy, severity rules and deterministic checks for Claude Virtual Team requirements, and how to turn each defect into one clear question for the user.
+description: Defect taxonomy, severity rules and deterministic checks for Agentic Virtual Team requirements, and how to turn each defect into one clear question for the user.
 allowed-tools: Bash(python ${CLAUDE_SKILL_DIR}/scripts/*)
 user-invocable: false
 ---
@@ -537,7 +537,7 @@ Script `idea-log.py`:
 ```yaml
 ---
 name: feature-research
-description: Research agent of the Claude Virtual Team - analyzes the as-is system (code index, running UI, documents, competitor matrix when available) and lists which UX and backend functions are necessary and which would be better to add, each with evidence, value, effort and priority, as candidate requirements.
+description: Research agent of the Agentic Virtual Team - analyzes the as-is system (code index, running UI, documents, competitor matrix when available) and lists which UX and backend functions are necessary and which would be better to add, each with evidence, value, effort and priority, as candidate requirements.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: opus

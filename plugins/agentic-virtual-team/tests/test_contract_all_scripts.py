@@ -26,8 +26,8 @@ def test_no_args_is_json_args_invalid(script, run_script, project_root):
 @pytest.mark.parametrize("script", SCRIPTS)
 def test_missing_root_is_root_missing(script, run_script, tmp_path):
     code, out = run_script(script, *READ_ONLY_COMMANDS[script],
-                           env={"CVT_PROJECT_ROOT": None,
-                                "CVT_GENERAL_MEMORY": str(tmp_path / "general-memory")})
+                           env={"AVT_PROJECT_ROOT": None,
+                                "AVT_GENERAL_MEMORY": str(tmp_path / "general-memory")})
     assert code == 2
     assert out["status"] == "error"
     assert out["details"][0]["code"] == "ROOT_MISSING"

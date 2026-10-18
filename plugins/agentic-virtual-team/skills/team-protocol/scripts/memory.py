@@ -10,10 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
 import yaml  # noqa: E402
 
-from cvt import agents, clock, entries, ids, paths  # noqa: E402
-from cvt.errors import CvtError  # noqa: E402
-from cvt.locking import atomic_write_text  # noqa: E402
-from cvt.result import Detail, Result, Status, run_cli  # noqa: E402
+from avt import agents, clock, entries, ids, paths  # noqa: E402
+from avt.errors import AvtError  # noqa: E402
+from avt.locking import atomic_write_text  # noqa: E402
+from avt.result import Detail, Result, Status, run_cli  # noqa: E402
 
 TOOL = "memory"
 VERSION = "1.0.0"
@@ -44,7 +44,7 @@ def _load_yaml_map(file: str) -> tuple[dict, str]:
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
-        raise CvtError("SCHEMA_INVALID", f"File illeggibile: {file} ({exc})") from None
+        raise AvtError("SCHEMA_INVALID", f"File illeggibile: {file} ({exc})") from None
     if text.startswith("\ufeff"):
         text = text[1:]
     if text.startswith("---"):
@@ -53,9 +53,9 @@ def _load_yaml_map(file: str) -> tuple[dict, str]:
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
-        raise CvtError("SCHEMA_INVALID", f"File YAML illeggibile: {file} ({exc})") from None
+        raise AvtError("SCHEMA_INVALID", f"File YAML illeggibile: {file} ({exc})") from None
     if not isinstance(data, dict):
-        raise CvtError("SCHEMA_INVALID", f"Il file YAML deve contenere una mappa: {file}")
+        raise AvtError("SCHEMA_INVALID", f"Il file YAML deve contenere una mappa: {file}")
     return data, ""
 
 
@@ -66,7 +66,7 @@ def _fail(summary: str, details: list[Detail]) -> Result:
 def _to_dt(value):
     if isinstance(value, datetime):
         if value.tzinfo is None:
-            raise CvtError("SCHEMA_INVALID", f"data/ora senza fuso orario: {value}")
+            raise AvtError("SCHEMA_INVALID", f"data/ora senza fuso orario: {value}")
         return value
     return clock.parse_iso(str(value))
 
@@ -80,7 +80,7 @@ def _scan(directory: Path):
                 continue
             try:
                 meta, _ = entries.read_entry(f)
-            except CvtError as exc:
+            except AvtError as exc:
                 warnings.append(Detail(exc.code, "warning", exc.message, str(f)))
                 continue
             found.append((f, meta))
@@ -125,13 +125,13 @@ def cmd_decision_add(args, root):
 
 def cmd_propose(args, root):
     if args.area not in paths.AREAS:
-        raise CvtError("AREA_UNKNOWN", f"Area sconosciuta: {args.area}")
+        raise AvtError("AREA_UNKNOWN", f"Area sconosciuta: {args.area}")
     data, body = _load_yaml_map(args.file)
     etype = data.get("type")
     if not isinstance(etype, str) or etype not in PROPOSE_PREFIX:
-        raise CvtError("SCHEMA_INVALID", f"tipo non proponibile: {etype!r}")
+        raise AvtError("SCHEMA_INVALID", f"tipo non proponibile: {etype!r}")
     if args.area != PROPOSE_AREA[etype]:
-        raise CvtError("AREA_UNKNOWN",
+        raise AvtError("AREA_UNKNOWN",
                        f"Area '{args.area}' non ammessa per il tipo {etype}: "
                        f"usare '{PROPOSE_AREA[etype]}'", status="fail")
     general = etype == "knowledge"
@@ -153,9 +153,9 @@ def cmd_status_report(args, root):
     try:
         data = json.loads(Path(args.file).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise CvtError("STATUS_INVALID", f"Contratto di stato illeggibile: {exc}") from None
+        raise AvtError("STATUS_INVALID", f"Contratto di stato illeggibile: {exc}") from None
     if not isinstance(data, dict):
-        raise CvtError("STATUS_INVALID", "Il contratto di stato deve essere un oggetto JSON")
+        raise AvtError("STATUS_INVALID", "Il contratto di stato deve essere un oggetto JSON")
     problems = []
     for key in ("agent", "task", "status", "summary", "report_path"):
         v = data.get(key)
@@ -190,7 +190,7 @@ def cmd_board_read(args, root):
             continue
         try:
             created = _to_dt(meta.get("created"))
-        except CvtError as exc:
+        except AvtError as exc:
             warnings.append(Detail(exc.code, "warning", exc.message, str(f)))
             continue
         if since is not None and created <= since:
@@ -230,7 +230,7 @@ def _subject(meta: dict) -> str:
 
 def cmd_reindex(args, root):
     if args.area not in paths.AREAS:
-        raise CvtError("AREA_UNKNOWN", f"Area sconosciuta: {args.area}")
+        raise AvtError("AREA_UNKNOWN", f"Area sconosciuta: {args.area}")
     directory = paths.area_path(root, args.area, create=True)
     found, warnings = _scan(directory)
     rows = ["| ID | tipo | stato | data | oggetto |", "|---|---|---|---|---|"]
@@ -255,7 +255,7 @@ def cmd_read_slice(args, root):
         if warnings:
             msg += "; pacchetti illeggibili: " + ", ".join(
                 Path(w.where).name for w in warnings if w.where)
-        raise CvtError("CONTEXT_MISSING", msg, status="not_run")
+        raise AvtError("CONTEXT_MISSING", msg, status="not_run")
     f, meta = max(packs, key=lambda p: p[1]["version"])
     return Result(TOOL, VERSION, Status.PASS, f"Pacchetto di contesto v{meta['version']}", warnings,
                   extra={"path": str(f), "context_version": meta["version"]})

@@ -4,14 +4,14 @@ from pathlib import Path
 
 import yaml
 
-from cvt import paths
-from cvt.defaults import (
+from avt import paths
+from avt.defaults import (
     DEFAULT_MODEL_RANGES,
     DEFAULT_PARAMETERS,
     LOCAL_OVERRIDES,
     TASK_TYPE_SHIFT,
 )
-from cvt.errors import CvtError
+from avt.errors import AvtError
 
 
 def load_yaml(path: Path) -> dict:
@@ -19,13 +19,13 @@ def load_yaml(path: Path) -> dict:
     try:
         data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
-        raise CvtError("CONFIG_INVALID", f"YAML non valido in {path}: {exc}") from exc
+        raise AvtError("CONFIG_INVALID", f"YAML non valido in {path}: {exc}") from exc
     except (OSError, UnicodeDecodeError) as exc:
-        raise CvtError("CONFIG_INVALID", f"File illeggibile {path}: {exc}") from exc
+        raise AvtError("CONFIG_INVALID", f"File illeggibile {path}: {exc}") from exc
     if data is None:
         return {}
     if not isinstance(data, dict):
-        raise CvtError("CONFIG_INVALID", f"Il file {path} deve contenere una mappa.")
+        raise AvtError("CONFIG_INVALID", f"Il file {path} deve contenere una mappa.")
     return data
 
 
@@ -33,7 +33,7 @@ def load_project(root: Path) -> dict:
     """Legge config/project.yaml; mancante -> CONFIG_MISSING."""
     path = paths.area_path(root, "config") / "project.yaml"
     if not path.is_file():
-        raise CvtError("CONFIG_MISSING", f"File di configurazione mancante: {path}")
+        raise AvtError("CONFIG_MISSING", f"File di configurazione mancante: {path}")
     data = load_yaml(path)
     data.setdefault("profile", "cloud")
     return data
@@ -63,7 +63,7 @@ def _check_param(path: Path, name: str, value) -> None:
     else:
         return
     if not ok:
-        raise CvtError("CONFIG_INVALID",
+        raise AvtError("CONFIG_INVALID",
                        f"{path}: il parametro '{name}' deve essere {expected}, non {value!r}.")
 
 
@@ -74,14 +74,14 @@ def _apply_file(params: dict, path: Path, profile: str) -> None:
     if profiles is None:
         profiles = {}
     if not isinstance(profiles, dict):
-        raise CvtError("CONFIG_INVALID", f"{path}: 'profiles' deve essere una mappa.")
+        raise AvtError("CONFIG_INVALID", f"{path}: 'profiles' deve essere una mappa.")
     sections = ["cloud"] if profile == "cloud" else ["cloud", profile]
     for section in sections:
         entries = profiles.get(section)
         if entries is None:
             entries = {}
         if not isinstance(entries, dict):
-            raise CvtError("CONFIG_INVALID",
+            raise AvtError("CONFIG_INVALID",
                            f"{path}: la sezione '{section}' deve essere una mappa.")
         for name, entry in entries.items():
             if isinstance(entry, dict) and "value" in entry:
@@ -116,15 +116,15 @@ def load_models(root: Path | None) -> dict:
             if raw_agents is None:
                 raw_agents = {}
             if not isinstance(raw_agents, dict):
-                raise CvtError("CONFIG_INVALID", f"{path}: 'agents' deve essere una mappa.")
+                raise AvtError("CONFIG_INVALID", f"{path}: 'agents' deve essere una mappa.")
             for name, rng in raw_agents.items():
                 if not isinstance(rng, dict) or not all(k in rng for k in ("min", "default", "max")):
-                    raise CvtError(
+                    raise AvtError(
                         "CONFIG_INVALID",
                         f"{path}: gamma incompleta per l'agente {name} (servono min, default, max).")
                 for k in ("min", "default", "max"):
                     if rng[k] not in TIERS:
-                        raise CvtError(
+                        raise AvtError(
                             "CONFIG_INVALID",
                             f"{path}: agents.{name}.{k} non valido {rng[k]!r} "
                             f"(atteso haiku|sonnet|opus).")
@@ -133,10 +133,10 @@ def load_models(root: Path | None) -> dict:
             if raw_types is None:
                 raw_types = {}
             if not isinstance(raw_types, dict):
-                raise CvtError("CONFIG_INVALID", f"{path}: 'task_types' deve essere una mappa.")
+                raise AvtError("CONFIG_INVALID", f"{path}: 'task_types' deve essere una mappa.")
             for name, shift in raw_types.items():
                 if isinstance(shift, bool) or not isinstance(shift, int) or not -1 <= shift <= 1:
-                    raise CvtError(
+                    raise AvtError(
                         "CONFIG_INVALID",
                         f"{path}: task_types.{name} deve essere un intero da -1 a 1, "
                         f"non {shift!r}.")

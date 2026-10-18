@@ -1,9 +1,9 @@
 import pytest
 import yaml
 
-from cvt.agents import SECURITY
-from cvt.config import load_models, load_parameters, load_project, load_yaml
-from cvt.errors import CvtError
+from avt.agents import SECURITY
+from avt.config import load_models, load_parameters, load_project, load_yaml
+from avt.errors import AvtError
 
 
 def _write_params(base, section, name, value):
@@ -57,7 +57,7 @@ def test_defaults_not_mutated(project_root):
 def test_malformed_yaml(project_root, tmp_path):
     bad = tmp_path / "bad.yaml"
     bad.write_text("a: [1,", encoding="utf-8")
-    with pytest.raises(CvtError) as exc:
+    with pytest.raises(AvtError) as exc:
         load_yaml(bad)
     assert exc.value.code == "CONFIG_INVALID"
 
@@ -66,13 +66,13 @@ def test_malformed_parameters_file(project_root):
     path = project_root / ".team-memory" / "calibrazione"
     path.mkdir(parents=True)
     (path / "parametri.yaml").write_text("a: [1,", encoding="utf-8")
-    with pytest.raises(CvtError) as exc:
+    with pytest.raises(AvtError) as exc:
         load_parameters(project_root)
     assert exc.value.code == "CONFIG_INVALID"
 
 
 def test_missing_project_config(project_root):
-    with pytest.raises(CvtError) as exc:
+    with pytest.raises(AvtError) as exc:
         load_project(project_root)
     assert exc.value.code == "CONFIG_MISSING"
 
@@ -121,7 +121,7 @@ def _models_yaml(root, text):
 ])
 def test_models_malformed_is_config_invalid(project_root, text, key):
     _models_yaml(project_root, text)
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         load_models(project_root)
     assert e.value.code == "CONFIG_INVALID"
     assert "models.yaml" in e.value.message and key in e.value.message
@@ -130,7 +130,7 @@ def test_models_malformed_is_config_invalid(project_root, text, key):
 @pytest.mark.parametrize("value", ["dieci", True, [1], None])
 def test_parameter_wrong_type_is_config_invalid(project_root, value):
     _write_params(project_root / ".team-memory", "cloud", "scheduler.max_active", value)
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         load_parameters(project_root)
     assert e.value.code == "CONFIG_INVALID"
     assert "parametri.yaml" in e.value.message and "scheduler.max_active" in e.value.message
@@ -141,7 +141,7 @@ def test_parameters_sections_must_be_mappings(project_root):
     base.mkdir(parents=True)
     for text in ("profiles: [cloud]\n", "profiles:\n  cloud: [a]\n"):
         (base / "parametri.yaml").write_text(text, encoding="utf-8")
-        with pytest.raises(CvtError) as e:
+        with pytest.raises(AvtError) as e:
             load_parameters(project_root)
         assert e.value.code == "CONFIG_INVALID"
 

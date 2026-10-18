@@ -1,6 +1,6 @@
 """Valori iniziali: parametri (profilo cloud), sovrascritture local, modelli."""
 
-from cvt.agents import AGENTS, DEFAULT_MODELS, SECURITY
+from avt.agents import AGENTS, DEFAULT_MODELS, SECURITY
 
 MODEL_WEIGHTS: dict[str, float] = {
     "files": 0.15,

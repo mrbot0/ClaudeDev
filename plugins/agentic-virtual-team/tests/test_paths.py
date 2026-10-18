@@ -1,7 +1,7 @@
 import pytest
 
-from cvt.errors import CvtError
-from cvt.paths import (
+from avt.errors import AvtError
+from avt.paths import (
     AREAS,
     GENERAL_AREAS,
     area_path,
@@ -20,15 +20,15 @@ def test_root_from_arg(project_root):
 
 
 def test_root_missing(monkeypatch):
-    monkeypatch.delenv("CVT_PROJECT_ROOT", raising=False)
-    with pytest.raises(CvtError) as e:
+    monkeypatch.delenv("AVT_PROJECT_ROOT", raising=False)
+    with pytest.raises(AvtError) as e:
         pr()
     assert e.value.code == "ROOT_MISSING"
 
 
 def test_root_folder_does_not_exist(tmp_path, monkeypatch):
-    monkeypatch.setenv("CVT_PROJECT_ROOT", str(tmp_path / "inesistente"))
-    with pytest.raises(CvtError) as e:
+    monkeypatch.setenv("AVT_PROJECT_ROOT", str(tmp_path / "inesistente"))
+    with pytest.raises(AvtError) as e:
         pr()
     assert e.value.code == "ROOT_MISSING"
 
@@ -42,7 +42,7 @@ def test_general_memory_from_env(project_root, tmp_path):
 
 
 def test_general_memory_default_home(monkeypatch, tmp_path):
-    monkeypatch.delenv("CVT_GENERAL_MEMORY", raising=False)
+    monkeypatch.delenv("AVT_GENERAL_MEMORY", raising=False)
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
     assert general_memory() == tmp_path / ".claude" / "team-memory"
 
@@ -102,12 +102,12 @@ def test_general_area(project_root, tmp_path):
 
 
 def test_general_area_unknown(project_root):
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         area_path(project_root, "decisioni", general=True)
     assert e.value.code == "AREA_UNKNOWN"
 
 
 def test_unknown_area(project_root):
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         area_path(project_root, "nonesiste")
     assert e.value.code == "AREA_UNKNOWN"

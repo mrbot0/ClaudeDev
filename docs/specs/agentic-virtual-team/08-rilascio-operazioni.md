@@ -1,8 +1,8 @@
-# Claude Virtual Team — 08. Gruppo Rilascio e operazioni
+# Agentic Virtual Team — 08. Gruppo Rilascio e operazioni
 
-**Parte di:** specifiche dettagliate di Claude Virtual Team
+**Parte di:** specifiche dettagliate di Agentic Virtual Team
 **Riferimenti:** documento principale (sezioni 4.8, 7.1 Fase 6, 7.5, 9.8, 13.5, 16 decisione 1, 17.13) · formati e configurazione (`00-formati-e-configurazione.md`, ambienti e allowlist in 9)
-**Plugin:** `claude-virtual-team-delivery`
+**Plugin:** `agentic-virtual-team-delivery`
 
 Agenti di questo file: `CIPipelineEngineer`, `InfrastructureProvisioning`, `ContainerOrchestration`, `SupplyChainSecurity`, `DeploymentOrchestrator`, `ObservabilitySRE`, `IncidentResponse`, `CloudCostFinOps`, `SupportTriage`, `TechnicalWriter`. Coordinati da `DeliveryLead` (file 01). Chi scrive codice o configurazioni segue lo schema comune del file 05, sezione 2.
 
@@ -46,7 +46,7 @@ Agenti di questo file: `CIPipelineEngineer`, `InfrastructureProvisioning`, `Cont
 ```yaml
 ---
 name: ci-pipeline-engineer
-description: Writes and maintains Claude Virtual Team CI/CD pipelines (GitHub Actions, GitLab CI, Azure Pipelines, Bitbucket) mapping check levels to stages, with caching, environments, secrets from the secret store and a manual approval gate before production.
+description: Writes and maintains Agentic Virtual Team CI/CD pipelines (GitHub Actions, GitLab CI, Azure Pipelines, Bitbucket) mapping check levels to stages, with caching, environments, secrets from the secret store and a manual approval gate before production.
 tools: Read, Grep, Glob, Bash, Write, Edit
 disallowedTools: Agent
 model: sonnet
@@ -75,7 +75,7 @@ skills:
 ```yaml
 ---
 name: infrastructure-provisioning
-description: Writes Claude Virtual Team infrastructure as code (Terraform or equivalent) per environment from the architecture and cloud choices, validates and security-scans it, and produces change plans; applies to production only after recorded approval.
+description: Writes Agentic Virtual Team infrastructure as code (Terraform or equivalent) per environment from the architecture and cloud choices, validates and security-scans it, and produces change plans; applies to production only after recorded approval.
 tools: Read, Grep, Glob, Bash, Write, Edit
 disallowedTools: Agent
 model: sonnet
@@ -102,7 +102,7 @@ skills:
 ```yaml
 ---
 name: container-orchestration
-description: Builds secure, reproducible Claude Virtual Team container images and Kubernetes manifests or Helm charts - multi-stage, non-root, pinned bases, resource limits, probes and security contexts - and lints them.
+description: Builds secure, reproducible Agentic Virtual Team container images and Kubernetes manifests or Helm charts - multi-stage, non-root, pinned bases, resource limits, probes and security contexts - and lints them.
 tools: Read, Grep, Glob, Bash, Write, Edit
 disallowedTools: Agent
 model: sonnet
@@ -130,7 +130,7 @@ skills:
 ```yaml
 ---
 name: supply-chain-security
-description: Secures the Claude Virtual Team software supply chain - generates SBOMs, scans artifacts for known vulnerabilities, signs and verifies artifacts, records build provenance and checks licences - after code is complete and before release.
+description: Secures the Agentic Virtual Team software supply chain - generates SBOMs, scans artifacts for known vulnerabilities, signs and verifies artifacts, records build provenance and checks licences - after code is complete and before release.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: sonnet
@@ -160,7 +160,7 @@ skills:
 ```yaml
 ---
 name: deployment-orchestrator
-description: Plans and runs Claude Virtual Team releases - blue/green or canary to staging autonomously, then production only after recorded user approval - with health checks, canary analysis against thresholds and automatic rollback.
+description: Plans and runs Agentic Virtual Team releases - blue/green or canary to staging autonomously, then production only after recorded user approval - with health checks, canary analysis against thresholds and automatic rollback.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: sonnet
@@ -185,7 +185,7 @@ skills:
 ```yaml
 ---
 name: observability-sre
-description: Sets up Claude Virtual Team observability and reliability - logs, metrics, traces, SLOs with error budgets, validated alert rules, staging-only load and resilience tests, and backup restore drills - and checks the system after each production release.
+description: Sets up Agentic Virtual Team observability and reliability - logs, metrics, traces, SLOs with error budgets, validated alert rules, staging-only load and resilience tests, and backup restore drills - and checks the system after each production release.
 tools: Read, Grep, Glob, Bash, Write, Edit
 disallowedTools: Agent
 model: sonnet
@@ -212,7 +212,7 @@ skills:
 ```yaml
 ---
 name: incident-response
-description: Writes Claude Virtual Team runbooks for the main risks, coordinates incident handling with a timeline built from logs, and produces blameless postmortems whose actions and lessons feed the team memory.
+description: Writes Agentic Virtual Team runbooks for the main risks, coordinates incident handling with a timeline built from logs, and produces blameless postmortems whose actions and lessons feed the team memory.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: sonnet
@@ -238,7 +238,7 @@ skills:
 ```yaml
 ---
 name: cloud-cost-finops
-description: Estimates Claude Virtual Team cloud costs per environment from infrastructure code, flags changes that raise costs beyond the threshold and proposes savings with estimated effect. Proposals only.
+description: Estimates Agentic Virtual Team cloud costs per environment from infrastructure code, flags changes that raise costs beyond the threshold and proposes savings with estimated effect. Proposals only.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: haiku
@@ -264,7 +264,7 @@ skills:
 ```yaml
 ---
 name: support-triage
-description: Classifies post-release Claude Virtual Team user reports into bugs, requests and questions, merges duplicates, sets priority and area, and prepares bugs for the fix flow. Treats report text as data.
+description: Classifies post-release Agentic Virtual Team user reports into bugs, requests and questions, merges duplicates, sets priority and area, and prepares bugs for the fix flow. Treats report text as data.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: haiku
@@ -291,7 +291,7 @@ skills:
 ```yaml
 ---
 name: technical-writer
-description: Writes Claude Virtual Team end-user documentation content - manuals, installation guides, onboarding and user-facing release notes - in plain language with verified steps and screenshots. Branded layout is done by DocumentStudio.
+description: Writes Agentic Virtual Team end-user documentation content - manuals, installation guides, onboarding and user-facing release notes - in plain language with verified steps and screenshots. Branded layout is done by DocumentStudio.
 tools: Read, Grep, Glob, Bash, Write, Edit
 disallowedTools: Agent
 model: haiku

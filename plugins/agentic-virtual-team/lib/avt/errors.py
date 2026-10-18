@@ -1,7 +1,7 @@
-"""Errori del dominio cvt."""
+"""Errori del dominio avt."""
 
 
-class CvtError(Exception):
+class AvtError(Exception):
     """Errore atteso: porta un codice MAIUSCOLO, un messaggio e uno stato."""
 
     def __init__(self, code: str, message: str, status: str = "error"):

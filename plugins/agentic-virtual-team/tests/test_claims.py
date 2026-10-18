@@ -3,22 +3,22 @@ import os
 
 import pytest
 
-from cvt import entries
-from cvt.claims import claim, lock_path, normalize, release, sync_check, who_owns
-from cvt.errors import CvtError
-from cvt.paths import area_path
+from avt import entries
+from avt.claims import claim, lock_path, normalize, release, sync_check, who_owns
+from avt.errors import AvtError
+from avt.paths import area_path
 
 SCRIPT = "skills/coordination-board/scripts/claims.py"
 
 
 def _worker(root, general, task, queue):
-    os.environ["CVT_PROJECT_ROOT"] = root
-    os.environ["CVT_GENERAL_MEMORY"] = general
-    os.environ["CVT_NOW"] = "2026-10-17T10:00:00+02:00"
+    os.environ["AVT_PROJECT_ROOT"] = root
+    os.environ["AVT_GENERAL_MEMORY"] = general
+    os.environ["AVT_NOW"] = "2026-10-17T10:00:00+02:00"
     from pathlib import Path
 
-    from cvt.claims import claim as _claim
-    from cvt.errors import CvtError as _Err
+    from avt.claims import claim as _claim
+    from avt.errors import AvtError as _Err
     try:
         _claim(Path(root), ["src/x.py"], task, "BackendEngineer")
         queue.put("ok")
@@ -33,7 +33,7 @@ def _board_entries(root):
 
 def test_claim_all_or_nothing(project_root):
     claim(project_root, ["src/b.py"], "W01-T02", "FrontendEngineer")
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         claim(project_root, ["src/a.py", "src/b.py"], "W01-T01", "BackendEngineer")
     assert e.value.code == "ALREADY_CLAIMED"
     assert e.value.status == "fail"
@@ -52,7 +52,7 @@ def test_normalize_relative_absolute_and_outside(project_root):
     assert normalize(str(project_root / "src" / "a.py"), project_root) == normalize(
         "src/a.py", project_root)
     assert "\\" not in normalize("src/a.py", project_root)
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         normalize("../fuori.py", project_root)
     assert e.value.code == "PATH_OUTSIDE_ROOT"
 
@@ -89,7 +89,7 @@ def test_parallel_claims_single_owner(project_root, tmp_path):
 
 def test_release_not_owner(project_root):
     claim(project_root, ["src/a.py", "src/b.py"], "W01-T01", "BackendEngineer")
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         release(project_root, "W01-T02", "FrontendEngineer", ["src/a.py"])
     assert e.value.code == "NOT_OWNER" and e.value.status == "fail"
     assert who_owns(project_root, "src/a.py")["agent"] == "BackendEngineer"
@@ -111,7 +111,7 @@ def test_claim_idempotent_same_task(project_root):
     assert len(boards) == 2 and boards[1]["files"] == ["src/c.py"]
     claim(project_root, ["src/a.py"], "W01-T01", "BackendEngineer")
     assert len(_board_entries(project_root)) == 2
-    with pytest.raises(CvtError):  # stesso agente, task diverso: conflitto
+    with pytest.raises(AvtError):  # stesso agente, task diverso: conflitto
         claim(project_root, ["src/a.py"], "W01-T09", "BackendEngineer")
 
 
@@ -120,7 +120,7 @@ def test_unreadable_lock_is_not_overwritten(project_root):
     lock = lock_path(project_root, norm)
     lock.parent.mkdir(parents=True, exist_ok=True)
     lock.write_text("", encoding="utf-8")
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         claim(project_root, ["src/a.py"], "W01-T01", "BackendEngineer")
     assert e.value.code == "ALREADY_CLAIMED"
     assert lock.read_text(encoding="utf-8") == ""
@@ -153,7 +153,7 @@ def test_sync_check_new_board_items(project_root, monkeypatch):
     state = area_path(project_root, "stato") / "sync" / "BackendEngineer.json"
     assert state.is_file()
     assert sync_check(project_root, "BackendEngineer", 0) == []
-    monkeypatch.setenv("CVT_NOW", "2026-10-17T11:00:00+02:00")
+    monkeypatch.setenv("AVT_NOW", "2026-10-17T11:00:00+02:00")
     brd(4, "2026-10-17T10:30:00+02:00")
     assert [d.where for d in sync_check(project_root, "BackendEngineer", 0)] == ["1"]
 
@@ -183,7 +183,7 @@ def test_cli_claim_conflict_exit_1(project_root, run_script):
 def test_sync_check_excludes_own_entries(project_root, monkeypatch):
     claim(project_root, ["src/a.py"], "W01-T01", "BackendEngineer")  # voce propria (BRD-0001)
     assert sync_check(project_root, "BackendEngineer", 0) == []
-    monkeypatch.setenv("CVT_NOW", "2026-10-17T11:00:00+02:00")
+    monkeypatch.setenv("AVT_NOW", "2026-10-17T11:00:00+02:00")
     claim(project_root, ["src/b.py"], "W01-T02", "FrontendEngineer")  # voce di un altro, a tutti
     details = sync_check(project_root, "BackendEngineer", 0)
     assert [(d.code, d.where) for d in details] == [("NEW_BOARD_ITEMS", "1")]

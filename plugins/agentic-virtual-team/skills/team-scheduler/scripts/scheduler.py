@@ -7,9 +7,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
-from cvt import paths, scheduler  # noqa: E402
-from cvt.errors import CvtError  # noqa: E402
-from cvt.result import Detail, Result, Status, run_cli  # noqa: E402
+from avt import paths, scheduler  # noqa: E402
+from avt.errors import AvtError  # noqa: E402
+from avt.result import Detail, Result, Status, run_cli  # noqa: E402
 
 TOOL = "scheduler"
 VERSION = "1.0.0"
@@ -21,9 +21,9 @@ def _signals(path: str | None) -> dict | None:
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise CvtError("ARGS_INVALID", f"File dei segnali illeggibile: {path} ({exc})") from exc
+        raise AvtError("ARGS_INVALID", f"File dei segnali illeggibile: {path} ({exc})") from exc
     if not isinstance(data, dict):
-        raise CvtError("ARGS_INVALID", "Il file dei segnali deve contenere un oggetto JSON.")
+        raise AvtError("ARGS_INVALID", "Il file dei segnali deve contenere un oggetto JSON.")
     return data
 
 

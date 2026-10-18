@@ -5,12 +5,12 @@ from pathlib import Path
 
 import yaml
 
-from cvt.clock import iso, parse_iso
-from cvt.errors import CvtError
-from cvt.ids import ID_PATTERN
-from cvt.locking import atomic_write_text
-from cvt.paths import AREAS, GENERAL_AREAS, area_path
-from cvt.result import Detail
+from avt.clock import iso, parse_iso
+from avt.errors import AvtError
+from avt.ids import ID_PATTERN
+from avt.locking import atomic_write_text
+from avt.paths import AREAS, GENERAL_AREAS, area_path
+from avt.result import Detail
 
 TYPES = {
     "decision", "ruling", "lesson", "knowledge", "practice", "source", "context",
@@ -44,21 +44,21 @@ def read_entry(path: Path) -> tuple[dict, str]:
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
-        raise CvtError("SCHEMA_INVALID", f"Voce illeggibile: {path} ({exc})") from None
+        raise AvtError("SCHEMA_INVALID", f"Voce illeggibile: {path} ({exc})") from None
     if text.startswith("\ufeff"):
         text = text[1:]
     parts = _split_frontmatter(text)
     if parts is None:
-        raise CvtError("SCHEMA_INVALID", f"Frontmatter mancante o non chiuso: {path}")
+        raise AvtError("SCHEMA_INVALID", f"Frontmatter mancante o non chiuso: {path}")
     head, body = parts
     try:
         meta = yaml.safe_load(head)
     except yaml.YAMLError as exc:
-        raise CvtError("SCHEMA_INVALID", f"Frontmatter YAML non valido: {path} ({exc})") from None
+        raise AvtError("SCHEMA_INVALID", f"Frontmatter YAML non valido: {path} ({exc})") from None
     if meta is None:
         meta = {}
     if not isinstance(meta, dict):
-        raise CvtError("SCHEMA_INVALID", f"Il frontmatter non è una mappa: {path}")
+        raise AvtError("SCHEMA_INVALID", f"Il frontmatter non è una mappa: {path}")
     return meta, body
 
 
@@ -148,7 +148,7 @@ def _common(meta: dict, out: list) -> None:
     elif isinstance(created, str):
         try:
             parse_iso(created)
-        except CvtError as exc:
+        except AvtError as exc:
             out.append(_bad("created", exc.message))
     elif isinstance(created, date):
         out.append(_bad("created", "serve data e ora con fuso orario"))

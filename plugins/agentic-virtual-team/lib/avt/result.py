@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Callable
 
-from .errors import CvtError
+from .errors import AvtError
 
 
 class Status(str, Enum):
@@ -98,7 +98,7 @@ def run_cli(tool: str, version: str, parser: argparse.ArgumentParser,
             print(f"{parser.prog}: errore: {e}", file=sys.stderr)
             result = _error_result(tool, version, "ARGS_INVALID",
                                    f"argomenti non validi: {e}")
-        except CvtError as e:
+        except AvtError as e:
             try:
                 status = Status(e.status)
             except ValueError:

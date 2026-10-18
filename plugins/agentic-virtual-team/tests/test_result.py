@@ -1,8 +1,8 @@
 import argparse
 import json
 
-from cvt.errors import CvtError
-from cvt.result import Detail, Result, Status, run_cli
+from avt.errors import AvtError
+from avt.result import Detail, Result, Status, run_cli
 
 
 def test_result_json_shape(capsys):
@@ -19,9 +19,9 @@ def test_result_json_shape(capsys):
     assert out["tool"] == "demo" and out["version"] == "1.0.0"
 
 
-def test_cvt_error_maps_to_status(capsys):
+def test_avt_error_maps_to_status(capsys):
     def handler(a):
-        raise CvtError("STATE_LOCKED", "stato bloccato")
+        raise AvtError("STATE_LOCKED", "stato bloccato")
 
     code = run_cli("demo", "1.0.0", argparse.ArgumentParser(), handler, argv=[])
     out = json.loads(capsys.readouterr().out)
@@ -31,9 +31,9 @@ def test_cvt_error_maps_to_status(capsys):
     assert out["details"][0]["message"] == "stato bloccato"
 
 
-def test_cvt_error_custom_status(capsys):
+def test_avt_error_custom_status(capsys):
     def handler(a):
-        raise CvtError("NOPE", "non eseguito", status="not_run")
+        raise AvtError("NOPE", "non eseguito", status="not_run")
 
     code = run_cli("demo", "1.0.0", argparse.ArgumentParser(), handler, argv=[])
     out = json.loads(capsys.readouterr().out)

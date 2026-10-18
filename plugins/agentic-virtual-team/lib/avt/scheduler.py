@@ -4,7 +4,7 @@ from pathlib import Path
 
 from . import clock, config, models, paths
 from .agents import DEVELOPERS, require_agent
-from .errors import CvtError
+from .errors import AvtError
 from .locking import atomic_write_text, file_lock
 
 SCHEMA_VERSION = 1
@@ -36,7 +36,7 @@ def halt_reason(info: dict) -> str:
 def _profile(root: Path) -> str:
     try:
         return str(config.load_project(root).get("profile") or "cloud")
-    except CvtError as exc:
+    except AvtError as exc:
         if exc.code == "CONFIG_MISSING":
             return "cloud"
         raise
@@ -55,12 +55,12 @@ def _load(root: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise CvtError("STATE_CORRUPT", f"scheduler.json illeggibile: {exc}") from exc
+        raise AvtError("STATE_CORRUPT", f"scheduler.json illeggibile: {exc}") from exc
     if not isinstance(data, dict):
-        raise CvtError("STATE_CORRUPT", "scheduler.json non contiene un oggetto.")
+        raise AvtError("STATE_CORRUPT", "scheduler.json non contiene un oggetto.")
     for key in ("active", "queue", "done", "cancelled"):
         if not isinstance(data.setdefault(key, []), list):
-            raise CvtError("STATE_CORRUPT", f"scheduler.json: '{key}' non è una lista.")
+            raise AvtError("STATE_CORRUPT", f"scheduler.json: '{key}' non è una lista.")
     data.setdefault("next_seq", 1 + max([q.get("seq", 0) for q in data["queue"]] or [0]))
     return data
 
@@ -106,27 +106,27 @@ def enqueue(root: Path, agent: str, task: str, task_type: str, priority: int,
             signals: dict | None = None) -> dict:
     require_agent(agent)
     if isinstance(priority, bool) or not isinstance(priority, int) or not 1 <= priority <= 4:
-        raise CvtError("ARGS_INVALID", f"priority deve essere un intero 1-4, non {priority!r}")
+        raise AvtError("ARGS_INVALID", f"priority deve essere un intero 1-4, non {priority!r}")
     deps = list(dict.fromkeys(depends_on or []))
     if any(not isinstance(d, str) or not d for d in deps):
-        raise CvtError("ARGS_INVALID", "depends_on deve contenere id di task non vuoti.")
+        raise AvtError("ARGS_INVALID", "depends_on deve contenere id di task non vuoti.")
     if signals is not None and not isinstance(signals, dict):
-        raise CvtError("ARGS_INVALID", "signals deve essere un oggetto.")
+        raise AvtError("ARGS_INVALID", "signals deve essere un oggetto.")
     if task_type not in config.load_models(root)["task_types"]:
-        raise CvtError("TASK_TYPE_NOT_ALLOWED",
+        raise AvtError("TASK_TYPE_NOT_ALLOWED",
                        f"Tipo di compito non ammesso: {task_type!r}", status="fail")
     with file_lock(_state_path(root)):
         state = _load(root)
         for entry in [*state["queue"], *state["active"]]:
             if entry["agent"] == agent and entry["task"] == task:
-                raise CvtError("ALREADY_ACTIVE",
+                raise AvtError("ALREADY_ACTIVE",
                                f"{agent} su {task} è già in coda o attivo.",
                                status="fail")
         item = {"agent": agent, "task": task, "task_type": task_type,
                 "priority": priority, "depends_on": deps, "reason": reason,
                 "signals": dict(signals or {}), "seq": state["next_seq"]}
         if _has_cycle(state["queue"], item):
-            raise CvtError("DEPENDENCY_CYCLE",
+            raise AvtError("DEPENDENCY_CYCLE",
                            f"{task} con dipendenze {deps} crea un ciclo tra i task in coda.",
                            status="fail")
         state["next_seq"] += 1
@@ -138,7 +138,7 @@ def enqueue(root: Path, agent: str, task: str, task_type: str, priority: int,
 def next_batch_report(root: Path, max_n: int | None = None) -> tuple[list[dict], list[dict]]:
     """(avviabili, scartate). Non scrive nulla.
 
-    Una voce la cui scelta del modello fallisce (CvtError) viene scartata e
+    Una voce la cui scelta del modello fallisce (AvtError) viene scartata e
     riportata in `scartate` ({agent, task, code, message}) senza occupare posti
     e senza bloccare le altre.
     """
@@ -165,7 +165,7 @@ def next_batch_report(root: Path, max_n: int | None = None) -> tuple[list[dict],
         try:
             msel = models.select_model(root, item["agent"], item["task"],
                                        item["task_type"], item.get("signals") or {})
-        except CvtError as exc:
+        except AvtError as exc:
             skipped.append({"agent": item["agent"], "task": item["task"],
                             "code": exc.code, "message": exc.message})
             continue
@@ -187,33 +187,33 @@ def start(root: Path, agent: str, task: str, model: str | None = None,
     """Avvia una voce in coda; senza `model` lo sceglie e registra la voce MSEL."""
     require_agent(agent)
     if model is None and selection is not None:
-        raise CvtError("ARGS_INVALID", "--selection richiede --model.")
+        raise AvtError("ARGS_INVALID", "--selection richiede --model.")
     if model is not None and model not in ("haiku", "sonnet", "opus"):
-        raise CvtError("ARGS_INVALID", f"modello non valido: {model!r}")
+        raise AvtError("ARGS_INVALID", f"modello non valido: {model!r}")
     info = halt_info(root)
     if info is not None:
-        raise CvtError("FLOW_HALTED", f"Flusso fermo{halt_reason(info)}", status="fail")
+        raise AvtError("FLOW_HALTED", f"Flusso fermo{halt_reason(info)}", status="fail")
     with file_lock(_state_path(root)):
         state = _load(root)
         idx = next((i for i, q in enumerate(state["queue"])
                     if q["agent"] == agent and q["task"] == task), None)
         if idx is None:
-            raise CvtError("NOT_QUEUED", f"{agent} su {task} non è in coda.", status="fail")
+            raise AvtError("NOT_QUEUED", f"{agent} su {task} non è in coda.", status="fail")
         item = state["queue"][idx]
         satisfied = _satisfied(state)
         pending = [d for d in item.get("depends_on") or [] if d not in satisfied]
         if pending:
-            raise CvtError("DEPENDENCY_PENDING",
+            raise AvtError("DEPENDENCY_PENDING",
                            f"{agent} su {task} attende: {', '.join(pending)}.", status="fail")
         limits = _limits(root, _profile(root))
         if len(state["active"]) >= limits["max_active"]:
-            raise CvtError("LIMIT_REACHED",
+            raise AvtError("LIMIT_REACHED",
                            f"Limite di {limits['max_active']} agenti attivi raggiunto.",
                            status="fail")
         if agent in DEVELOPERS and sum(
                 1 for a in state["active"] if a["agent"] in DEVELOPERS
         ) >= limits["max_developers"]:
-            raise CvtError("LIMIT_REACHED",
+            raise AvtError("LIMIT_REACHED",
                            f"Limite di {limits['max_developers']} sviluppatori attivi raggiunto.",
                            status="fail")
         if model is None:
@@ -233,17 +233,17 @@ def cancel(root: Path, agent: str, task: str, reason: str) -> list[str]:
     """Toglie una voce dalla coda; restituisce i task in coda che non potranno più partire."""
     require_agent(agent)
     if not (reason or "").strip():
-        raise CvtError("ARGS_INVALID", "cancel richiede un motivo (--reason) non vuoto.")
+        raise AvtError("ARGS_INVALID", "cancel richiede un motivo (--reason) non vuoto.")
     with file_lock(_state_path(root)):
         state = _load(root)
         if any(a["agent"] == agent and a["task"] == task for a in state["active"]):
-            raise CvtError("CANCEL_ACTIVE",
+            raise AvtError("CANCEL_ACTIVE",
                            f"{agent} su {task} è attivo: usa done --status error.",
                            status="fail")
         idx = next((i for i, q in enumerate(state["queue"])
                     if q["agent"] == agent and q["task"] == task), None)
         if idx is None:
-            raise CvtError("NOT_QUEUED", f"{agent} su {task} non è in coda.", status="fail")
+            raise AvtError("NOT_QUEUED", f"{agent} su {task} non è in coda.", status="fail")
         state["queue"].pop(idx)
         state.setdefault("cancelled", []).append({
             "agent": agent, "task": task, "reason": reason.strip(),
@@ -262,14 +262,14 @@ def cancel(root: Path, agent: str, task: str, reason: str) -> list[str]:
 def done(root: Path, agent: str, task: str, status: str) -> list[str]:
     require_agent(agent)
     if status not in DONE_STATUSES:
-        raise CvtError("ARGS_INVALID",
+        raise AvtError("ARGS_INVALID",
                        f"status deve essere uno di {', '.join(DONE_STATUSES)}, non {status!r}")
     with file_lock(_state_path(root)):
         state = _load(root)
         idx = next((i for i, a in enumerate(state["active"])
                     if a["agent"] == agent and a["task"] == task), None)
         if idx is None:
-            raise CvtError("NOT_ACTIVE", f"{agent} su {task} non è attivo.", status="fail")
+            raise AvtError("NOT_ACTIVE", f"{agent} su {task} non è attivo.", status="fail")
         entry = state["active"].pop(idx)
         state["done"].append({"agent": agent, "task": task, "status": status,
                               "model": entry.get("model"),

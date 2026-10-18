@@ -6,8 +6,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
-from cvt import approvals, paths  # noqa: E402
-from cvt.result import Result, Status, run_cli  # noqa: E402
+from avt import approvals, paths  # noqa: E402
+from avt.result import Result, Status, run_cli  # noqa: E402
 
 TOOL = "approval"
 VERSION = "1.0.0"

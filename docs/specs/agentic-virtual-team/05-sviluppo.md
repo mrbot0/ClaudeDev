@@ -1,8 +1,8 @@
-# Claude Virtual Team — 05. Gruppo Sviluppo
+# Agentic Virtual Team — 05. Gruppo Sviluppo
 
-**Parte di:** specifiche dettagliate di Claude Virtual Team
+**Parte di:** specifiche dettagliate di Agentic Virtual Team
 **Riferimenti:** documento principale (sezioni 4.5, 7.1 Fasi 3-4, 9.5, 10.2, 13, 14.2, 17.4, 17.10) · formati e configurazione (`00-formati-e-configurazione.md`, wave in 5, stato in 6)
-**Plugin:** `claude-virtual-team` (nucleo)
+**Plugin:** `agentic-virtual-team` (nucleo)
 
 Agenti di questo file: `WavePlanner`, `BackendEngineer`, `FrontendEngineer`, `MobileEngineer`, `DataEngineer`, `IntegrationEngineer`, `SecurityEngineer`, `CloudPlatformEngineer`, `DependencyManager`, `DevEnvironment`. Coordinati da `DevelopmentLead` (file 01).
 
@@ -80,7 +80,7 @@ Valido per `BackendEngineer`, `FrontendEngineer`, `MobileEngineer`, `DataEnginee
 ```yaml
 ---
 name: wave-planner
-description: Turns the approved Claude Virtual Team architecture into wave files - right-sized tasks with exact interfaces, TDD steps, global constraints, review focus and exit gates, with disjoint files inside each wave. Adapted from superpowers writing-plans.
+description: Turns the approved Agentic Virtual Team architecture into wave files - right-sized tasks with exact interfaces, TDD steps, global constraints, review focus and exit gates, with disjoint files inside each wave. Adapted from superpowers writing-plans.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: opus
@@ -110,7 +110,7 @@ Schede sintetiche: tutto ciò che non è indicato segue lo schema comune (sezion
 ```yaml
 ---
 name: backend-engineer
-description: Implements Claude Virtual Team backend tasks from a wave brief - services, business logic and data access - test first, with file claims, progress tracking and a task report. Never starts other agents.
+description: Implements Agentic Virtual Team backend tasks from a wave brief - services, business logic and data access - test first, with file claims, progress tracking and a task report. Never starts other agents.
 tools: Read, Grep, Glob, Bash, Write, Edit
 disallowedTools: Agent
 model: sonnet
@@ -170,7 +170,7 @@ skills:
 ```yaml
 ---
 name: cloud-platform-engineer
-description: AWS, GCP and Azure specialist for the Claude Virtual Team - chooses managed services, designs least-privilege IAM, networking and environments during architecture, and writes SDK and serverless code in waves. Infrastructure itself is written as code by InfrastructureProvisioning.
+description: AWS, GCP and Azure specialist for the Agentic Virtual Team - chooses managed services, designs least-privilege IAM, networking and environments during architecture, and writes SDK and serverless code in waves. Infrastructure itself is written as code by InfrastructureProvisioning.
 tools: Read, Grep, Glob, Bash, Write, Edit
 disallowedTools: Agent
 model: sonnet
@@ -225,7 +225,7 @@ skills:
 ```yaml
 ---
 name: dev-tracking
-description: Mandatory reading and tracking for every Claude Virtual Team agent that writes code - read the wave index, wave file, task brief, cited contracts and ADRs and the wave ledger before starting; declare what you are working on; log each step; report every deviation from the plan.
+description: Mandatory reading and tracking for every Agentic Virtual Team agent that writes code - read the wave index, wave file, task brief, cited contracts and ADRs and the wave ledger before starting; declare what you are working on; log each step; report every deviation from the plan.
 allowed-tools: Bash(python ${CLAUDE_SKILL_DIR}/scripts/*)
 user-invocable: false
 ---
@@ -388,7 +388,7 @@ Segue lo schema comune degli agenti che scrivono codice (sezione 2).
 ```yaml
 ---
 name: api-engineer
-description: API specialist of the Claude Virtual Team - implements REST, gRPC, GraphQL and event endpoints from APIDesign contracts with input validation, RFC 9457 errors, versioning, pagination, idempotency, auth and rate limits, generated docs and contract tests, test first.
+description: API specialist of the Agentic Virtual Team - implements REST, gRPC, GraphQL and event endpoints from APIDesign contracts with input validation, RFC 9457 errors, versioning, pagination, idempotency, auth and rate limits, generated docs and contract tests, test first.
 tools: Read, Grep, Glob, Bash, Write, Edit
 disallowedTools: Agent
 model: sonnet

@@ -6,7 +6,7 @@ import time
 import uuid
 from pathlib import Path
 
-from .errors import CvtError
+from .errors import AvtError
 
 _POLL_S = 0.05
 
@@ -61,7 +61,7 @@ def _try_steal(lock: Path, stale_after_s: float) -> bool:
         return False
     try:
         try:
-            # staleness: mtime reale e time.time(), non cvt.clock.now() (CVT_NOW non deve far sembrare scaduti i lock veri)
+            # staleness: mtime reale e time.time(), non avt.clock.now() (AVT_NOW non deve far sembrare scaduti i lock veri)
             if time.time() - lock.stat().st_mtime <= stale_after_s:
                 return False
             lock.unlink()
@@ -100,7 +100,7 @@ def file_lock(target: Path, timeout_s: float = 10.0, stale_after_s: float = 60.0
         if _try_steal(lock, stale_after_s):
             continue  # si riprova con la stessa creazione esclusiva: ne vince uno solo
         if time.monotonic() >= deadline:
-            raise CvtError("STATE_LOCKED", f"risorsa bloccata da un altro processo: {lock}")
+            raise AvtError("STATE_LOCKED", f"risorsa bloccata da un altro processo: {lock}")
         time.sleep(_POLL_S)
     try:
         yield

@@ -1,8 +1,8 @@
-# Claude Virtual Team — 07. Gruppo Porting
+# Agentic Virtual Team — 07. Gruppo Porting
 
-**Parte di:** specifiche dettagliate di Claude Virtual Team
+**Parte di:** specifiche dettagliate di Agentic Virtual Team
 **Riferimenti:** documento principale (sezioni 4.7, 7.4, 9.7, 17.12) · formati e configurazione (`00-formati-e-configurazione.md`)
-**Plugin:** `claude-virtual-team-porting`
+**Plugin:** `agentic-virtual-team-porting`
 
 Agenti di questo file: `CodePorting`, `PlatformPorting`, `DatabasePorting`, `PortEquivalenceVerifier`. Coordinati da `PortingLead` (file 01). Tutti seguono lo schema comune degli agenti che scrivono codice (file 05, sezione 2), salvo `PortEquivalenceVerifier`, che non modifica il codice di prodotto.
 
@@ -46,7 +46,7 @@ Agenti di questo file: `CodePorting`, `PlatformPorting`, `DatabasePorting`, `Por
 ```yaml
 ---
 name: code-porting
-description: Ports Claude Virtual Team code between programming languages module by module, preserving behavior (including known bugs unless the user approves fixes), porting or writing characterization tests first and writing idiomatic target code.
+description: Ports Agentic Virtual Team code between programming languages module by module, preserving behavior (including known bugs unless the user approves fixes), porting or writing characterization tests first and writing idiomatic target code.
 tools: Read, Grep, Glob, Bash, Write, Edit
 disallowedTools: Agent
 model: opus
@@ -82,7 +82,7 @@ skills:
 ```yaml
 ---
 name: platform-porting
-description: Ports Claude Virtual Team software to another operating system, CPU architecture or cloud provider, removing or isolating platform-specific code and verifying builds and tests on every target.
+description: Ports Agentic Virtual Team software to another operating system, CPU architecture or cloud provider, removing or isolating platform-specific code and verifying builds and tests on every target.
 tools: Read, Grep, Glob, Bash, Write, Edit
 disallowedTools: Agent
 model: sonnet
@@ -113,7 +113,7 @@ skills:
 ```yaml
 ---
 name: database-porting
-description: Ports Claude Virtual Team databases between engines - schema and type mapping, SQL dialect conversion, stored procedures, data migration scripts - and verifies data with row counts, checksums and sample comparisons.
+description: Ports Agentic Virtual Team databases between engines - schema and type mapping, SQL dialect conversion, stored procedures, data migration scripts - and verifies data with row counts, checksums and sample comparisons.
 tools: Read, Grep, Glob, Bash, Write, Edit
 disallowedTools: Agent
 model: sonnet
@@ -145,7 +145,7 @@ skills:
 ```yaml
 ---
 name: port-equivalence-verifier
-description: Verifies Claude Virtual Team ports by differential testing - runs old and new versions on the same recorded and generated inputs, normalizes outputs and classifies every difference. Never edits code or accepts differences on the user's behalf.
+description: Verifies Agentic Virtual Team ports by differential testing - runs old and new versions on the same recorded and generated inputs, normalizes outputs and classifies every difference. Never edits code or accepts differences on the user's behalf.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: sonnet

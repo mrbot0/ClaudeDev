@@ -1,8 +1,8 @@
-# Claude Virtual Team — 09. Specialisti, Operatore del browser, Studio
+# Agentic Virtual Team — 09. Specialisti, Operatore del browser, Studio
 
-**Parte di:** specifiche dettagliate di Claude Virtual Team
+**Parte di:** specifiche dettagliate di Agentic Virtual Team
 **Riferimenti:** documento principale (sezioni 4.9, 4.10, 4.12, 7.7, 7.9, 9.9, 9.11, 9.12, 11.5, 11.6, 17.14, 17.15, 17.17) · formati e configurazione (`00-formati-e-configurazione.md`, browser in 13)
-**Plugin:** `claude-virtual-team-specialists` · `claude-virtual-team` (operatore del browser) · `claude-virtual-team-studio`
+**Plugin:** `agentic-virtual-team-specialists` · `agentic-virtual-team` (operatore del browser) · `agentic-virtual-team-studio`
 
 Contenuto:
 - **Parte A — Specialisti condizionali** (8): `AIIntegration`, `EmbeddedIoT`, `WebPerformanceSEO`, `ProductAnalytics`, `DesktopEngineer`, `MLEngineer`, `OnPremInfrastructure`, `BIReporting`.
@@ -46,7 +46,7 @@ Contenuto:
 ```yaml
 ---
 name: ai-integration
-description: Conditional Claude Virtual Team specialist for software that uses AI models - prompt and tool design, RAG, evaluation sets with thresholds, protection against untrusted input and per-request cost limits. Activated only when the architecture includes an AI component.
+description: Conditional Agentic Virtual Team specialist for software that uses AI models - prompt and tool design, RAG, evaluation sets with thresholds, protection against untrusted input and per-request cost limits. Activated only when the architecture includes an AI component.
 tools: Read, Grep, Glob, Bash, Write, Edit
 disallowedTools: Agent
 model: opus
@@ -145,7 +145,7 @@ Nota per il piano: il nome esatto dei server MCP da indicare in `mcpServers` dip
 ```yaml
 ---
 name: browser-context
-description: Personal context agent of the Claude Virtual Team browser operator - keeps its separate memory of session limits, page models, learned procedures, run logs and preferences, prepares each session slice, and pulls project context read-only only when the task concerns the project.
+description: Personal context agent of the Agentic Virtual Team browser operator - keeps its separate memory of session limits, page models, learned procedures, run logs and preferences, prepares each session slice, and pulls project context read-only only when the task concerns the project.
 tools: Read, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: haiku
@@ -209,7 +209,7 @@ Le regole complete di qualità sono nella sezione 11.6 del documento principale.
 ```yaml
 ---
 name: document-studio
-description: On request, produces polished user manuals and complex PowerPoint presentations for the Claude Virtual Team or on its own - business or investor grade by default, brand palette from template, guidelines or logo, mandatory template logos and banners left untouched, key points summarized, processes as clean flowcharts, numbers checked against sources, visually reviewed previews.
+description: On request, produces polished user manuals and complex PowerPoint presentations for the Agentic Virtual Team or on its own - business or investor grade by default, brand palette from template, guidelines or logo, mandatory template logos and banners left untouched, key points summarized, processes as clean flowcharts, numbers checked against sources, visually reviewed previews.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: opus
@@ -249,7 +249,7 @@ skills:
 ```yaml
 ---
 name: data-visualization
-description: Reads data for the Claude Virtual Team, works out what the numbers represent (types, units, parts of a whole, time series, distributions, relationships, flows) and picks and builds the clearest chart, table or flowchart in brand colors - native editable PowerPoint charts where possible - with title, unit, source and alt text.
+description: Reads data for the Agentic Virtual Team, works out what the numbers represent (types, units, parts of a whole, time series, distributions, relationships, flows) and picks and builds the clearest chart, table or flowchart in brand colors - native editable PowerPoint charts where possible - with title, unit, source and alt text.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: sonnet

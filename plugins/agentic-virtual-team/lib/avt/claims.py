@@ -5,12 +5,12 @@ import os
 import time
 from pathlib import Path
 
-from cvt import clock, entries, ids
-from cvt.agents import require_agent
-from cvt.errors import CvtError
-from cvt.locking import atomic_write_text, create_exclusive
-from cvt.paths import area_path
-from cvt.result import Detail
+from avt import clock, entries, ids
+from avt.agents import require_agent
+from avt.errors import AvtError
+from avt.locking import atomic_write_text, create_exclusive
+from avt.paths import area_path
+from avt.result import Detail
 
 
 def normalize(file: str, root: Path) -> str:
@@ -24,7 +24,7 @@ def normalize(file: str, root: Path) -> str:
     np_ = os.path.normcase(str(resolved))
     prefix = nr.rstrip("\\/") + os.sep
     if not np_.startswith(prefix) or len(np_) == len(prefix):
-        raise CvtError("PATH_OUTSIDE_ROOT", f"Percorso fuori dalla radice del progetto: {file}")
+        raise AvtError("PATH_OUTSIDE_ROOT", f"Percorso fuori dalla radice del progetto: {file}")
     return np_[len(prefix):].replace("\\", "/")
 
 
@@ -95,7 +95,7 @@ def claim(root: Path, files: list[str], task: str, agent: str) -> list[str]:
             if owner and owner.get("agent") == agent and owner.get("task") == task:
                 continue  # già nostro: idempotente
             who, what = _owner_text(owner)
-            raise CvtError("ALREADY_CLAIMED", f"{norm} prenotato da {who} per {what}",
+            raise AvtError("ALREADY_CLAIMED", f"{norm} prenotato da {who} per {what}",
                            status="fail")
     except BaseException:
         for _, path in created:
@@ -128,7 +128,7 @@ def release(root: Path, task: str, agent: str, files: list[str] | None = None) -
             data = _read_lock(path)
             if not data or data.get("agent") != agent or data.get("task") != task:
                 who, what = _owner_text(data)
-                raise CvtError(
+                raise AvtError(
                     "NOT_OWNER",
                     f"{norm} non è prenotato da {agent} per {task} (titolare: {who}, task {what})",
                     status="fail")
@@ -166,7 +166,7 @@ def sync_check(root: Path, agent: str, context_version: int) -> list[Detail]:
         for f in sorted(pack_dir.glob("*.md")):
             try:
                 meta, _ = entries.read_entry(f)
-            except CvtError:
+            except AvtError:
                 continue
             v = meta.get("version")
             if (meta.get("type") == "context" and isinstance(v, int)
@@ -193,7 +193,7 @@ def sync_check(root: Path, agent: str, context_version: int) -> list[Detail]:
         for f in sorted(board_dir.glob("*.md")):
             try:
                 meta, _ = entries.read_entry(f)
-            except CvtError:
+            except AvtError:
                 continue
             entry_id = str(meta.get("id", f.stem))
             if entry_id in seen:

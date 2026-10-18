@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from cvt import ledger
-from cvt.errors import CvtError
-from cvt.models import normalize_signals, resolve_alias, select_model
+from avt import ledger
+from avt.errors import AvtError
+from avt.models import normalize_signals, resolve_alias, select_model
 
 SCRIPT = "skills/team-scheduler/scripts/model-select.py"
 
@@ -74,7 +74,7 @@ def test_budget_tight_lowers_but_not_security(project_root):
 
 
 def test_hint_without_reason(project_root):
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         select_model(project_root, "BackendEngineer", "W03-T02", "debug", {}, hint=1)
     assert e.value.code == "ARGS_INVALID"
     m = select_model(project_root, "BackendEngineer", "W03-T02", "debug", {}, hint=1,
@@ -83,7 +83,7 @@ def test_hint_without_reason(project_root):
 
 
 def test_task_type_not_allowed(project_root):
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         select_model(project_root, "BackendEngineer", "W03-T02", "inventato", {})
     assert e.value.code == "TASK_TYPE_NOT_ALLOWED" and e.value.status == "fail"
 
@@ -106,7 +106,7 @@ def _project_yaml(root, text):
 def test_local_profile_resolves(project_root):
     _project_yaml(project_root, "profile: local\nlocal_models:\n  sonnet: qwen3.5\n")
     assert resolve_alias(project_root, "sonnet", "local") == "qwen3.5"
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         resolve_alias(project_root, "opus", "local")
     assert e.value.code == "CONFIG_INVALID"
     m = select_model(project_root, "BackendEngineer", "W03-T02", "debug", {}, hint=1,

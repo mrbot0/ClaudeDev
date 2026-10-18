@@ -2,9 +2,9 @@ from datetime import datetime
 
 import pytest
 
-from cvt.entries import find_entry, read_entry, validate_entry, write_entry
-from cvt.errors import CvtError
-from cvt.paths import area_path
+from avt.entries import find_entry, read_entry, validate_entry, write_entry
+from avt.errors import AvtError
+from avt.paths import area_path
 
 DEC = {"schema_version": 1, "id": "DEC-0001", "type": "decision", "level": "project",
        "author": "ArchitectureModeling", "created": "2026-10-17T19:42:05+02:00", "status": "active",
@@ -39,7 +39,7 @@ def test_roundtrip_datetime_as_iso(tmp_path):
 def test_read_without_frontmatter(tmp_path):
     p = tmp_path / "x.md"
     p.write_text("niente frontmatter\n", encoding="utf-8")
-    with pytest.raises(CvtError) as exc:
+    with pytest.raises(AvtError) as exc:
         read_entry(p)
     assert exc.value.code == "SCHEMA_INVALID"
 

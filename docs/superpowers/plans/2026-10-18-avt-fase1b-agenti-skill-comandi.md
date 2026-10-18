@@ -4,15 +4,15 @@
 
 **Goal:** Dare al plugin `agentic-virtual-team` gli agenti, le skill e i comandi del nucleo (fase 1 della sezione 15.3), l'hook dei controlli di livello 1 e i test strutturali che li tengono coerenti, chiudendo i rilievi rimandati del piano 1A che servono a questo lavoro.
 
-**Architecture:** Gli agenti sono file `agents/<nome>.md` con frontmatter Claude Code e corpo in italiano a sezioni fisse; le skill sono `skills/<nome>/SKILL.md` (più `references/`) che dicono quando e come chiamare gli script deterministici; i comandi `/agentic-virtual-team:<nome>` sono skill richiamabili dall'utente che fanno lavorare la sessione principale come `EngineeringManager`. Un controllore strutturale in Python (`tests/plugin_checks.py`) verifica frontmatter, nomi, coerenza con il registro `cvt.agents`, script e riferimenti citati; gli script citati ma non ancora scritti stanno in un elenco esplicito (`tests/pending-scripts.yaml`) che il piano 1C svuota. Il codice di prodotto nuovo è solo `run-checks.py` livello 1 con l'hook `PostToolUse`, più le correzioni a scheduler e registro delle wave.
+**Architecture:** Gli agenti sono file `agents/<nome>.md` con frontmatter Claude Code e corpo in italiano a sezioni fisse; le skill sono `skills/<nome>/SKILL.md` (più `references/`) che dicono quando e come chiamare gli script deterministici; i comandi `/agentic-virtual-team:<nome>` sono skill richiamabili dall'utente che fanno lavorare la sessione principale come `EngineeringManager`. Un controllore strutturale in Python (`tests/plugin_checks.py`) verifica frontmatter, nomi, coerenza con il registro `avt.agents`, script e riferimenti citati; gli script citati ma non ancora scritti stanno in un elenco esplicito (`tests/pending-scripts.yaml`) che il piano 1C svuota. Il codice di prodotto nuovo è solo `run-checks.py` livello 1 con l'hook `PostToolUse`, più le correzioni a scheduler e registro delle wave.
 
 **Tech Stack:** Python ≥ 3.10 (libreria standard + PyYAML 6), pytest 8, Markdown con frontmatter YAML, plugin Claude Code (agenti, skill, `hooks/hooks.json`).
 
-**Spec:** `docs/specs/2026-10-17-software-engineering-team-design.md` (sezioni 5.3, 5.6, 6, 7, 13.2, 13.4, 13.5, 15.3, 17) e, in `docs/specs/claude-virtual-team/`: `00-formati-e-configurazione.md` (§3.7, 3.12, 4, 5, 6, 7, 8, 9), `01-manager.md`, `02-contesto-conoscenza.md`, `03-prodotto-requisiti-business.md` (§2.1-2.2, §4.1-4.2), `04-architettura.md` (§2.1, 2.3, 2.6, §3.1, 3.3, 3.6), `05-sviluppo.md`, `06-qualita.md`; spec v4.1.0 `Claude Multi-Agent Code Review & Engineering Suite.markdown` (§3.2-3.3, §4) per i revisori esistenti. In caso di conflitto vince la spec, salvo le decisioni D1-D10 qui sotto.
+**Spec:** `docs/specs/2026-10-17-software-engineering-team-design.md` (sezioni 5.3, 5.6, 6, 7, 13.2, 13.4, 13.5, 15.3, 17) e, in `docs/specs/agentic-virtual-team/`: `00-formati-e-configurazione.md` (§3.7, 3.12, 4, 5, 6, 7, 8, 9), `01-manager.md`, `02-contesto-conoscenza.md`, `03-prodotto-requisiti-business.md` (§2.1-2.2, §4.1-4.2), `04-architettura.md` (§2.1, 2.3, 2.6, §3.1, 3.3, 3.6), `05-sviluppo.md`, `06-qualita.md`; spec v4.1.0 `Claude Multi-Agent Code Review & Engineering Suite.markdown` (§3.2-3.3, §4) per i revisori esistenti. In caso di conflitto vince la spec, salvo le decisioni D1-D10 qui sotto.
 
 **Piani della fase 1:** 1A fondamenta (fatto, su `main`, 211 test); **1B questo piano**; 1C script dei gruppi del nucleo (svuota `tests/pending-scripts.yaml`, chiude G1-G2); 1D spec v5.0.0 (riporta nella spec D1-D10, G1-G6 e il nuovo nome); 1E progetto pilota e profilo Ollama.
 
-**Ramo:** `feat/cvt-fase1b` da `main` (come R1 del piano 1A: una sola checkout su Windows). Tutti i comandi `pytest` si lanciano dalla radice del repository (`pytest.ini` imposta `testpaths` e `pythonpath`).
+**Ramo:** `feat/avt-fase1b` da `main` (come R1 del piano 1A: una sola checkout su Windows). Tutti i comandi `pytest` si lanciano dalla radice del repository (`pytest.ini` imposta `testpaths` e `pythonpath`).
 
 ## Global Constraints
 
@@ -20,10 +20,10 @@
 - Python ≥ 3.10; esecuzione solo libreria standard + `PyYAML>=6.0`; pytest solo per i test; file UTF-8 senza BOM, fine riga `\n`.
 - Script: un solo JSON su stdout `{"tool","version","status","summary","details","duration_ms", ...extra}`; `status` `pass|fail|error|not_run` → uscita 0|1|2|3; `not_run` ed `error` non valgono mai come `pass`; `details[].code` MAIUSCOLO con `_`; `message`/`summary` in italiano. Unica eccezione: `run-checks.py --from-hook` (D5).
 - Regola degli stati (R16 del piano 1A): operazione rifiutata su input valido = `fail` (1); guasto di strumento o di stato = `error` (2).
-- Orario sempre da `cvt.clock.now()` (`CVT_NOW` nei test); date ISO 8601 con fuso.
+- Orario sempre da `avt.clock.now()` (`AVT_NOW` nei test); date ISO 8601 con fuso.
 - Modelli sempre alias `haiku` | `sonnet` | `opus`.
-- Agenti: file `agents/<nome>.md`, `name` = nome del file senza `.md`, kebab-case; il nome di catalogo (`BackendEngineer`) si ottiene togliendo i trattini e confrontando senza maiuscole con `cvt.agents.AGENTS`.
-- Frontmatter degli agenti: solo `name`, `description`, `tools`, `disallowedTools`, `model`, `skills` (gli agenti dei plugin ignorano `hooks`, `mcpServers`, `permissionMode`); `tools` e `disallowedTools` come stringa separata da virgole; `model` uguale a `cvt.agents.DEFAULT_MODELS[<nome di catalogo>]`; ogni agente precarica `team-protocol`.
+- Agenti: file `agents/<nome>.md`, `name` = nome del file senza `.md`, kebab-case; il nome di catalogo (`BackendEngineer`) si ottiene togliendo i trattini e confrontando senza maiuscole con `avt.agents.AGENTS`.
+- Frontmatter degli agenti: solo `name`, `description`, `tools`, `disallowedTools`, `model`, `skills` (gli agenti dei plugin ignorano `hooks`, `mcpServers`, `permissionMode`); `tools` e `disallowedTools` come stringa separata da virgole; `model` uguale a `avt.agents.DEFAULT_MODELS[<nome di catalogo>]`; ogni agente precarica `team-protocol`.
 - `description` di agenti e skill in inglese e con la frase `Agentic Virtual Team`; corpi di agenti e skill in italiano.
 - Skill: `SKILL.md` ≤ 500 righe; `team-protocol` < 150 righe; le skill che non sono comandi hanno `user-invocable: false`.
 - Un comando di script dentro una skill ha sempre questa forma esatta: `python "${CLAUDE_PLUGIN_ROOT}/skills/<skill>/scripts/<script>.py" --root "${CLAUDE_PROJECT_DIR}" <sottocomando> ...`; mai `${CLAUDE_SKILL_DIR}`. Una skill con almeno un comando ha `allowed-tools: Bash(python "${CLAUDE_PLUGIN_ROOT}/skills/*)`.
@@ -42,7 +42,7 @@
 - **D8 — Formato del registro (00 §5.3).** `start`: `<agente> | <modello> | <MSEL o -> | base=<sha o -> | files=<a,b>` (`files=` in coda è un'estensione compatibile: serve alla ripresa e a `plan-drift.py`); `finish`: `<stato> [| commits=<a..b>] [| tests=<n/m>]`. ID di task: `Wnn-Tnn` oppure `Wnn-<nome>` (`W03-review`, `W03-post-code`).
 - **D9 — Annullare una voce in coda.** Nuovo `scheduler.py cancel --agent A --task T --reason S`: toglie la voce dalla coda, la registra in `cancelled` e avvisa con `DEPENDENTS_BLOCKED` per ogni task in coda che non potrà più partire.
 
-- **D10 — Nomi interni invariati.** Dopo il cambio di nome (G3) restano come sono la libreria `lib/cvt`, le variabili `CVT_*`, i nomi dei file di piano (`cvt-fase1*`) e la cartella `docs/specs/claude-virtual-team/`. Motivo: sono nomi interni, non visibili nei comandi, e cambiarli toccherebbe tutto il codice e i test del piano 1A senza effetti per l'utente.
+- **D10 — Nomi interni invariati.** Dopo il cambio di nome (G3) restano come sono la libreria `lib/avt`, le variabili `AVT_*`, i nomi dei file di piano (`avt-fase1*`) e la cartella `docs/specs/agentic-virtual-team/`. Motivo: sono nomi interni, non visibili nei comandi, e cambiarli toccherebbe tutto il codice e i test del piano 1A senza effetti per l'utente.
 
 ## Lacune della spec segnalate (da chiudere in 1C/1D)
 
@@ -69,7 +69,7 @@
 plugins/agentic-virtual-team/
 ├── agents/                                     # 26 agenti del nucleo (Task 7-11)
 ├── hooks/hooks.json                            # hook di livello 1 (Task 4)
-├── lib/cvt/
+├── lib/avt/
 │   ├── scheduler.py                            # + cancel, start con scelta del modello (Task 1)
 │   ├── ledger.py                               # ID non-wave, campi 5.3 (Task 2)
 │   └── checks.py                               # controlli di livello 1 e risposta al hook (Task 4)
@@ -115,14 +115,14 @@ Sei `<NomeDiCatalogo>` del Agentic Virtual Team (gruppo <gruppo>, rispondi a <re
 ### Task 1: Scheduler — `cancel`, avvio con scelta del modello, dipendenze all'avvio
 
 **Files:**
-- Modify: `lib/cvt/scheduler.py`, `skills/team-scheduler/scripts/scheduler.py`
+- Modify: `lib/avt/scheduler.py`, `skills/team-scheduler/scripts/scheduler.py`
 - Test: `tests/test_scheduler.py`
 
 **Interfaces:**
 - Consumes: `models.select_model(root, agent, task, task_type, raw_signals) -> dict`, `models.record(root, msel) -> str` (piano 1A).
 - Produces:
-  - `start(root, agent, task, model: str | None = None, selection: str | None = None) -> dict` → `{"model": str, "model_selection": str | None}`. Controlli sotto lock in quest'ordine: fermo del flusso (`FLOW_HALTED`) → voce in coda (`NOT_QUEUED`) → tutte le `depends_on` soddisfatte, altrimenti `CvtError("DEPENDENCY_PENDING", ..., status="fail")` → limiti (`LIMIT_REACHED`) → se `model is None`: `select_model` con `task_type` e `signals` della voce, poi `record`, e la `selection` diventa l'ID `MSEL`. `selection` senza `model` → `ARGS_INVALID`. Se `select_model` solleva, la voce resta in coda e nulla viene scritto. Le chiamate esistenti `start(root, a, t, "sonnet", None)` restano valide.
-  - `cancel(root, agent, task, reason: str) -> list[str]`: voce attiva → `CvtError("CANCEL_ACTIVE", "... usa done --status error", status="fail")`; non in coda → `NOT_QUEUED` (`fail`); `reason` vuoto → `ARGS_INVALID`; altrimenti toglie la voce, aggiunge a `state["cancelled"]` `{"agent", "task", "reason", "cancelled": <iso>}` e restituisce i task in coda che dipendono da `task` quando nessun'altra voce in coda o attiva ha lo stesso `task` e `task` non è già soddisfatto.
+  - `start(root, agent, task, model: str | None = None, selection: str | None = None) -> dict` → `{"model": str, "model_selection": str | None}`. Controlli sotto lock in quest'ordine: fermo del flusso (`FLOW_HALTED`) → voce in coda (`NOT_QUEUED`) → tutte le `depends_on` soddisfatte, altrimenti `AvtError("DEPENDENCY_PENDING", ..., status="fail")` → limiti (`LIMIT_REACHED`) → se `model is None`: `select_model` con `task_type` e `signals` della voce, poi `record`, e la `selection` diventa l'ID `MSEL`. `selection` senza `model` → `ARGS_INVALID`. Se `select_model` solleva, la voce resta in coda e nulla viene scritto. Le chiamate esistenti `start(root, a, t, "sonnet", None)` restano valide.
+  - `cancel(root, agent, task, reason: str) -> list[str]`: voce attiva → `AvtError("CANCEL_ACTIVE", "... usa done --status error", status="fail")`; non in coda → `NOT_QUEUED` (`fail`); `reason` vuoto → `ARGS_INVALID`; altrimenti toglie la voce, aggiunge a `state["cancelled"]` `{"agent", "task", "reason", "cancelled": <iso>}` e restituisce i task in coda che dipendono da `task` quando nessun'altra voce in coda o attiva ha lo stesso `task` e `task` non è già soddisfatto.
   - `_load`/`_save` conservano la lista `cancelled` (default `[]`).
   - CLI: `start --agent A --task T [--model M] [--selection MSEL-n]` con extra `{"model", "model_selection"}`; `cancel --agent A --task T --reason S` con extra `{"blocked_dependents": [...]}` e un `Detail("DEPENDENTS_BLOCKED", "warning", ..., <task>)` per ciascuno, stato `pass`.
 
@@ -141,7 +141,7 @@ def test_start_selection_without_model_is_args_invalid(project_root): ...  # ARG
 def test_start_with_pending_dependency_fails(project_root):
     enqueue(project_root, "BackendEngineer", "W01-T01", "implement_from_plan", 1)
     enqueue(project_root, "SecuritySAST", "W01-review", "review", 2, ["W01-T01"])
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         start(project_root, "SecuritySAST", "W01-review")
     assert e.value.code == "DEPENDENCY_PENDING" and e.value.status == "fail"
 
@@ -169,7 +169,7 @@ def test_cli_cancel_and_auto_start(project_root, run_script): ...
 ```
 
 - [ ] **Step 2:** `python -m pytest plugins/agentic-virtual-team/tests/test_scheduler.py -v` → i nuovi test FAIL (`cancel` non esiste, `start` vuole `model`).
-- [ ] **Step 3:** implementare in `lib/cvt/scheduler.py` e nello script.
+- [ ] **Step 3:** implementare in `lib/avt/scheduler.py` e nello script.
 - [ ] **Step 4:** stesso comando → PASS; poi `python -m pytest -q` → tutto verde.
 - [ ] **Step 5: Commit** `feat(team-scheduler): cancel queued items and start with automatic model selection`
 
@@ -178,7 +178,7 @@ def test_cli_cancel_and_auto_start(project_root, run_script): ...
 ### Task 2: Registro delle wave — ID non-wave e campi della sezione 5.3
 
 **Files:**
-- Modify: `lib/cvt/ledger.py`, `skills/dev-tracking/scripts/progress.py`
+- Modify: `lib/avt/ledger.py`, `skills/dev-tracking/scripts/progress.py`
 - Test: `tests/test_ledger.py`
 
 **Interfaces:**
@@ -195,7 +195,7 @@ def test_cli_cancel_and_auto_start(project_root, run_script): ...
 def test_non_wave_task_ids(project_root):
     assert wave_of("W03-review") == "W03" and wave_of("W03-post-code") == "W03"
     for bad in ("W03-", "W03-Review", "W3-T1", "T02", "W03-T02\n"):
-        with pytest.raises(CvtError):
+        with pytest.raises(AvtError):
             wave_of(bad)
     append(project_root, "W03-review", "review", ["spec=ok", "quality=ok"])
     assert read(project_root, "W03")[0]["task"] == "W03-review"
@@ -233,7 +233,7 @@ E aggiornare l'asserzione esistente di riga 22 di `tests/test_ledger.py`: i camp
 - Create: `tests/plugin_checks.py`, `tests/pending-scripts.yaml`, `tests/test_plugin_checks.py`, `tests/test_plugin_structure.py`
 
 **Interfaces:**
-- Consumes: `cvt.agents.AGENTS`, `cvt.agents.DEFAULT_MODELS`.
+- Consumes: `avt.agents.AGENTS`, `avt.agents.DEFAULT_MODELS`.
 - Produces (`tests/plugin_checks.py`; le funzioni `check_*` restituiscono l'elenco dei problemi come stringhe in italiano, lista vuota = tutto bene):
   - `parse_frontmatter(path: Path) -> tuple[dict, str]`: YAML tra le prime due righe `---` e corpo; `ValueError` se manca o non è una mappa.
   - `catalog_name(agent_name: str) -> str | None`: voce di `AGENTS` uguale a `agent_name.replace("-", "")` senza maiuscole.
@@ -328,19 +328,19 @@ def test_hooks_relative_path_rejected(tmp_path): ...         # args[0] senza ${C
 ### Task 4: Controlli di livello 1 e hook `PostToolUse`
 
 **Files:**
-- Create: `lib/cvt/checks.py`, `skills/deterministic-checks/scripts/run-checks.py`, `skills/deterministic-checks/SKILL.md`, `hooks/hooks.json`
+- Create: `lib/avt/checks.py`, `skills/deterministic-checks/scripts/run-checks.py`, `skills/deterministic-checks/SKILL.md`, `hooks/hooks.json`
 - Test: `tests/test_checks.py`, `tests/test_hook.py`
 - Modify: `tests/test_contract_all_scripts.py` (aggiungere `skills/deterministic-checks/scripts/run-checks.py` con comando di sola lettura `["run", "--level", "1", "--files", "a.py"]`), `tests/test_plugin_structure.py` (`NUCLEUS_SKILLS += ["deterministic-checks"]`)
 
 **Interfaces:**
 - Consumes: `config.load_project(root)`, `paths.project_root`, `result.Result/Detail/Status/run_cli`.
-- Produces (`lib/cvt/checks.py`):
+- Produces (`lib/avt/checks.py`):
   - `LANGUAGES = {"python": (".py", ".pyi"), "typescript": (".ts", ".tsx", ".mts", ".cts"), "javascript": (".js", ".jsx", ".mjs", ".cjs")}`; `language_of(path: str) -> str | None` (estensione senza maiuscole).
   - `LEVEL1_TOOLS = {"ruff-format": ["ruff", "format", "--check", "--quiet", "{file}"], "ruff": ["ruff", "check", "--quiet", "{file}"], "prettier": ["prettier", "--check", "{file}"], "eslint": ["eslint", "{file}"]}`.
-  - `tool_specs(project: dict, language: str) -> list[tuple[str, list[str]]]`: legge `checks.level1.<language>`; voce stringa → `LEVEL1_TOOLS` (nome sconosciuto → `CvtError("TOOL_UNKNOWN", ...)`); voce mappa `{name, command}` → così com'è (`command` lista non vuota di stringhe che contiene `{file}`, altrimenti `CONFIG_INVALID`).
+  - `tool_specs(project: dict, language: str) -> list[tuple[str, list[str]]]`: legge `checks.level1.<language>`; voce stringa → `LEVEL1_TOOLS` (nome sconosciuto → `AvtError("TOOL_UNKNOWN", ...)`); voce mappa `{name, command}` → così com'è (`command` lista non vuota di stringhe che contiene `{file}`, altrimenti `CONFIG_INVALID`).
   - `run_tool(name: str, command: list[str], file: Path, timeout_s: float) -> dict` → `{"tool", "status", "output"}`: primo elemento non trovato con `shutil.which` → `not_run`; uscita 0 → `pass`; diversa da 0 → `fail` con le prime 20 righe (al massimo 2000 caratteri) di stdout+stderr; oltre `timeout_s` → `error` con `output` `"TOOL_TIMEOUT"`; `OSError` → `error`.
   - `run_level1(root: Path, files: list[str], timeout_s: float = 20.0) -> tuple[Status, list[Detail], list[dict]]`: solo file esistenti dentro `root`; aggregazione `fail` > `error` > `not_run` > `pass`; nessuno strumento configurato per nessun file → `not_run` con `NO_CHECKS_CONFIGURED`. Codici: `CHECK_FAILED` (error), `TOOL_NOT_INSTALLED` (warning), `TOOL_TIMEOUT` (error), `TOOL_ERROR` (error), `FILE_SKIPPED` (info: fuori dal progetto o inesistente).
-  - `hook_response(stdin_text: str, env: Mapping[str, str]) -> dict`: radice = `env["CVT_PROJECT_ROOT"]`, altrimenti `env["CLAUDE_PROJECT_DIR"]`, altrimenti `cwd` dell'input; timeout = `float(env.get("CVT_CHECK_TIMEOUT_S", 20))`. Restituisce `{}` se: input non JSON o senza `tool_input.file_path`; `tool_name` non in `{"Write", "Edit"}`; manca `<radice>/.team-memory/config/project.yaml`; file fuori dalla radice (confronto su `os.path.normcase(str(Path(p).resolve()))`); file inesistente; esito `pass` o `not_run`. Esito `fail` → `{"decision": "block", "reason": "<summary>\n- <tool>: <output>"}`; esito `error` → `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "<summary con i codici>"}}`.
+  - `hook_response(stdin_text: str, env: Mapping[str, str]) -> dict`: radice = `env["AVT_PROJECT_ROOT"]`, altrimenti `env["CLAUDE_PROJECT_DIR"]`, altrimenti `cwd` dell'input; timeout = `float(env.get("AVT_CHECK_TIMEOUT_S", 20))`. Restituisce `{}` se: input non JSON o senza `tool_input.file_path`; `tool_name` non in `{"Write", "Edit"}`; manca `<radice>/.team-memory/config/project.yaml`; file fuori dalla radice (confronto su `os.path.normcase(str(Path(p).resolve()))`); file inesistente; esito `pass` o `not_run`. Esito `fail` → `{"decision": "block", "reason": "<summary>\n- <tool>: <output>"}`; esito `error` → `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "<summary con i codici>"}}`.
 - Produces (script, tool `run-checks`, versione `1.0.0`): `run --level {1,2,3,4} [--files F ...] [--from-hook]`. Senza `--from-hook` la radice si risolve per prima con `paths.project_root(args.root)` (`ROOT_MISSING` come gli altri script). Livelli 2-4 → `not_run` con `LEVEL_NOT_AVAILABLE` ("disponibile dal piano 1C"). Livello 1 senza `--files` né `--from-hook` → `ARGS_INVALID`. Con `--from-hook`: legge stdin, stampa `json.dumps(hook_response(stdin, os.environ))`, esce con 0 sempre (su eccezione inattesa stampa `{}` e una riga su stderr).
 - `hooks/hooks.json`:
 
@@ -391,13 +391,13 @@ def test_timeout_is_error(project_root):
     assert status == Status.ERROR and details[0].code == "TOOL_TIMEOUT"
     assert time.monotonic() - t0 < 4
 def test_no_tools_for_language(project_root): ...               # file .md → NOT_RUN, NO_CHECKS_CONFIGURED
-def test_unknown_tool_name(project_root): ...                   # "pylint-x" → CvtError TOOL_UNKNOWN
+def test_unknown_tool_name(project_root): ...                   # "pylint-x" → AvtError TOOL_UNKNOWN
 def test_known_tool_specs(): ...                                # tool_specs({"checks": {"level1": {"python": ["ruff"]}}}, "python")
                                                                 # == [("ruff", ["ruff", "check", "--quiet", "{file}"])]
 def test_cli_levels(project_root, run_script): ...              # --level 2 → code 3, LEVEL_NOT_AVAILABLE; --level 1 senza --files → code 2
 ```
 
-`tests/test_hook.py` — esegue lo script con `subprocess.run([sys.executable, <script>, "run", "--level", "1", "--from-hook"], input=json.dumps(payload), ...)`, radice `tmp_path / "progetto con spazi"` passata con `CVT_PROJECT_ROOT`; ogni test verifica uscita 0 e stdout JSON:
+`tests/test_hook.py` — esegue lo script con `subprocess.run([sys.executable, <script>, "run", "--level", "1", "--from-hook"], input=json.dumps(payload), ...)`, radice `tmp_path / "progetto con spazi"` passata con `AVT_PROJECT_ROOT`; ogni test verifica uscita 0 e stdout JSON:
 
 ```python
 def test_hook_block_on_fail(...):          # Edit su a.py con strumento KO → decision "block", "E501" in reason
@@ -407,7 +407,7 @@ def test_hook_silent_outside_project(...): # file_path fuori dalla radice → {}
 def test_hook_silent_on_deleted_file(...): # → {}
 def test_hook_silent_on_bad_stdin(...):    # input "non json" → {}
 def test_hook_other_tool_ignored(...):     # tool_name "Read" → {}
-def test_hook_error_adds_context(...):     # SLOW con CVT_CHECK_TIMEOUT_S=0.5 → "TOOL_TIMEOUT" in additionalContext
+def test_hook_error_adds_context(...):     # SLOW con AVT_CHECK_TIMEOUT_S=0.5 → "TOOL_TIMEOUT" in additionalContext
 @pytest.mark.skipif(os.name != "nt", reason="percorsi Windows")
 def test_hook_windows_path_case(...):      # file_path con backslash e lettera di unità minuscola → "block"
 def test_hooks_json_is_valid(): ...        # check_hooks(<plugin>/hooks/hooks.json, <plugin>) == []
@@ -661,6 +661,6 @@ def test_flow_commands_load_manager_skills(name):
 - [ ] **Step 1:** `python -m pytest -q` dalla radice → tutto verde; annotare il numero di test.
 - [ ] **Step 2:** `claude plugin validate plugins/agentic-virtual-team` e `claude plugin validate .` → correggere ogni errore e avviso; un avviso che il validatore non permette di togliere si annota nel report con il testo esatto.
 - [ ] **Step 3: Prova manuale** (non bloccante; esito nel report): in una cartella di prova con `.team-memory/config/project.yaml` minimo (`schema_version: 1`, `checks.level1.python: [ruff]`), avviare `claude --plugin-dir "<percorso assoluto>/plugins/agentic-virtual-team" --debug` e verificare: (a) `/agentic-virtual-team:status` risponde senza errori di script; (b) un `Write` di un file Python con un errore di ruff produce il blocco dell'hook (se `ruff` manca: nessun messaggio); (c) nel log di debug nessun avviso di skill mancante per le skill precaricate dagli agenti (se c'è, annotare che i nomi in `skills` vogliono il prefisso `agentic-virtual-team:`, come rilievo, senza correggere qui); (d) un comando di script dentro una skill non chiede il permesso (se lo chiede, annotare il comando esatto per 1E).
-- [ ] **Step 4:** aggiornare `README.md` con le sezioni **Agenti, skill e comandi** (i 26 agenti per gruppo, le skill, i 15 comandi con i segnaposto indicati), **Hook di livello 1** (cosa fa, quando tace, configurazione di D6, variabile `CVT_CHECK_TIMEOUT_S`), **Scheduler** (sequenza di D3, `cancel`), **Registro** (formato di D8), **Script previsti** (rimando a `tests/pending-scripts.yaml` per il piano 1C).
+- [ ] **Step 4:** aggiornare `README.md` con le sezioni **Agenti, skill e comandi** (i 26 agenti per gruppo, le skill, i 15 comandi con i segnaposto indicati), **Hook di livello 1** (cosa fa, quando tace, configurazione di D6, variabile `AVT_CHECK_TIMEOUT_S`), **Scheduler** (sequenza di D3, `cancel`), **Registro** (formato di D8), **Script previsti** (rimando a `tests/pending-scripts.yaml` per il piano 1C).
 - [ ] **Step 5:** `python -m pytest -q` → verde.
 - [ ] **Step 6: Commit** `docs: plugin README for agents, skills, commands and hook`

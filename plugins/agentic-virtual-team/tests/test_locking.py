@@ -4,8 +4,8 @@ import time
 
 import pytest
 
-from cvt.errors import CvtError
-from cvt.locking import atomic_write_text, create_exclusive, file_lock
+from avt.errors import AvtError
+from avt.locking import atomic_write_text, create_exclusive, file_lock
 
 
 def test_create_exclusive_once(tmp_path):
@@ -55,7 +55,7 @@ def test_lock_timeout(tmp_path):
     target = tmp_path / "state.json"
     lock = tmp_path / "state.json.lock"
     lock.write_text("fresh")
-    with pytest.raises(CvtError) as exc:
+    with pytest.raises(AvtError) as exc:
         with file_lock(target, timeout_s=0.2):
             pass
     assert exc.value.code == "STATE_LOCKED"

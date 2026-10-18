@@ -1,9 +1,9 @@
 import pytest
 
-from cvt import entries
-from cvt.approvals import create, is_approved, pending, record
-from cvt.errors import CvtError
-from cvt.paths import area_path
+from avt import entries
+from avt.approvals import create, is_approved, pending, record
+from avt.errors import AvtError
+from avt.paths import area_path
 
 SCRIPT = "skills/user-checkpoint/scripts/approval.py"
 
@@ -43,7 +43,7 @@ def test_create_and_record(project_root, tmp_path):
 
 def test_record_unknown_option(project_root, tmp_path):
     apr = create(project_root, "architettura", "approval", _msg(tmp_path))
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         record(project_root, apr, "C")
     assert e.value.code == "OPTION_UNKNOWN" and e.value.status == "fail"
     assert len(pending(project_root)) == 1
@@ -52,20 +52,20 @@ def test_record_unknown_option(project_root, tmp_path):
 def test_record_twice(project_root, tmp_path):
     apr = create(project_root, "architettura", "approval", _msg(tmp_path))
     record(project_root, apr, "A")
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         record(project_root, apr, "B")
     assert e.value.code == "ALREADY_ANSWERED" and e.value.status == "fail"
     assert _meta(project_root, apr)[0]["answer"] == "A"
 
 
 def test_record_not_found(project_root):
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         record(project_root, "APR-0099", "A")
     assert e.value.code == "APPROVAL_NOT_FOUND" and e.value.status == "fail"
 
 
 def test_phase_unknown(project_root, tmp_path):
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         create(project_root, "fase-x", "approval", _msg(tmp_path))
     assert e.value.code == "PHASE_UNKNOWN" and e.value.status == "fail"
 
@@ -100,7 +100,7 @@ def test_notification_needs_no_options(project_root, tmp_path):
     "senza frontmatter",
 ])
 def test_invalid_message_consumes_no_id(project_root, tmp_path, text):
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         create(project_root, "piano", "approval", _msg(tmp_path, text))
     assert e.value.code == "SCHEMA_INVALID" and e.value.status == "fail"
     assert list(area_path(project_root, "approvazioni", create=True).glob("*.md")) == []
@@ -108,9 +108,9 @@ def test_invalid_message_consumes_no_id(project_root, tmp_path, text):
 
 
 def test_pending_sorted(project_root, tmp_path, monkeypatch):
-    monkeypatch.setenv("CVT_NOW", "2026-10-17T12:00:00+02:00")
+    monkeypatch.setenv("AVT_NOW", "2026-10-17T12:00:00+02:00")
     a = create(project_root, "piano", "approval", _msg(tmp_path))
-    monkeypatch.setenv("CVT_NOW", "2026-10-17T09:00:00+02:00")
+    monkeypatch.setenv("AVT_NOW", "2026-10-17T09:00:00+02:00")
     b = create(project_root, "piano", "approval", _msg(tmp_path))
     assert [p["id"] for p in pending(project_root)] == [b, a]
     assert set(pending(project_root)[0]) == {"id", "phase", "kind", "question", "created"}

@@ -2,20 +2,20 @@
 
 from pathlib import Path
 
-from cvt import clock
-from cvt.entries import APPROVAL_KINDS, read_entry, validate_entry, write_entry
-from cvt.errors import CvtError
-from cvt.ids import ID_PATTERN, next_id
-from cvt.locking import file_lock
-from cvt.paths import area_path
+from avt import clock
+from avt.entries import APPROVAL_KINDS, read_entry, validate_entry, write_entry
+from avt.errors import AvtError
+from avt.ids import ID_PATTERN, next_id
+from avt.locking import file_lock
+from avt.paths import area_path
 
 PHASES = ("contesto", "requisiti", "architettura", "piano", "sviluppo",
           "accettazione", "rilascio", "rilascio-produzione", "business")
 _PLACEHOLDER_ID = "APR-0000"
 
 
-def _fail(code: str, message: str) -> CvtError:
-    return CvtError(code, message, status="fail")
+def _fail(code: str, message: str) -> AvtError:
+    return AvtError(code, message, status="fail")
 
 
 def _check_options(meta: dict) -> None:
@@ -41,7 +41,7 @@ def _check_options(meta: dict) -> None:
 def _read(path: Path) -> tuple[dict, str]:
     try:
         return read_entry(path)
-    except CvtError as exc:
+    except AvtError as exc:
         raise _fail(exc.code, exc.message) from None
 
 

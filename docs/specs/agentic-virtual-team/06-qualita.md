@@ -1,8 +1,8 @@
-# Claude Virtual Team — 06. Gruppo Qualità
+# Agentic Virtual Team — 06. Gruppo Qualità
 
-**Parte di:** specifiche dettagliate di Claude Virtual Team
+**Parte di:** specifiche dettagliate di Agentic Virtual Team
 **Riferimenti:** documento principale (sezioni 4.6, 6.4, 7.1 Fasi 4-5, 9.6, 13.3, 17.11) · spec v4.1.0 (§2 QSI, §4 catalogo dei 24 agenti) · formati e configurazione (`00-formati-e-configurazione.md`, rilievi in 3.9, tabella dei revisori in 11)
-**Plugin:** `claude-virtual-team` (agenti nuovi) · `claude-virtual-team-review` (24 revisori esistenti)
+**Plugin:** `agentic-virtual-team` (agenti nuovi) · `agentic-virtual-team-review` (24 revisori esistenti)
 
 Agenti di questo file:
 - **Nuovi**: `E2EQuality`, `PlaywrightTest`, `AcceptanceTraceability`, `DynamicSecurityTesting`, `TestData`.
@@ -44,7 +44,7 @@ Coordinati da `QualityLead` (file 01). `ContextKnowledge` e `ModelBudgetMeta`, p
 ```yaml
 ---
 name: e2e-quality
-description: Writes and runs Claude Virtual Team integration and contract tests between services and non-browser end-to-end scenarios (APIs, queues, batch jobs), reporting failures as findings. Never edits product code.
+description: Writes and runs Agentic Virtual Team integration and contract tests between services and non-browser end-to-end scenarios (APIs, queues, batch jobs), reporting failures as findings. Never edits product code.
 tools: Read, Grep, Glob, Bash, Write, Edit
 disallowedTools: Agent
 model: sonnet
@@ -82,7 +82,7 @@ skills:
 ```yaml
 ---
 name: playwright-test
-description: On request, writes, runs and stabilizes Playwright browser tests for the Claude Virtual Team from acceptance criteria and UX flows, with role-based locators, requirement IDs in test names, trace analysis and flaky-test detection. Never tests production.
+description: On request, writes, runs and stabilizes Playwright browser tests for the Agentic Virtual Team from acceptance criteria and UX flows, with role-based locators, requirement IDs in test names, trace analysis and flaky-test detection. Never tests production.
 tools: Read, Grep, Glob, Bash, Write, Edit
 disallowedTools: Agent
 model: sonnet
@@ -113,7 +113,7 @@ skills:
 ```yaml
 ---
 name: acceptance-traceability
-description: Builds the Claude Virtual Team requirement-to-code-to-test matrix from requirement IDs in tests, checks every approved requirement is implemented and passing, and turns gaps into tasks.
+description: Builds the Agentic Virtual Team requirement-to-code-to-test matrix from requirement IDs in tests, checks every approved requirement is implemented and passing, and turns gaps into tasks.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: sonnet
@@ -142,7 +142,7 @@ skills:
 ```yaml
 ---
 name: dynamic-security-testing
-description: Runs dynamic security scans (DAST) of the running Claude Virtual Team application only against allow-listed test environments, never production, and triages results into findings.
+description: Runs dynamic security scans (DAST) of the running Agentic Virtual Team application only against allow-listed test environments, never production, and triages results into findings.
 tools: Read, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: sonnet
@@ -171,7 +171,7 @@ skills:
 ```yaml
 ---
 name: test-data
-description: Generates realistic, reproducible synthetic test data for the Claude Virtual Team from schemas and contracts, including edge cases, and verifies no real personal data is present.
+description: Generates realistic, reproducible synthetic test data for the Agentic Virtual Team from schemas and contracts, including edge cases, and verifies no real personal data is present.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: haiku
@@ -202,7 +202,7 @@ Ogni revisore:
 ```yaml
 ---
 name: security-sast
-description: Static security reviewer of the Claude Virtual Team review pool - OWASP Top 10 and CWE issues, taint from source to sink, secrets, crypto and auth mistakes - running SAST tools before its own analysis and reporting evidence-backed findings. Never edits code.
+description: Static security reviewer of the Agentic Virtual Team review pool - OWASP Top 10 and CWE issues, taint from source to sink, secrets, crypto and auth mistakes - running SAST tools before its own analysis and reporting evidence-backed findings. Never edits code.
 tools: Read, Grep, Glob, Bash
 disallowedTools: Agent, Edit, Write
 model: sonnet

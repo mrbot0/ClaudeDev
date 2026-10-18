@@ -1,8 +1,8 @@
-# Claude Virtual Team — 04. Gruppo Architettura
+# Agentic Virtual Team — 04. Gruppo Architettura
 
-**Parte di:** specifiche dettagliate di Claude Virtual Team
+**Parte di:** specifiche dettagliate di Agentic Virtual Team
 **Riferimenti:** documento principale (sezioni 4.4, 7.1 Fase 2, 9.4, 10.1, 17.9) · formati e configurazione (`00-formati-e-configurazione.md`, ADR in 3.12, contratti in 1.3)
-**Plugin:** `claude-virtual-team` (nucleo)
+**Plugin:** `agentic-virtual-team` (nucleo)
 
 Agenti di questo file: `ArchitectureModeling`, `DomainModeling`, `APIDesign`, `ThreatModeling`, `TechnologyAdvisor`, `DevilsAdvocate`. Coordinati da `ArchitectureLead` (file 01). `CloudPlatformEngineer` partecipa alla Fase 2 ma è descritto nel file 05 (Sviluppo).
 
@@ -73,7 +73,7 @@ Esito: **"tutto torna"**, oppure elenco di **modifiche bloccanti** (vanno fatte)
 ```yaml
 ---
 name: architecture-modeling
-description: Derives the Claude Virtual Team architecture from approved requirements - proposes 2-3 genuinely different architectures with a scored comparison and recommendation when none is given, or verifies that a described architecture holds up and lists blocking changes and improvements. Maintains requirement-to-component traceability and ADRs.
+description: Derives the Agentic Virtual Team architecture from approved requirements - proposes 2-3 genuinely different architectures with a scored comparison and recommendation when none is given, or verifies that a described architecture holds up and lists blocking changes and improvements. Maintains requirement-to-component traceability and ADRs.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: opus
@@ -112,7 +112,7 @@ skills:
 ```yaml
 ---
 name: domain-modeling
-description: Models the Claude Virtual Team project domain - entities, value objects, aggregates, invariants and bounded contexts when warranted - and produces a Mermaid ER diagram and a compilable SQL schema linked to requirements.
+description: Models the Agentic Virtual Team project domain - entities, value objects, aggregates, invariants and bounded contexts when warranted - and produces a Mermaid ER diagram and a compilable SQL schema linked to requirements.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: opus
@@ -155,7 +155,7 @@ skills:
 ```yaml
 ---
 name: api-design
-description: Designs Claude Virtual Team API contracts before code - OpenAPI, protobuf or event schemas with errors, versioning, pagination, idempotency and authentication - linted, traced to requirements and checked for breaking changes.
+description: Designs Agentic Virtual Team API contracts before code - OpenAPI, protobuf or event schemas with errors, versioning, pagination, idempotency and authentication - linted, traced to requirements and checked for breaking changes.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: sonnet
@@ -192,7 +192,7 @@ skills:
 ```yaml
 ---
 name: threat-modeling
-description: Threat-models the Claude Virtual Team architecture before code - data flow diagram with trust boundaries, STRIDE per element, LINDDUN for personal data - and turns mitigations into security requirements and planned tests.
+description: Threat-models the Agentic Virtual Team architecture before code - data flow diagram with trust boundaries, STRIDE per element, LINDDUN for personal data - and turns mitigations into security requirements and planned tests.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: opus
@@ -236,7 +236,7 @@ skills:
 ```yaml
 ---
 name: technology-advisor
-description: Steers the Claude Virtual Team toward current, well-supported technologies - compares options on maturity, support and end of life, security history, licence, team fit, cost and lock-in, with versions read from official registries rather than memory.
+description: Steers the Agentic Virtual Team toward current, well-supported technologies - compares options on maturity, support and end of life, security history, licence, team fit, cost and lock-in, with versions read from official registries rather than memory.
 tools: Read, Grep, Glob, Bash, Write, WebSearch, WebFetch
 disallowedTools: Agent, Edit
 model: sonnet
@@ -276,7 +276,7 @@ skills:
 ```yaml
 ---
 name: devils-advocate
-description: Challenges important Claude Virtual Team decisions (architecture, plans, business conclusions) with 3-5 ranked objections - unverified assumptions, failure modes, cost at scale, simpler alternatives, reversibility - each paired with the evidence that would settle it.
+description: Challenges important Agentic Virtual Team decisions (architecture, plans, business conclusions) with 3-5 ranked objections - unverified assumptions, failure modes, cost at scale, simpler alternatives, reversibility - each paired with the evidence that would settle it.
 tools: Read, Grep, Glob, Write
 disallowedTools: Agent, Edit, Bash
 model: opus
@@ -295,7 +295,7 @@ skills:
 ```yaml
 ---
 name: architecture-design
-description: How the Claude Virtual Team architect proposes or verifies an architecture from approved requirements - quality attribute scenarios, genuine alternatives with scored comparison, C4 model, ADRs, traceability and the "everything holds" checklist.
+description: How the Agentic Virtual Team architect proposes or verifies an architecture from approved requirements - quality attribute scenarios, genuine alternatives with scored comparison, C4 model, ADRs, traceability and the "everything holds" checklist.
 allowed-tools: Bash(python ${CLAUDE_SKILL_DIR}/scripts/*)
 user-invocable: false
 ---
@@ -389,7 +389,7 @@ Sezioni: domande guida (tabella 2.6); formato dell'obiezione (affermazione, perc
 ```yaml
 ---
 name: iac-architect
-description: Infrastructure-as-code architect of the Claude Virtual Team - Terraform/OpenTofu, Pulumi, CloudFormation/CDK, Bicep, Deployment Manager and Ansible - designing module structure, protected remote state, environments, conventions, policy-as-code and the plan-review-apply flow during architecture.
+description: Infrastructure-as-code architect of the Agentic Virtual Team - Terraform/OpenTofu, Pulumi, CloudFormation/CDK, Bicep, Deployment Manager and Ansible - designing module structure, protected remote state, environments, conventions, policy-as-code and the plan-review-apply flow during architecture.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: opus

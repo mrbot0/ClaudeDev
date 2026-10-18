@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from cvt.errors import CvtError
+from avt.errors import AvtError
 
 AREAS: dict[str, str] = {
     "config": "config",
@@ -40,16 +40,16 @@ GENERAL_AREAS: dict[str, str] = {
 
 
 def project_root(arg: str | None = None) -> Path:
-    """Radice del progetto: argomento `arg`, altrimenti CVT_PROJECT_ROOT."""
-    raw = arg or os.environ.get("CVT_PROJECT_ROOT")
+    """Radice del progetto: argomento `arg`, altrimenti AVT_PROJECT_ROOT."""
+    raw = arg or os.environ.get("AVT_PROJECT_ROOT")
     if not raw:
-        raise CvtError(
+        raise AvtError(
             "ROOT_MISSING",
-            "Radice del progetto non indicata: usare --root o CVT_PROJECT_ROOT.",
+            "Radice del progetto non indicata: usare --root o AVT_PROJECT_ROOT.",
         )
     root = Path(raw).resolve()
     if not root.is_dir():
-        raise CvtError("ROOT_MISSING", f"Cartella di progetto inesistente: {root}")
+        raise AvtError("ROOT_MISSING", f"Cartella di progetto inesistente: {root}")
     return root
 
 
@@ -59,8 +59,8 @@ def team_memory(root: Path) -> Path:
 
 
 def general_memory() -> Path:
-    """Memoria generale: CVT_GENERAL_MEMORY, altrimenti ~/.claude/team-memory."""
-    raw = os.environ.get("CVT_GENERAL_MEMORY")
+    """Memoria generale: AVT_GENERAL_MEMORY, altrimenti ~/.claude/team-memory."""
+    raw = os.environ.get("AVT_GENERAL_MEMORY")
     if raw:
         return Path(raw)
     return Path.home() / ".claude" / "team-memory"
@@ -72,11 +72,11 @@ def area_path(
     """Percorso di un'area di memoria; con `create` ne crea la cartella."""
     if general:
         if area not in GENERAL_AREAS:
-            raise CvtError("AREA_UNKNOWN", f"Area generale sconosciuta: {area}")
+            raise AvtError("AREA_UNKNOWN", f"Area generale sconosciuta: {area}")
         path = general_memory() / GENERAL_AREAS[area]
     else:
         if area not in AREAS:
-            raise CvtError("AREA_UNKNOWN", f"Area sconosciuta: {area}")
+            raise AvtError("AREA_UNKNOWN", f"Area sconosciuta: {area}")
         path = team_memory(root) / AREAS[area]
     if create:
         path.mkdir(parents=True, exist_ok=True)

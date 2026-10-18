@@ -20,7 +20,7 @@ def _decision(**over):
 
 
 def _entry(root, area, entry_id, **meta):
-    from cvt.entries import write_entry
+    from avt.entries import write_entry
     base = {"schema_version": 1, "id": entry_id, "level": "project",
             "created": "2026-10-17T10:00:00+02:00", "author": "BackendEngineer",
             "status": "active"}
@@ -78,7 +78,7 @@ def test_propose_sets_proposed(project_root, run_script, tmp_path):
 
 
 def test_propose_md_keeps_body(project_root, run_script, tmp_path):
-    from cvt.entries import read_entry, write_entry
+    from avt.entries import read_entry, write_entry
     f = tmp_path / "voce.md"
     write_entry(f, _lesson(), "Corpo della lezione: è già così ✓\n")
     code, out = run_script(SCRIPT, "propose", "--area", "lezioni", "--file", str(f))
@@ -89,7 +89,7 @@ def test_propose_md_keeps_body(project_root, run_script, tmp_path):
 
 
 def test_decision_add_md_keeps_body(project_root, run_script, tmp_path):
-    from cvt.entries import read_entry, write_entry
+    from avt.entries import read_entry, write_entry
     f = tmp_path / "d.md"
     write_entry(f, dict(_decision(), type="decision"), "Dettagli\n")
     code, out = run_script(SCRIPT, "decision-add", "--type", "decision", "--file", str(f))
@@ -189,7 +189,7 @@ def test_lessons_sorted_by_confidence(project_root, run_script, tmp_path):
     _entry(project_root, "lezioni", "LES-0002", confidence=0.9, **common)
     _entry(project_root, "lezioni", "LES-0003", confidence=0.99, status="superseded", **common)
     gen = tmp_path / "general-memory" / "lezioni"
-    from cvt.entries import write_entry
+    from avt.entries import write_entry
     write_entry(gen / "GLES-0001.md", {"id": "GLES-0001", "type": "lesson", "status": "active",
                                        "confidence": 0.8, "tags": ["django"], "agents": []})
     code, out = run_script(SCRIPT, "lessons", "--agent", "BackendEngineer", "--tech", "django")

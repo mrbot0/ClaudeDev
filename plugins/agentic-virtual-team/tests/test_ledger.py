@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from cvt.errors import CvtError
-from cvt.ledger import (EVENTS, append, finish, now_view, read, resume, start,
+from avt.errors import AvtError
+from avt.ledger import (EVENTS, append, finish, now_view, read, resume, start,
                         step_done, wave_of)
 
 PROGRESS = "skills/dev-tracking/scripts/progress.py"
@@ -27,17 +27,17 @@ def test_start_updates_ledger_and_active(project_root):
 
 def test_wave_of_and_unknown_event(project_root):
     assert wave_of("W03-T02") == "W03"
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         wave_of("T02")
     assert e.value.code == "TASK_ID_INVALID"
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         append(project_root, "W03-T02", "boh", [])
     assert e.value.code == "EVENT_UNKNOWN"
     assert "start" in EVENTS
 
 
 def test_field_with_separator_rejected(project_root):
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         append(project_root, "W03-T02", "review", ["a | b"])
     assert e.value.code == "ARGS_INVALID"
 
@@ -76,9 +76,9 @@ def test_resume_all_complete_and_round_count(project_root):
 
 def test_stale_work(project_root, monkeypatch):
     start(project_root, "W03-T02", "BackendEngineer", "sonnet", ["a.py"])
-    monkeypatch.setenv("CVT_NOW", "2026-10-17T10:20:00+02:00")
+    monkeypatch.setenv("AVT_NOW", "2026-10-17T10:20:00+02:00")
     assert now_view(project_root)[1] == []
-    monkeypatch.setenv("CVT_NOW", "2026-10-17T10:45:00+02:00")
+    monkeypatch.setenv("AVT_NOW", "2026-10-17T10:45:00+02:00")
     active, details = now_view(project_root)
     assert len(active) == 1
     assert [d.code for d in details] == ["STALE_WORK"]
@@ -89,7 +89,7 @@ def test_corrupt_line(project_root):
     path = project_root / ".team-memory/stato/wave/W03.ledger.md"
     with open(path, "a", encoding="utf-8", newline="\n") as f:
         f.write("spazzatura\n")
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         read(project_root, "W03")
     assert e.value.code == "LEDGER_CORRUPT" and "W03.ledger.md:2" in e.value.message
 
@@ -138,7 +138,7 @@ def test_cli_roundtrip(project_root, run_script):
 
 
 def test_start_rejects_bad_model(project_root, run_script):
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         start(project_root, "W03-T02", "BackendEngineer", "gpt-4", ["a.py"])
     assert e.value.code == "ARGS_INVALID"
     assert not (project_root / ".team-memory/stato/in-lavorazione.json").exists()

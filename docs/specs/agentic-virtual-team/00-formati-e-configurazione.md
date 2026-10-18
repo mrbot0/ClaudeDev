@@ -1,6 +1,6 @@
-# Claude Virtual Team — 00. Formati e configurazione
+# Agentic Virtual Team — 00. Formati e configurazione
 
-**Parte di:** specifiche dettagliate di Claude Virtual Team
+**Parte di:** specifiche dettagliate di Agentic Virtual Team
 **Documento principale:** `../2026-10-17-software-engineering-team-design.md`
 **Versione dei formati:** `schema_version: 1`
 **Scopo:** definire in modo esatto tutti i formati condivisi (memoria, bacheca, decisioni, rilievi, report, wave, browser), il contratto di uscita degli script deterministici, la selezione dei modelli e i file di configurazione con i loro valori iniziali. Tutti gli altri file di questa cartella usano questi formati senza ridefinirli.
@@ -676,7 +676,7 @@ Un adattatore esegue lo strumento (es. Semgrep, actionlint), ne legge l'output n
 ### 7.3 Ambiente
 
 - Python ≥ 3.10, solo libreria standard, salvo le eccezioni dichiarate nel `requirements.txt` della skill (lettura dei documenti, OCR).
-- Percorsi passati come argomenti, mai dedotti dalla cartella corrente; la radice del progetto si passa con `--root` o con la variabile `CVT_PROJECT_ROOT`.
+- Percorsi passati come argomenti, mai dedotti dalla cartella corrente; la radice del progetto si passa con `--root` o con la variabile `AVT_PROJECT_ROOT`.
 - Nessuna rete, salvo gli script che la dichiarano (`registry-check.py`, `advisories.py`); senza rete restituiscono `not_run`.
 
 ---
@@ -736,7 +736,7 @@ dast_allowlist: ["http://localhost:8000", "https://staging.example.test"]   # ma
 mcp:
   required: [playwright, chrome-devtools, context7, github]
   optional: [postgres, figma]
-plugins: [claude-virtual-team, claude-virtual-team-review, claude-virtual-team-delivery]
+plugins: [agentic-virtual-team, agentic-virtual-team-review, agentic-virtual-team-delivery]
 local_models:                        # usato solo con profile local o hybrid
   haiku: "qwen3.5"
   sonnet: "qwen3.5"

@@ -1,8 +1,8 @@
-# Claude Virtual Team — 01. Gruppo Manager
+# Agentic Virtual Team — 01. Gruppo Manager
 
-**Parte di:** specifiche dettagliate di Claude Virtual Team
+**Parte di:** specifiche dettagliate di Agentic Virtual Team
 **Riferimenti:** documento principale (sezioni 4.1, 5, 6, 7, 9.1, 17.6) · formati e configurazione (`00-formati-e-configurazione.md`)
-**Plugin:** `claude-virtual-team` (nucleo)
+**Plugin:** `agentic-virtual-team` (nucleo)
 
 Agenti di questo file: `EngineeringManager`, `ProductLead`, `ArchitectureLead`, `DevelopmentLead`, `QualityLead`, `DeliveryLead`, `PortingLead`, più il consulente di costo `ModelBudgetMeta` (agente esistente della v4.1.0, con ruolo esteso).
 
@@ -64,7 +64,7 @@ Agenti di questo file: `EngineeringManager`, `ProductLead`, `ArchitectureLead`, 
 ```yaml
 ---
 name: engineering-manager
-description: Coordinates the Claude Virtual Team. Use as the main session for new projects, features, fixes, porting, releases and reviews. Classifies the request, runs the flow phase by phase through the scheduler, and handles user approvals.
+description: Coordinates the Agentic Virtual Team. Use as the main session for new projects, features, fixes, porting, releases and reviews. Classifies the request, runs the flow phase by phase through the scheduler, and handles user approvals.
 tools: Read, Grep, Glob, Bash, Agent, Skill
 model: opus
 skills:
@@ -112,7 +112,7 @@ Nota per il piano: la sessione principale può adottare questa definizione avvia
 ```yaml
 ---
 name: product-lead
-description: Plans the requirements phase of the Claude Virtual Team and, on explicit request, the business and marketing analysis. Produces an assignment plan and checks the requirements gate. Does not write requirements itself.
+description: Plans the requirements phase of the Agentic Virtual Team and, on explicit request, the business and marketing analysis. Produces an assignment plan and checks the requirements gate. Does not write requirements itself.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: sonnet
@@ -159,7 +159,7 @@ skills:
 ```yaml
 ---
 name: architecture-lead
-description: Plans the architecture phase of the Claude Virtual Team, chooses between proposing architectures or verifying the one in the requirements, and fixes shared contracts before parallel work.
+description: Plans the architecture phase of the Agentic Virtual Team, chooses between proposing architectures or verifying the one in the requirements, and fixes shared contracts before parallel work.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent
 model: opus
@@ -211,7 +211,7 @@ skills:
 ```yaml
 ---
 name: development-lead
-description: Runs the wave-based development of the Claude Virtual Team. Use to get the wave plan, assign tasks per wave, coordinate task reviews and fix loops, and close each wave at its exit gate. Never edits code.
+description: Runs the wave-based development of the Agentic Virtual Team. Use to get the wave plan, assign tasks per wave, coordinate task reviews and fix loops, and close each wave at its exit gate. Never edits code.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: sonnet
@@ -260,7 +260,7 @@ skills:
 ```yaml
 ---
 name: quality-lead
-description: Coordinates reviews and testing in the Claude Virtual Team. Use to select reviewers for a patch from the routing table, order security and bug hunting after code is written, consolidate findings and decide task and wave verdicts.
+description: Coordinates reviews and testing in the Agentic Virtual Team. Use to select reviewers for a patch from the routing table, order security and bug hunting after code is written, consolidate findings and decide task and wave verdicts.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: sonnet
@@ -308,7 +308,7 @@ skills:
 ```yaml
 ---
 name: delivery-lead
-description: Plans releases in the Claude Virtual Team. Use to sequence infrastructure, containers, supply-chain checks, staging deployment and observability, and to prepare the production approval request. Never acts on production without recorded approval.
+description: Plans releases in the Agentic Virtual Team. Use to sequence infrastructure, containers, supply-chain checks, staging deployment and observability, and to prepare the production approval request. Never acts on production without recorded approval.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: sonnet
@@ -355,7 +355,7 @@ skills:
 ```yaml
 ---
 name: porting-lead
-description: Plans porting work in the Claude Virtual Team. Use when moving software to another language, platform, cloud or database; orders modules from the source dependency graph and makes behavioral equivalence the exit criterion.
+description: Plans porting work in the Agentic Virtual Team. Use when moving software to another language, platform, cloud or database; orders modules from the source dependency graph and makes behavioral equivalence the exit criterion.
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit
 model: sonnet
@@ -388,7 +388,7 @@ skills:
 ```yaml
 ---
 name: model-budget-meta
-description: Tracks token cost of the Claude Virtual Team against the run budget, warns at thresholds and tells model selection when the budget is tight. Advisory only.
+description: Tracks token cost of the Agentic Virtual Team against the run budget, warns at thresholds and tells model selection when the budget is tight. Advisory only.
 tools: Read, Grep, Glob, Bash
 disallowedTools: Agent, Edit, Write
 model: haiku
@@ -409,7 +409,7 @@ Per ogni skill: frontmatter, sezioni del `SKILL.md`, file di riferimento, script
 ```yaml
 ---
 name: orchestrate-flow
-description: How the Engineering Manager runs a Claude Virtual Team flow phase by phase, with gates, approvals and notifications. Load at the start of any team command.
+description: How the Engineering Manager runs a Agentic Virtual Team flow phase by phase, with gates, approvals and notifications. Load at the start of any team command.
 allowed-tools: Bash(python ${CLAUDE_SKILL_DIR}/scripts/*)
 user-invocable: false
 ---
@@ -436,7 +436,7 @@ Script:
 ```yaml
 ---
 name: team-scheduler
-description: Rules and commands for starting agents in the Claude Virtual Team through the scheduler, which enforces the active-agent limit, dependencies, priorities and model choice.
+description: Rules and commands for starting agents in the Agentic Virtual Team through the scheduler, which enforces the active-agent limit, dependencies, priorities and model choice.
 allowed-tools: Bash(python ${CLAUDE_SKILL_DIR}/scripts/*)
 user-invocable: false
 ---
@@ -487,7 +487,7 @@ Script: nessuno proprio; usa `memory.py decision-add --type ruling`.
 ```yaml
 ---
 name: lead-planning
-description: How a Claude Virtual Team lead turns a phase goal into an assignment plan and then ends, without staying active or starting agents itself.
+description: How a Agentic Virtual Team lead turns a phase goal into an assignment plan and then ends, without staying active or starting agents itself.
 allowed-tools: Bash(python ${CLAUDE_SKILL_DIR}/scripts/*)
 user-invocable: false
 ---
@@ -505,7 +505,7 @@ Script `validate-assignment.py`:
 ```yaml
 ---
 name: user-checkpoint
-description: Format and recording of user approvals and notifications in the Claude Virtual Team, with grouped questions, options, consequences and a recommendation.
+description: Format and recording of user approvals and notifications in the Agentic Virtual Team, with grouped questions, options, consequences and a recommendation.
 allowed-tools: Bash(python ${CLAUDE_SKILL_DIR}/scripts/*)
 user-invocable: false
 ---
@@ -680,7 +680,7 @@ Mai rilanciare lo stesso agente con lo stesso modello e nessun cambiamento.
 ```yaml
 ---
 name: oversight-monitor
-description: Independent supervision layer of the Claude Virtual Team - audits what the Engineering Manager and leads do (limits, gates, approvals, reviewer routing, sequencing, model ranges, rulings, budget), detects anomalies, reports directly to the user and halts the flow on critical violations.
+description: Independent supervision layer of the Agentic Virtual Team - audits what the Engineering Manager and leads do (limits, gates, approvals, reviewer routing, sequencing, model ranges, rulings, budget), detects anomalies, reports directly to the user and halts the flow on critical violations.
 tools: Read, Grep, Glob, Bash
 disallowedTools: Agent, Edit, Write
 model: sonnet

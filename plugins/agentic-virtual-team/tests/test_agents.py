@@ -1,8 +1,8 @@
 import pytest
 
-from cvt.agents import AGENTS, DEVELOPERS, SECURITY, require_agent
-from cvt.defaults import DEFAULT_MODEL_RANGES
-from cvt.errors import CvtError
+from avt.agents import AGENTS, DEVELOPERS, SECURITY, require_agent
+from avt.defaults import DEFAULT_MODEL_RANGES
+from avt.errors import AvtError
 
 
 def test_registry_has_99_agents():
@@ -25,7 +25,7 @@ def test_groups_are_known():
 
 def test_require_agent():
     require_agent("WavePlanner")
-    with pytest.raises(CvtError) as exc:
+    with pytest.raises(AvtError) as exc:
         require_agent("Inesistente")
     assert exc.value.code == "UNKNOWN_AGENT"
 

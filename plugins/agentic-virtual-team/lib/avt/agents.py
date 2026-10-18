@@ -1,6 +1,6 @@
 """Registro dei 99 agenti del catalogo: gruppo e modello predefinito."""
 
-from cvt.errors import CvtError
+from avt.errors import AvtError
 
 # (nome breve, gruppo, modello predefinito della colonna "Modello" del catalogo)
 _CATALOG: tuple[tuple[str, str, str], ...] = (
@@ -148,4 +148,4 @@ SECURITY: frozenset[str] = frozenset(
 def require_agent(name: str) -> None:
     """Solleva UNKNOWN_AGENT se `name` non è un agente del catalogo."""
     if name not in AGENTS:
-        raise CvtError("UNKNOWN_AGENT", f"Agente sconosciuto: {name}")
+        raise AvtError("UNKNOWN_AGENT", f"Agente sconosciuto: {name}")

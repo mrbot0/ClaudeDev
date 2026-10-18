@@ -11,12 +11,12 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
 @pytest.fixture
 def project_root(tmp_path, monkeypatch):
-    """Empty project folder with the CVT_* environment variables set."""
+    """Empty project folder with the AVT_* environment variables set."""
     root = tmp_path / "project"
     root.mkdir()
-    monkeypatch.setenv("CVT_PROJECT_ROOT", str(root))
-    monkeypatch.setenv("CVT_GENERAL_MEMORY", str(tmp_path / "general-memory"))
-    monkeypatch.setenv("CVT_NOW", "2026-10-17T10:00:00+02:00")
+    monkeypatch.setenv("AVT_PROJECT_ROOT", str(root))
+    monkeypatch.setenv("AVT_GENERAL_MEMORY", str(tmp_path / "general-memory"))
+    monkeypatch.setenv("AVT_NOW", "2026-10-17T10:00:00+02:00")
     return root
 
 

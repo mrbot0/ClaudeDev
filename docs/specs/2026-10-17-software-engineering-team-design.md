@@ -1,10 +1,10 @@
-# Design: Claude Virtual Team — da suite di revisione a team di ingegneria del software
+# Design: Agentic Virtual Team — da suite di revisione a team di ingegneria del software
 
 **Data:** 2026-10-17 (revisione 2)
 **Documento di partenza:** `Claude Multi-Agent Code Review & Engineering Suite.markdown` (v4.1.0, 24 agenti di revisione)
 **Obiettivo di questo documento:** descrivere cosa aggiungere alla suite perché diventi un team completo che progetta, costruisce, porta e rilascia software, in modo che un costruttore possa pianificare il lavoro senza tornare dall'autore.
 
-**Specifiche dettagliate:** cartella `claude-virtual-team/` accanto a questo documento. Il file `00-formati-e-configurazione.md` definisce formati, contratti degli script, configurazioni con valori iniziali e selezione dei modelli; i file seguenti contengono le schede complete degli agenti (con frontmatter per Claude Code), la struttura delle skill, l'interfaccia degli script e i casi limite:
+**Specifiche dettagliate:** cartella `agentic-virtual-team/` accanto a questo documento. Il file `00-formati-e-configurazione.md` definisce formati, contratti degli script, configurazioni con valori iniziali e selezione dei modelli; i file seguenti contengono le schede complete degli agenti (con frontmatter per Claude Code), la struttura delle skill, l'interfaccia degli script e i casi limite:
 `01-manager.md` · `02-contesto-conoscenza.md` (incluso l'analista della posta) · `03-prodotto-requisiti-business.md` · `04-architettura.md` · `05-sviluppo.md` (incluse le skill comuni di sviluppo) · `06-qualita.md` (inclusi i 24 revisori esistenti) · `07-porting.md` · `08-rilascio-operazioni.md` · `09-specialisti-browser-studio.md`.
 
 Legenda: **[decisione dell'utente]** = deciso da Marco nella conversazione; **[scelta di progetto]** = scelta del progettista che l'utente può ancora cambiare. La sezione 16 raccoglie le decisioni che erano aperte.
@@ -87,7 +87,7 @@ Verificati sulla documentazione ufficiale il 2026-10-17:
 
 **75 agenti nuovi + 24 esistenti = 99.** Per ogni richiesta ne parte solo una piccola parte (sezione 6).
 
-**Modelli** [decisione dell'utente]: nessun agente ha un modello fisso. Ognuno ha una **gamma** (minimo, predefinito, massimo). Per ogni compito il modello viene scelto da uno script in base alla complessità della richiesta e al tipo di lavoro (punteggio deterministico, giri di correzione falliti, budget). La colonna "Modello" qui sotto indica il **predefinito**. Gamme, tipi di compito e punteggio sono definiti in `claude-virtual-team/00-formati-e-configurazione.md`, sezione 15. Orientamento generale: Haiku = compiti meccanici e frequenti; Sonnet = lavoro tecnico standard; Opus = ragionamento profondo o decisioni costose da sbagliare.
+**Modelli** [decisione dell'utente]: nessun agente ha un modello fisso. Ognuno ha una **gamma** (minimo, predefinito, massimo). Per ogni compito il modello viene scelto da uno script in base alla complessità della richiesta e al tipo di lavoro (punteggio deterministico, giri di correzione falliti, budget). La colonna "Modello" qui sotto indica il **predefinito**. Gamme, tipi di compito e punteggio sono definiti in `agentic-virtual-team/00-formati-e-configurazione.md`, sezione 15. Orientamento generale: Haiku = compiti meccanici e frequenti; Sonnet = lavoro tecnico standard; Opus = ragionamento profondo o decisioni costose da sbagliare.
 
 ### 4.1 Manager (7)
 
@@ -294,7 +294,7 @@ Per questo **tutti gli agenti dichiarano il modello con l'alias** (`haiku`/`sonn
 
 ### 5.6 Distribuzione in plugin
 
-**Claude Virtual Team** è distribuito come famiglia di plugin con prefisso comune [scelta di progetto]: `claude-virtual-team` (nucleo: manager, contesto e conoscenza, prodotto, architettura, sviluppo, qualità nuovi), `claude-virtual-team-review` (i 24 esistenti), `claude-virtual-team-delivery`, `claude-virtual-team-porting`, `claude-virtual-team-specialists`. Ogni plugin contiene i propri agenti, skill e script deterministici. Se serve un agente non installato, il responsabile lo segnala all'utente.
+**Agentic Virtual Team** è distribuito come famiglia di plugin con prefisso comune [scelta di progetto]: `agentic-virtual-team` (nucleo: manager, contesto e conoscenza, prodotto, architettura, sviluppo, qualità nuovi), `agentic-virtual-team-review` (i 24 esistenti), `agentic-virtual-team-delivery`, `agentic-virtual-team-porting`, `agentic-virtual-team-specialists`. Ogni plugin contiene i propri agenti, skill e script deterministici. Se serve un agente non installato, il responsabile lo segnala all'utente.
 
 ## 6. Avvio degli agenti: limiti, coda, priorità, scelta dei revisori
 
@@ -307,7 +307,7 @@ Per questo **tutti gli agenti dichiarano il modello con l'alias** (`haiku`/`sonn
 
 ### 6.2 La coda è deterministica
 
-Lo **scheduler** è uno script (nella skill `team-scheduler` del plugin `claude-virtual-team`) che la sessione principale interroga:
+Lo **scheduler** è uno script (nella skill `team-scheduler` del plugin `agentic-virtual-team`) che la sessione principale interroga:
 - legge lo stato del lavoro (`.team-memory/project/stato/`);
 - restituisce quali agenti avviare ora, rispettando limiti, dipendenze e priorità, e con quale modello (`model-select.py`, sezione 15 del file 00);
 - registra avvii, completamenti e motivi.
@@ -1039,7 +1039,7 @@ La definizione dettagliata delle **skill** di ogni agente (contenuto di ogni `SK
 
 ### 15.2 Impatto sulla spec esistente
 
-- Il plugin si chiama **Claude Virtual Team** [decisione dell'utente]; la spec diventa v5.0.0 con questo titolo.
+- Il plugin si chiama **Agentic Virtual Team** [decisione dell'utente]; la spec diventa v5.0.0 con questo titolo.
 - Il DAG attuale diventa il flusso 7.6; i 24 agenti diventano il pool di revisione.
 - QSI resta per la revisione; `TeamEvaluatorAgent` aggiunge una misura di qualità del processo, da definire sul progetto pilota.
 - La sezione di installazione si estende ai 5 plugin (5.6) e al profilo locale (5.5).
@@ -1063,7 +1063,7 @@ Prese il 2026-10-17 accettando le proposte di default [decisione dell'utente]:
 6. **Primo giro di costruzione:** spec v5.0.0 + implementazione della fase 1 (nucleo), con i 24 agenti esistenti implementati solo nella misura in cui servono al nucleo.
 7. **Progetto pilota:** un'applicazione piccola ma completa (requisiti → rilascio in staging); la fase 1 è finita quando il team la porta a termine.
 
-Aggiunte successive [decisione dell'utente]: massimo 10 agenti contemporanei con il resto in sequenza; sequenze logiche (sicurezza e bug hunting dopo il codice); due modalità dell'architetto; `WavePlannerAgent` con file per wave; sistema deterministico dove serve; contesto che comunica a intervalli con tutti; `DecisionScribeAgent` con riepilogo completo in Markdown; agenti per la lettura di documenti di ogni formato; agente di contesto che fa domande, chiede tutto il materiale all'utente e cerca online solo se utile; `PlaywrightTestAgent` che scrive ed esegue test Playwright su richiesta; connessioni MCP, incluso Chrome; calibrazione dei pesi con auto-ricalibrazione efficiente; verifica delle buone pratiche sul codice; esecuzione su modello locale Ollama se richiesto; il plugin si chiama Claude Virtual Team; `IntegrationEngineer`, `CloudPlatformEngineer`, `SecurityEngineer`, `CIPipelineEngineer`, `DependencyManager` e quattro nuovi specialisti condizionali; gli sviluppatori leggono sempre i file di sviluppo e tracciano cosa fanno e su cosa stanno lavorando; `BrowserOperatorAgent` che esplora Chrome entro limiti concordati prima, impara pagine e procedure e le ripete, anche da solo, con un proprio agente di contesto personale (`BrowserContextAgent`); ogni agente ha una gamma di modelli e il modello di ogni compito si sceglie in base alla complessità e al tipo di lavoro; `APIEngineerAgent`, `IaCArchitectAgent`, `FeatureResearchAgent` (analisi dell'as-is) e il livello di supervisione `OversightMonitorAgent` sui manager; brief delle buone pratiche passato agli sviluppatori prima della scrittura; metodo di induzione sempre applicato in sviluppo; `UXDesign` valuta e usa le migliori librerie di frontend; gruppo Business e marketing su richiesta (mercato, concorrenti e gap dell'app, agente economico, brand e marketing); Studio documenti e presentazioni (manuali e PPT di livello business o investitori, palette del brand, template rispettati senza toccare loghi e banner, flowchart, scelta del grafico in base ai dati), anche da solo; `MailArchiveAnalystAgent` che analizza cartelle di posta salvata in vari formati, ricostruisce i thread e riassume punti chiave, aperti e chiusi, anche da solo.
+Aggiunte successive [decisione dell'utente]: massimo 10 agenti contemporanei con il resto in sequenza; sequenze logiche (sicurezza e bug hunting dopo il codice); due modalità dell'architetto; `WavePlannerAgent` con file per wave; sistema deterministico dove serve; contesto che comunica a intervalli con tutti; `DecisionScribeAgent` con riepilogo completo in Markdown; agenti per la lettura di documenti di ogni formato; agente di contesto che fa domande, chiede tutto il materiale all'utente e cerca online solo se utile; `PlaywrightTestAgent` che scrive ed esegue test Playwright su richiesta; connessioni MCP, incluso Chrome; calibrazione dei pesi con auto-ricalibrazione efficiente; verifica delle buone pratiche sul codice; esecuzione su modello locale Ollama se richiesto; il plugin si chiama Agentic Virtual Team; `IntegrationEngineer`, `CloudPlatformEngineer`, `SecurityEngineer`, `CIPipelineEngineer`, `DependencyManager` e quattro nuovi specialisti condizionali; gli sviluppatori leggono sempre i file di sviluppo e tracciano cosa fanno e su cosa stanno lavorando; `BrowserOperatorAgent` che esplora Chrome entro limiti concordati prima, impara pagine e procedure e le ripete, anche da solo, con un proprio agente di contesto personale (`BrowserContextAgent`); ogni agente ha una gamma di modelli e il modello di ogni compito si sceglie in base alla complessità e al tipo di lavoro; `APIEngineerAgent`, `IaCArchitectAgent`, `FeatureResearchAgent` (analisi dell'as-is) e il livello di supervisione `OversightMonitorAgent` sui manager; brief delle buone pratiche passato agli sviluppatori prima della scrittura; metodo di induzione sempre applicato in sviluppo; `UXDesign` valuta e usa le migliori librerie di frontend; gruppo Business e marketing su richiesta (mercato, concorrenti e gap dell'app, agente economico, brand e marketing); Studio documenti e presentazioni (manuali e PPT di livello business o investitori, palette del brand, template rispettati senza toccare loghi e banner, flowchart, scelta del grafico in base ai dati), anche da solo; `MailArchiveAnalystAgent` che analizza cartelle di posta salvata in vari formati, ricostruisce i thread e riassume punti chiave, aperti e chiusi, anche da solo.
 
 ## 17. Skill (definite gruppo per gruppo)
 
@@ -1073,14 +1073,14 @@ Aggiunte successive [decisione dell'utente]: massimo 10 agenti contemporanei con
 - Il campo `skills` del frontmatter di un agente **precarica il contenuto completo** delle skill elencate all'avvio (fino a 32). Le altre skill restano richiamabili con lo strumento `Skill` durante il lavoro.
 - I file di riferimento si caricano solo quando servono; gli **script vengono eseguiti, non letti**, quindi non consumano contesto. `${CLAUDE_SKILL_DIR}` indica la cartella della skill; `allowed-tools` permette di eseguire i suoi script senza richieste di permesso.
 - Consigliato: `SKILL.md` sotto le 500 righe, materiale lungo nei file di riferimento.
-- Nei plugin le skill sono richiamate come `/claude-virtual-team:<nome-skill>`.
+- Nei plugin le skill sono richiamate come `/agentic-virtual-team:<nome-skill>`.
 
 ### 17.2 Regole di progetto per le skill [scelta di progetto]
 
 1. **Tre tipi di skill**
    - **Protocollo** (precaricata): regole che l'agente deve seguire sempre. Molto corta (obiettivo < 150 righe), il resto nei riferimenti.
    - **Metodo** (su richiesta): procedure usate solo in certi momenti; l'agente le richiama quando servono.
-   - **Comando** (richiamata dall'utente): avvia un flusso, es. `/claude-virtual-team:new-project`. Quelle con effetti esterni (rilascio) hanno `disable-model-invocation: true`, così il modello non le avvia da solo.
+   - **Comando** (richiamata dall'utente): avvia un flusso, es. `/agentic-virtual-team:new-project`. Quelle con effetti esterni (rilascio) hanno `disable-model-invocation: true`, così il modello non le avvia da solo.
 2. **Determinismo negli script.** Ogni controllo o calcolo oggettivo è uno script nella cartella `scripts/` della skill, in **Python senza dipendenze esterne dove possibile** (funziona uguale su Windows, macOS e Linux). La skill dice quando chiamarlo e come leggere il risultato; lo script restituisce JSON con esito e dettagli, e codice di uscita 0 = passa, 1 = non passa, 2 = errore dello strumento.
 3. **Strumenti esterni** (linter, scanner, runner di test): richiamati tramite uno script adattatore che normalizza l'output nello stesso JSON. Se lo strumento manca, l'esito è "non eseguito", mai "passa".
 4. **Una skill, una responsabilità.** Se due agenti fanno la stessa procedura, condividono la skill; una skill specifica esiste solo se la procedura è davvero di un solo agente.
@@ -1117,7 +1117,7 @@ Aggiunte successive [decisione dell'utente]: massimo 10 agenti contemporanei con
 
 ### 17.5 Comandi per l'utente
 
-Richiamati come `/claude-virtual-team:<nome>`; ognuno avvia il flusso corrispondente della sezione 7 tramite `EngineeringManagerAgent`.
+Richiamati come `/agentic-virtual-team:<nome>`; ognuno avvia il flusso corrispondente della sezione 7 tramite `EngineeringManagerAgent`.
 
 | Comando | Flusso | Note |
 |---|---|---|
@@ -1354,7 +1354,7 @@ Ogni specialista precarica la propria skill + `team-protocol`; chi scrive codice
 
 **Skill precaricate per agente** (oltre a `team-protocol`): ogni agente → `business-research-rules` + la propria skill + `untrusted-content`; su richiesta `web-research-policy`, `mcp-usage` (es. server di ricerca web).
 
-**Distribuzione**: plugin separato `claude-virtual-team-business`, installato solo da chi vuole queste analisi.
+**Distribuzione**: plugin separato `agentic-virtual-team-business`, installato solo da chi vuole queste analisi.
 
 
 ### 17.17 Studio documenti e presentazioni
@@ -1374,7 +1374,7 @@ Ogni specialista precarica la propria skill + `team-protocol`; chi scrive codice
 
 **Server MCP opzionali**: strumenti di design (es. Canva, Figma) solo se l'utente li ha collegati e lo chiede; altrimenti tutto viene prodotto in locale.
 
-**Distribuzione**: plugin separato `claude-virtual-team-studio`, utilizzabile anche senza il resto del team.
+**Distribuzione**: plugin separato `agentic-virtual-team-studio`, utilizzabile anche senza il resto del team.
 
 ### 17.18 Aggiunte della revisione 3
 

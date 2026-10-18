@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from cvt.errors import CvtError
-from cvt.scheduler import cancel, done, enqueue, next_batch, start, status_view
+from avt.errors import AvtError
+from avt.scheduler import cancel, done, enqueue, next_batch, start, status_view
 
 SCRIPT = "skills/team-scheduler/scripts/scheduler.py"
 
@@ -56,7 +56,7 @@ def test_max_developers_5(project_root):
     for b in batch[:5]:
         start(project_root, b["agent"], b["task"], b["model"], None)
     assert status_view(project_root)["free_developer_slots"] == 0
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         start(project_root, "BackendEngineer", "W01-T5", "haiku", None)
     assert e.value.code == "LIMIT_REACHED" and e.value.status == "fail"
 
@@ -112,10 +112,10 @@ def test_partial_dependencies_not_unblocked(project_root):
 def test_cycle_detected(project_root):
     enqueue(project_root, "BackendEngineer", "A", "implement_from_plan", 1, ["B"])
     enqueue(project_root, "APIEngineer", "B", "implement_from_plan", 1, ["C"])
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         enqueue(project_root, "DataEngineer", "C", "implement_from_plan", 1, ["A"])
     assert e.value.code == "DEPENDENCY_CYCLE" and e.value.status == "fail"
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         enqueue(project_root, "DataEngineer", "S", "implement_from_plan", 1, ["S"])
     assert e.value.code == "DEPENDENCY_CYCLE" and e.value.status == "fail"
     assert len(status_view(project_root)["queue"]) == 2
@@ -123,21 +123,21 @@ def test_cycle_detected(project_root):
 
 def test_already_active_and_priority(project_root):
     enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
     assert e.value.code == "ALREADY_ACTIVE" and e.value.status == "fail"
     start(project_root, "SecuritySAST", "W01-review", "sonnet", None)
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
     assert e.value.code == "ALREADY_ACTIVE" and e.value.status == "fail"
     for bad in (0, 5, True):
-        with pytest.raises(CvtError) as e:
+        with pytest.raises(AvtError) as e:
             enqueue(project_root, "SecuritySAST", "W01-x", "review", bad)
         assert e.value.code == "ARGS_INVALID"
 
 
 def test_not_queued(project_root):
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         start(project_root, "SecuritySAST", "nope", "sonnet", None)
     assert e.value.code == "NOT_QUEUED" and e.value.status == "fail"
 
@@ -152,7 +152,7 @@ def test_next_does_not_write(project_root):
 
 
 def test_unknown_agent(project_root):
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         enqueue(project_root, "Nobody", "t", "review", 2)
     assert e.value.code == "UNKNOWN_AGENT"
 
@@ -171,7 +171,7 @@ def test_flow_halted(project_root, run_script):
     assert code == 0 and out["status"] == "pass" and out["batch"] == []
     d = [x for x in out["details"] if x["code"] == "FLOW_HALTED"]
     assert d and d[0]["severity"] == "warning" and "violazione critica" in d[0]["message"]
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         start(project_root, "SecuritySAST", "W01-review", "sonnet", None)
     assert e.value.code == "FLOW_HALTED" and e.value.status == "fail"
     code, out = run_script(SCRIPT, "--root", str(project_root), "start", "--agent",
@@ -214,7 +214,7 @@ def test_cli_flow(project_root, run_script):
 def test_enqueue_unknown_task_type_fails_and_writes_nothing(project_root):
     enqueue(project_root, "SecuritySAST", "W01-ok", "review", 2)
     before = _state(project_root).read_bytes()
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         enqueue(project_root, "SecuritySAST", "W01-bad", "nonsense_type", 2)
     assert e.value.code == "TASK_TYPE_NOT_ALLOWED" and e.value.status == "fail"
     assert _state(project_root).read_bytes() == before
@@ -237,7 +237,7 @@ def test_failing_item_is_skipped_not_fatal(project_root, run_script):
 
 
 def test_done_not_active_is_fail(project_root, run_script):
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         done(project_root, "SecuritySAST", "mai-avviato", "DONE")
     assert e.value.code == "NOT_ACTIVE" and e.value.status == "fail"
     code, out = run_script(SCRIPT, "--root", str(project_root), "done", "--agent",
@@ -269,7 +269,7 @@ def test_start_with_model_returns_it(project_root):
 
 def test_start_selection_without_model_is_args_invalid(project_root):
     enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         start(project_root, "SecuritySAST", "W01-review", None, "MSEL-0001")
     assert e.value.code == "ARGS_INVALID"
     assert len(status_view(project_root)["queue"]) == 1
@@ -278,7 +278,7 @@ def test_start_selection_without_model_is_args_invalid(project_root):
 def test_start_with_pending_dependency_fails(project_root):
     enqueue(project_root, "BackendEngineer", "W01-T01", "implement_from_plan", 1)
     enqueue(project_root, "SecuritySAST", "W01-review", "review", 2, ["W01-T01"])
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         start(project_root, "SecuritySAST", "W01-review")
     assert e.value.code == "DEPENDENCY_PENDING" and e.value.status == "fail"
     assert "W01-T01" in e.value.message
@@ -290,7 +290,7 @@ def test_start_selection_error_writes_nothing(project_root):
     budget = project_root / ".team-memory" / "stato" / "budget.json"
     budget.parent.mkdir(parents=True, exist_ok=True)
     budget.write_text("{", encoding="utf-8")
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         start(project_root, "SecuritySAST", "W01-review")
     assert e.value.code == "STATE_CORRUPT"
     assert [q["task"] for q in status_view(project_root)["queue"]] == ["W01-review"]
@@ -304,7 +304,7 @@ def test_start_limit_checked_before_selection(project_root):
     enqueue(project_root, "DecisionScribe", "W01-extra", "summarize", 4)
     for i, a in enumerate(REVIEWERS[:10]):
         start(project_root, a, f"W01-r{i}", "sonnet", None)
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         start(project_root, "DecisionScribe", "W01-extra")
     assert e.value.code == "LIMIT_REACHED" and e.value.status == "fail"
     assert _modelli(project_root) == []
@@ -341,14 +341,14 @@ def test_cancel_satisfied_task_not_blocking(project_root):
 def test_cancel_active_fails(project_root):
     enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
     start(project_root, "SecuritySAST", "W01-review", "sonnet", None)
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         cancel(project_root, "SecuritySAST", "W01-review", "motivo")
     assert e.value.code == "CANCEL_ACTIVE" and e.value.status == "fail"
     assert "done --status error" in e.value.message
 
 
 def test_cancel_not_queued_fails(project_root):
-    with pytest.raises(CvtError) as e:
+    with pytest.raises(AvtError) as e:
         cancel(project_root, "SecuritySAST", "nope", "motivo")
     assert e.value.code == "NOT_QUEUED" and e.value.status == "fail"
 
@@ -356,7 +356,7 @@ def test_cancel_not_queued_fails(project_root):
 def test_cancel_empty_reason(project_root):
     enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
     for bad in ("", "   "):
-        with pytest.raises(CvtError) as e:
+        with pytest.raises(AvtError) as e:
             cancel(project_root, "SecuritySAST", "W01-review", bad)
         assert e.value.code == "ARGS_INVALID"
     assert len(status_view(project_root)["queue"]) == 1
