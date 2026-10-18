@@ -32,6 +32,8 @@ Un elenco di file o cartelle. Possono arrivare più istanze in parallelo, una pe
 
 La skill "su richiesta" `mcp-usage` (per gli archivi documentali) la carichi con lo strumento `Skill`, come `agentic-virtual-team:mcp-usage`.
 
+Per te un contesto mancante è atteso: se `read-slice` dà `CONTEXT_MISSING`, prosegui.
+
 Segui la skill `document-ingestion` e, per ogni contenuto, la skill `untrusted-content`.
 
 1. Calcola le impronte del lotto: salta i file già letti con lo stesso hash.

@@ -115,7 +115,7 @@ Una lezione superata da una regola nuova, da un cambio di tecnologia o da una co
 
 ## 8. Passaggio a regola meccanica
 
-Se la lezione si può verificare con una regola (lint, ricerca nel codice), imposta `mechanical: true` e chiedi a `BestPracticeIdiomatic` di creare la regola. Quando esiste, annota `practice_id` con l'ID `BPR`. Non modificare tu le skill: un cambiamento alle skill è una proposta per l'utente.
+Se la lezione si può verificare con una regola (lint, ricerca nel codice), imposta `mechanical: true` e chiedi, tramite il manager, a `BestPracticeIdiomatic` di creare la regola. Quando esiste, annota `practice_id` con l'ID `BPR`. Non modificare tu le skill: un cambiamento alle skill è una proposta per l'utente.
 
 ## Script
 

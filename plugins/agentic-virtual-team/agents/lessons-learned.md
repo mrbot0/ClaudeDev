@@ -38,7 +38,7 @@ Segui la skill `lessons-learned`.
 2. Per ogni segnale: causa vera (domande "perché" ripetute fino a una causa su cui si può agire), regola, agenti interessati, prova, affidabilità.
 3. Unisci i doppioni e poi registra le lezioni.
 4. Cerca le candidate alla promozione. Le proposte vanno all'utente tramite `ProjectReporter`, per mezzo del manager.
-5. Per le lezioni verificabili in modo meccanico, chiedi a `BestPracticeIdiomatic` di creare la regola.
+5. Per le lezioni verificabili in modo meccanico, la richiesta a `BestPracticeIdiomatic` di creare la regola passa tramite il manager: la scrivi nel report.
 
 ## Output
 

@@ -78,6 +78,8 @@ Restituisci come ultimo messaggio un solo JSON con questi campi (esempio):
 python "${CLAUDE_PLUGIN_ROOT}/skills/team-protocol/scripts/memory.py" --root "${CLAUDE_PROJECT_DIR}" status-report --file <stato.json>
 ```
 
+Se non hai lo strumento `Write`, non salvi il file e non usi `status-report`: restituisci il JSON solo nel messaggio finale, con `report_path` che punta a un file prodotto dai tuoi script se esiste, altrimenti vuoto con il motivo in `summary`.
+
 Se dà `STATUS_INVALID` correggi il JSON. Con `DONE` e `DONE_WITH_CONCERNS` il file di `report_path` deve esistere: se dà `REPORT_MISSING`, scrivilo.
 
 ## 5. Mai

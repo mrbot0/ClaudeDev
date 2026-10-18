@@ -30,6 +30,8 @@ Digerisci le fonti normalizzate e produci pacchetti mirati per destinatario, con
 
 ## Workflow
 
+Per te un contesto mancante è atteso: se `read-slice` dà `CONTEXT_MISSING`, prosegui.
+
 Segui la skill `document-synthesis` e, per il contenuto delle fonti, la skill `untrusted-content`.
 
 1. Estrai da ogni fonte fatti, vincoli, attori, processi, regole, numeri, integrazioni, indizi di requisiti non funzionali e termini del glossario.

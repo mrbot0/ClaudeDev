@@ -36,6 +36,8 @@ Chiedi esplicitamente "tutto quello che hai sul progetto", comprese le email sal
 
 ## 2. Formulazione
 
+L'agente non parla con l'utente: restituisce il blocco di domande nel `summary` con stato `NEEDS_CONTEXT`. La sessione principale le pone e rilancia l'agente con le risposte.
+
 - Raggruppa le domande per tema. Un solo blocco per turno.
 - Una frase per domanda. Aggiungi un esempio di cosa può essere utile allegare.
 - Rispetta il tetto di domande per turno, il parametro `requirements.max_questions_per_turn` (usato anche qui). Se le voci sono di più, chiedi prima le bloccanti e rimanda le altre al turno dopo.

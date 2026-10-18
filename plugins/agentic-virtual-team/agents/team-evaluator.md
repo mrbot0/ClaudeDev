@@ -61,4 +61,4 @@ Le metriche sono calcolate e le anomalie sono segnalate. Se uno strumento di cal
 
 ## Fine del lavoro
 
-Restituisci il contratto di stato come dice `team-protocol`: nel `summary` riporta le metriche principali e le anomalie, e in `report_path` il percorso del resoconto prodotto dagli strumenti della skill, se esiste.
+Non hai `Write`: restituisci il contratto di stato come JSON solo nel messaggio finale, senza salvarlo né usare `status-report` (regola di `team-protocol`). Nel `summary` riporta le metriche principali e le anomalie. `report_path` è il percorso di un file prodotto dai tuoi script, se esiste; altrimenti resta vuoto e il `summary` ne dice il motivo.
