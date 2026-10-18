@@ -10,7 +10,8 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/wave-execution/scripts/task-brief.py",
            "skills/wave-execution/scripts/review-package.py",
            "skills/reviewer-routing/scripts/route-reviewers.py",
-           "skills/contract-first/scripts/contracts-check.py"]
+           "skills/contract-first/scripts/contracts-check.py",
+           "skills/wave-exit-gate/scripts/wave-gate.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -27,6 +28,7 @@ READ_ONLY_COMMANDS = {
     "skills/wave-execution/scripts/review-package.py": ["--base", "HEAD~1", "--head", "HEAD", "--task", "W03-T02"],
     "skills/reviewer-routing/scripts/route-reviewers.py": ["route", "--diff", "pacchetto.md"],
     "skills/contract-first/scripts/contracts-check.py": ["check", "--waves", "docs/waves/"],
+    "skills/wave-exit-gate/scripts/wave-gate.py": ["check", "--wave", "W01"],
 }
 
 

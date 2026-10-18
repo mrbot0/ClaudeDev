@@ -273,6 +273,7 @@ def done(root: Path, agent: str, task: str, status: str) -> list[str]:
         entry = state["active"].pop(idx)
         state["done"].append({"agent": agent, "task": task, "status": status,
                               "model": entry.get("model"),
+                              "started": entry.get("started"),
                               "finished": clock.iso(clock.now())})
         _save(root, state)
     if status not in SATISFYING:
@@ -285,6 +286,11 @@ def done(root: Path, agent: str, task: str, status: str) -> list[str]:
                 and item["task"] not in unblocked:
             unblocked.append(item["task"])
     return unblocked
+
+
+def done_entries(root: Path) -> list[dict]:
+    """Copia delle voci concluse (`done`), con `started` quando noto."""
+    return [dict(d) for d in _load(root)["done"]]
 
 
 def status_view(root: Path) -> dict:

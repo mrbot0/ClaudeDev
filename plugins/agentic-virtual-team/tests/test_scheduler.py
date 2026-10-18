@@ -385,3 +385,17 @@ def test_cli_cancel_and_auto_start(project_root, run_script):
     code, out = run_script(SCRIPT, "--root", r, "start", "--agent", "TestingRegression",
                            "--task", "W02-review")
     assert code == 1 and out["details"][0]["code"] == "DEPENDENCY_PENDING"
+
+
+def test_done_keeps_started(project_root, monkeypatch):
+    from avt.scheduler import done_entries
+    monkeypatch.setenv("AVT_NOW", "2026-10-17T10:00:00+02:00")
+    enqueue(project_root, "BackendEngineer", "W01-T01", "review", 2)
+    start(project_root, "BackendEngineer", "W01-T01", model="sonnet")
+    started = status_view(project_root)["active"][0]["started"]
+    monkeypatch.setenv("AVT_NOW", "2026-10-17T11:00:00+02:00")
+    done(project_root, "BackendEngineer", "W01-T01", "DONE")
+    entries = done_entries(project_root)
+    assert entries[0]["started"] == started
+    entries.clear()
+    assert len(done_entries(project_root)) == 1

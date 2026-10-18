@@ -30,6 +30,25 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/wave-exit-gate/scripts/wave-gate.py" --root
 
 La wave si chiude solo con `pass`. `fail`, `error` e `not_run` non valgono mai come `pass`.
 
+## Risultati degli strumenti di livello 3
+
+Il gate legge, per ogni strumento di `checks.level3` in `project.yaml`, il file `stato/wave/<W>.tools/<strumento>.json` (un JSON del contratto degli script per strumento). Lo scrive `run-checks.py --level 3` (piano 1C-4): fino ad allora il gate restituisce `REQUIRED_TOOL_NOT_RUN` e la wave non si chiude.
+
+- file assente, `not_run` o `error`: `REQUIRED_TOOL_NOT_RUN`;
+- `fail`: `TESTS_FAILING`, con il nome dello strumento;
+- `checks.level3` vuoto o assente: un `REQUIRED_TOOL_NOT_RUN` ("nessuno strumento di livello 3 configurato"), perché vuoto vale `not_run`, mai successo.
+
+`TESTS_FAILING` scatta anche quando l'ultimo `finish` di un task nel registro ha `tests=n/m` con n minore di m.
+
+## Passi post-codice
+
+`POST_CODE_STEP_MISSING` verifica nello scheduler (`done`) che esistano, con stato `DONE` o `DONE_WITH_CONCERNS` e avvio non prima dell'ultimo `complete` dei task della wave:
+
+- `DependencyManager`, `SecuritySAST` e `TestingRegression` sul task `<W>-post-code`;
+- `RefactoringSynthesizer` sul task `<W>-review`.
+
+Un ruling attivo `salto:sviluppo:<Agente>` vale come passo eseguito (agente non installato).
+
 ## Leggere i codici
 
 | Codice | Significato | Che cosa fai |
