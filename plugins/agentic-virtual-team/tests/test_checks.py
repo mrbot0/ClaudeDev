@@ -103,3 +103,16 @@ def test_cli_levels(project_root, run_script):
     assert code == 3 and out["details"][0]["code"] == "LEVEL_NOT_AVAILABLE"
     code, out = run_script(script, "run", "--level", "1")
     assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+
+
+def test_run_tool_timeout_kills_grandchild(tmp_path):
+    from avt.checks import run_tool
+    code = ("import subprocess, sys, time; "
+            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)']); "
+            "time.sleep(10)")
+    f = tmp_path / "a.py"
+    f.write_text("x", encoding="utf-8")
+    t0 = time.monotonic()
+    res = run_tool("gc", [sys.executable, "-c", code, "{file}"], f, 0.5)
+    assert res["status"] == "error" and res["output"] == "TOOL_TIMEOUT"
+    assert time.monotonic() - t0 < 4

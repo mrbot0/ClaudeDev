@@ -3,7 +3,9 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -73,17 +75,43 @@ def run_tool(name: str, command: list[str], file: Path, timeout_s: float) -> dic
     if exe is None:
         return {"tool": name, "status": "not_run", "output": f"{command[0]} non installato"}
     argv = [exe] + [a.replace("{file}", str(file)) for a in command[1:]]
-    try:
-        proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", stdin=subprocess.DEVNULL, timeout=timeout_s)
-    except subprocess.TimeoutExpired:
-        return {"tool": name, "status": "error", "output": "TOOL_TIMEOUT"}
-    except OSError as exc:
-        return {"tool": name, "status": "error", "output": f"{type(exc).__name__}: {exc}"}
-    if proc.returncode == 0:
+    # Output su file temporaneo (non su pipe): un nipote rimasto vivo non blocca la lettura.
+    with tempfile.TemporaryFile() as out:
+        popen_kw: dict = {"stdin": subprocess.DEVNULL, "stdout": out, "stderr": subprocess.STDOUT}
+        if os.name == "nt":
+            popen_kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            popen_kw["start_new_session"] = True
+        try:
+            proc = subprocess.Popen(argv, **popen_kw)
+        except OSError as exc:
+            return {"tool": name, "status": "error", "output": f"{type(exc).__name__}: {exc}"}
+        try:
+            code = proc.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            return {"tool": name, "status": "error", "output": "TOOL_TIMEOUT"}
+        out.seek(0)
+        text = out.read().decode("utf-8", errors="replace")
+    if code == 0:
         return {"tool": name, "status": "pass", "output": ""}
-    return {"tool": name, "status": "fail",
-            "output": _trim((proc.stdout or "") + (proc.stderr or ""))}
+    return {"tool": name, "status": "fail", "output": _trim(text)}
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                           capture_output=True, timeout=5, stdin=subprocess.DEVNULL)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc.kill()
+        proc.wait(timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def _norm(path: Path) -> str:
