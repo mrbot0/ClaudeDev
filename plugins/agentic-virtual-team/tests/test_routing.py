@@ -223,3 +223,19 @@ def test_unparseable_header_matches_every_glob_rule(project_root):
     assert {"CICDRelease", "DatabaseOptimizer", "AccessibilityUX", "KnowledgeSecurity",
             "ArchitectureDesignPattern", "DocAPIContract"} <= set(_agents(result))
     assert result["before"] == ["DependencyManager"]
+
+
+@pytest.mark.parametrize("path", ["src/main.go", "src/App.java", "lib/x.rs", "deploy.sh",
+                                  "app/x.php", "src/Comp.vue", "Makefile"])
+def test_any_code_covers_every_language(project_root, path):
+    _install(project_root)
+    agents = _agents(_route(project_root, _modified(path, added=["valore = 1"])))
+    assert "SecuritySAST" in agents and "TestingRegression" in agents
+
+
+@pytest.mark.parametrize("path", ["docs/guida.md", "README.MARKDOWN", "note.txt", "img/a.SVG",
+                                  "dati.csv"])
+def test_any_code_skips_non_code_files(project_root, path):
+    _install(project_root)
+    agents = _agents(_route(project_root, _modified(path, added=["valore = 1"])))
+    assert not {"BestPracticeIdiomatic", "TestingRegression", "SecuritySAST"} & set(agents)

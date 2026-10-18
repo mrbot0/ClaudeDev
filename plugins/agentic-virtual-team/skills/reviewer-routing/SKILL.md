@@ -26,7 +26,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/reviewer-routing/scripts/route-reviewers.py
 - `reviewers` è la lista ordinata per priorità e poi per regola, con `priority` e gli indici delle regole che hanno attivato ciascun revisore. `before` elenca gli agenti da eseguire prima e si restituisce ogni volta che la sua regola scatta. `optional` elenca i revisori opzionali non attivati.
 - Le chiavi dentro un `match` sono alternative: ne basta una. Le righe cercate da `content_patterns` sono solo quelle aggiunte.
 - Flag della tabella:
-  - `any_code`: un file non cancellato e non binario in un linguaggio riconosciuto.
+  - `any_code`: un file non cancellato e non binario la cui estensione (senza maiuscole) non è di documentazione, immagine o dati (`.md`, `.markdown`, `.txt`, `.rst`, `.adoc`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.ico`, `.webp`, `.pdf`, `.csv`): qualsiasi linguaggio conta come codice, anche un file senza estensione.
   - `new_modules`: il diff aggiunge un file che apre un modulo (`__init__.py`, `index.ts`, `index.js`, `mod.rs`, `go.mod`, `package.json`, `pyproject.toml`, `Cargo.toml`).
   - `public_api_changed`: una riga aggiunta o tolta, fuori dai file di test, che inizia con `def <lettera>`, `class <Maiuscola>`, `export ` o `public `, oppure un file toccato sotto `**/openapi*` o `.team-memory/progetto/contratti/**`.
   - `deprecated_apis`: una riga aggiunta che contiene `deprecat` (senza distinguere le maiuscole).

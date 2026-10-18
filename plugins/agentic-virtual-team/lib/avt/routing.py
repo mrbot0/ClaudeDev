@@ -1,9 +1,9 @@
 """Tabella di routing dei revisori: carica `config/routing.yaml` e la applica a un diff."""
 
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-from avt import agents, checks, config, globs, paths
+from avt import agents, config, globs, paths
 from avt.diffs import FileChange
 from avt.errors import AvtError
 
@@ -16,6 +16,9 @@ MODULE_MARKERS = ("__init__.py", "index.ts", "index.js", "mod.rs", "go.mod", "pa
 TEST_GLOBS = ("**/test_*", "**/*_test.*", "**/*.test.*", "**/*.spec.*", "**/tests/**",
               "**/__tests__/**")
 API_FILE_GLOBS = ("**/openapi*", ".team-memory/progetto/contratti/**")
+# Estensioni che non sono codice (R8): ogni altro file non cancellato e non binario è codice.
+NON_CODE_EXTENSIONS = frozenset({".md", ".markdown", ".txt", ".rst", ".adoc", ".png", ".jpg",
+                                 ".jpeg", ".gif", ".svg", ".ico", ".webp", ".pdf", ".csv"})
 _API_LINE = re.compile(r"^(?:def [A-Za-z]|class [A-Z]|export |public )")
 
 _BOOL_KEYS = ("any_code", "new_modules", "public_api_changed", "deprecated_apis")
@@ -91,7 +94,8 @@ class _Facts:
     def any_code(self) -> bool:
         # percorso illeggibile: si tratta come codice (chi rivede non deve essere eluso)
         return any(c.status != "deleted" and not c.binary
-                   and (c.unparsed or checks.language_of(c.path))
+                   and (c.unparsed
+                        or PurePosixPath(c.path).suffix.lower() not in NON_CODE_EXTENSIONS)
                    for c in self.changes)
 
     def new_modules(self) -> bool:
