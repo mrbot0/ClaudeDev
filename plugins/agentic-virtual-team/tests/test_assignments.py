@@ -1,0 +1,134 @@
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+
+from avt import assignments
+
+FIXTURE = Path(__file__).parent / "fixtures" / "waves" / "wave-03-ordini.md"
+SCRIPT = "skills/lead-planning/scripts/validate-assignment.py"
+
+
+@pytest.fixture
+def root(project_root):
+    waves = project_root / "docs" / "waves"
+    waves.mkdir(parents=True)
+    shutil.copy(FIXTURE, waves / FIXTURE.name)
+    return project_root
+
+
+def make_plan(lead="DevelopmentLead", t2_deps=("W03-T01",), **over):
+    plan = {
+        "schema_version": 1, "lead": lead, "phase": "sviluppo", "wave": "W03",
+        "assignments": [
+            {"task": "W03-T01", "agent": "BackendEngineer", "task_type": "implement_with_design",
+             "complexity_hint": None, "inputs": ["docs/waves/wave-03-ordini.md"],
+             "depends_on": [], "done_when": "controllo di uscita del task"},
+            {"task": "W03-T02", "agent": "BackendEngineer", "task_type": "implement_from_plan",
+             "complexity_hint": None, "inputs": ["docs/waves/wave-03-ordini.md"],
+             "depends_on": list(t2_deps), "done_when": "controllo di uscita del task"},
+        ],
+    }
+    plan.update(over)
+    return plan
+
+
+def codes(root, plan, lead="DevelopmentLead"):
+    return [d.code for d in assignments.validate(root, plan, lead)]
+
+
+def test_valid_plan(root):
+    assert assignments.validate(root, make_plan(), "DevelopmentLead") == []
+
+
+def test_overlap_parallel(root):
+    details = assignments.validate(root, make_plan(t2_deps=()), "DevelopmentLead")
+    assert [d.code for d in details] == ["FILE_OVERLAP_PARALLEL"]
+    assert "src/ordini/router.py" in details[0].message
+
+
+def test_overlap_transitive_dependency_is_ordered(root):
+    plan = make_plan(t2_deps=())
+    plan["assignments"].append({"task": "W03-review", "agent": "BackendEngineer",
+                                "task_type": "review", "done_when": "x",
+                                "depends_on": ["W03-T01"], "files": ["a.py"]})
+    plan["assignments"][1]["depends_on"] = ["W03-review"]
+    assert codes(root, plan) == []
+
+
+def agent_plan(agent, task_type="implement_with_design", lead="DevelopmentLead"):
+    plan = make_plan(lead=lead)
+    plan["assignments"] = [{"task": "W03-T01", "agent": agent, "task_type": task_type,
+                            "done_when": "x", "depends_on": []}]
+    return plan
+
+
+@pytest.mark.parametrize("lead,agent,expected", [
+    ("DevelopmentLead", "Ghost", ["AGENT_UNKNOWN"]),
+    ("DevelopmentLead", "ThreatModeling", ["AGENT_NOT_IN_GROUP"]),
+    ("DevelopmentLead", "SecuritySAST", []),
+    ("DevelopmentLead", "ContextKnowledge", []),
+    ("QualityLead", "TechnicalWriter", []),
+    ("ProductLead", "OversightMonitor", ["AGENT_NOT_IN_GROUP"]),
+    ("DevelopmentLead", "QualityLead", ["AGENT_NOT_IN_GROUP"]),
+    ("EngineeringManager", "QualityLead", []),
+    ("EngineeringManager", "OversightMonitor", ["AGENT_NOT_IN_GROUP"]),
+])
+def test_agent_rules(root, lead, agent, expected):
+    assert codes(root, agent_plan(agent, lead=lead), lead) == expected
+
+
+def test_task_types(root):
+    assert codes(root, agent_plan("DependencyManager", "design")) == ["TASK_TYPE_NOT_ALLOWED"]
+    assert codes(root, agent_plan("WavePlanner", "design")) == []
+    assert codes(root, agent_plan("BackendEngineer", "teleport")) == ["TASK_TYPE_NOT_ALLOWED"]
+
+
+def test_cycle_and_done_when(root):
+    plan = make_plan(t2_deps=("W03-T01",))
+    plan["assignments"][0]["depends_on"] = ["W03-T02"]
+    plan["assignments"][1]["done_when"] = ""
+    found = codes(root, plan)
+    assert "DEPENDENCY_CYCLE" in found and "MISSING_DONE_WHEN" in found
+
+
+def test_plan_level_errors(root):
+    plan = make_plan()
+    plan["assignments"][1]["task"] = "W03-T01"
+    plan["assignments"][1]["depends_on"] = []
+    assert "PLAN_INVALID" in codes(root, plan)
+    assert "PLAN_INVALID" in codes(root, make_plan(), lead="QualityLead")
+    plan = make_plan()
+    del plan["assignments"][0]["agent"]
+    assert "PLAN_INVALID" in codes(root, plan)
+
+
+def test_missing_wave_is_a_detail(project_root):
+    assert codes(project_root, make_plan()) == ["WAVE_NOT_FOUND"]
+
+
+def test_no_wave_no_files_no_file_check(root):
+    plan = make_plan(t2_deps=())
+    del plan["wave"]
+    assert codes(root, plan) == []
+
+
+def write(root, plan):
+    path = root / "piano.yaml"
+    path.write_text(yaml.safe_dump(plan), encoding="utf-8")
+    return str(path)
+
+
+def test_cli(root, run_script):
+    code, out = run_script(SCRIPT, "validate", write(root, make_plan()), "--lead", "DevelopmentLead")
+    assert code == 0 and out["status"] == "pass"
+    code, out = run_script(SCRIPT, "validate", write(root, make_plan(t2_deps=())),
+                           "--lead", "DevelopmentLead")
+    assert code == 1 and out["details"][0]["code"] == "FILE_OVERLAP_PARALLEL"
+    code, out = run_script(SCRIPT, "validate", str(root / "nope.yaml"), "--lead", "DevelopmentLead")
+    assert code == 1 and out["details"][0]["code"] == "PLAN_INVALID"
+    bad = root / "bad.yaml"
+    bad.write_text("a: [", encoding="utf-8")
+    code, out = run_script(SCRIPT, "validate", str(bad), "--lead", "DevelopmentLead")
+    assert code == 1 and out["details"][0]["code"] == "PLAN_INVALID"

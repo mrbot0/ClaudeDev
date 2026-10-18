@@ -19,7 +19,15 @@ Leggi l'obiettivo di fase e la fetta di contesto (`team-protocol`). Se manca un'
 
 Scegli agenti del tuo gruppo o del pool. L'agente deve esistere ed essere ammesso per il tuo gruppo; il validatore lo controlla (`AGENT_UNKNOWN`, `AGENT_NOT_IN_GROUP`).
 
+### Chi puoi assegnare
+
+Il tuo gruppo, più il pool, `contesto`, `browser` e `studio`. Gruppi propri: `ProductLead` prodotto e business; `ArchitectureLead` architettura; `DevelopmentLead` sviluppo e specialisti; `QualityLead` qualità; `DeliveryLead` rilascio; `PortingLead` porting. Eccezioni: `ArchitectureLead` può assegnare `CloudPlatformEngineer`; `QualityLead` `TechnicalWriter`; `DeliveryLead` `PlaywrightTest` e `OnPremInfrastructure`. Nessun responsabile assegna un altro responsabile né `OversightMonitor`.
+
 ## 3. Scegli il tipo di compito, non il modello
+
+### Tipi di compito
+
+Il `task_type` deve essere in `task_types` di `models.yaml`. I tipi protetti `design` e `final_review` non sono ammessi per gli agenti il cui modello predefinito è `haiku` (`TASK_TYPE_NOT_ALLOWED`).
 
 Per ogni assegnazione indica `task_type`. Il modello non lo fissi tu: lo sceglie lo scheduler con `model-select.py` al momento dell'avvio. Se il compito è un'eccezione motivata puoi usare `complexity_hint`. Per i task di sviluppo: `implement_from_plan` se il task contiene firme, test e valori esatti, altrimenti `implement_with_design`.
 
@@ -72,4 +80,4 @@ Restituisci il contratto di stato come dice `team-protocol`: `task` è l'ID dell
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `validate-assignment.py validate <piano.yaml> --lead L` | controlla agenti, gruppi, tipi di compito, cicli, file disgiunti, criteri di fine | `AGENT_UNKNOWN`, `AGENT_NOT_IN_GROUP`, `TASK_TYPE_NOT_ALLOWED`, `DEPENDENCY_CYCLE`, `FILE_OVERLAP_PARALLEL`, `MISSING_DONE_WHEN` |
+| `validate-assignment.py validate <piano.yaml> --lead L` | controlla agenti, gruppi, tipi di compito, cicli, file disgiunti, criteri di fine | `AGENT_UNKNOWN`, `AGENT_NOT_IN_GROUP`, `TASK_TYPE_NOT_ALLOWED`, `DEPENDENCY_CYCLE`, `FILE_OVERLAP_PARALLEL`, `MISSING_DONE_WHEN`, `PLAN_INVALID` (file assente, YAML non valido, campi mancanti, `lead` diverso, ID ripetuto) |
