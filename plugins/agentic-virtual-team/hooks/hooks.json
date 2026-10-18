@@ -1,0 +1,14 @@
+{
+  "description": "Agentic Virtual Team - controlli deterministici di livello 1 sul file appena modificato",
+  "hooks": {
+    "PostToolUse": [{
+      "matcher": "Write|Edit",
+      "hooks": [{
+        "type": "command",
+        "command": "python",
+        "args": ["${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py", "run", "--level", "1", "--from-hook"],
+        "timeout": 30
+      }]
+    }]
+  }
+}

@@ -1,0 +1,105 @@
+import sys
+import time
+
+import pytest
+import yaml
+
+from avt.checks import language_of, run_level1, tool_specs
+from avt.errors import AvtError
+from avt.result import Status
+
+
+def _project(root, level1):
+    cfg = root / ".team-memory/config"
+    cfg.mkdir(parents=True)
+    (cfg / "project.yaml").write_text(
+        yaml.safe_dump({"schema_version": 1, "checks": {"level1": level1}}), encoding="utf-8")
+
+
+OK = [sys.executable, "-c", "import sys; sys.exit(0)", "{file}"]
+KO = [sys.executable, "-c", "import sys; print('E501 riga troppo lunga'); sys.exit(1)", "{file}"]
+SLOW = [sys.executable, "-c", "import time; time.sleep(5)", "{file}"]
+
+
+def _py(root):
+    (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+    return str(root / "a.py")
+
+
+def test_language_of():
+    assert language_of("A.PY") == "python" and language_of("x.tsx") == "typescript"
+    assert language_of("x.mjs") == "javascript" and language_of("x.md") is None
+
+
+def test_pass_and_fail(project_root):
+    _project(project_root, {"python": [{"name": "ok", "command": OK}, {"name": "ko", "command": KO}]})
+    status, details, results = run_level1(project_root, [_py(project_root)])
+    assert status == Status.FAIL and [d.code for d in details] == ["CHECK_FAILED"]
+    assert "E501" in results[1]["output"] and results[0]["status"] == "pass"
+
+
+def test_all_pass(project_root):
+    _project(project_root, {"python": [{"name": "ok", "command": OK}]})
+    status, details, _ = run_level1(project_root, [_py(project_root)])
+    assert status == Status.PASS and details == []
+
+
+def test_missing_tool_is_not_run_never_pass(project_root):
+    _project(project_root, {"python": [{"name": "x", "command": ["no-such-tool-xyz", "{file}"]}]})
+    status, details, results = run_level1(project_root, [_py(project_root)])
+    assert status == Status.NOT_RUN and details[0].code == "TOOL_NOT_INSTALLED"
+    assert results[0]["status"] == "not_run"
+
+
+def test_timeout_is_error(project_root):
+    _project(project_root, {"python": [{"name": "slow", "command": SLOW}]})
+    path = _py(project_root)
+    t0 = time.monotonic()
+    status, details, results = run_level1(project_root, [path], timeout_s=0.5)
+    assert status == Status.ERROR and details[0].code == "TOOL_TIMEOUT"
+    assert results[0]["output"] == "TOOL_TIMEOUT"
+    assert time.monotonic() - t0 < 4
+
+
+def test_no_tools_for_language(project_root):
+    _project(project_root, {"python": [{"name": "ok", "command": OK}]})
+    (project_root / "n.md").write_text("x", encoding="utf-8")
+    status, details, _ = run_level1(project_root, [str(project_root / "n.md")])
+    assert status == Status.NOT_RUN and details[0].code == "NO_CHECKS_CONFIGURED"
+
+
+def test_skipped_files(project_root, tmp_path):
+    _project(project_root, {"python": [{"name": "ok", "command": OK}]})
+    outside = tmp_path / "out.py"
+    outside.write_text("x", encoding="utf-8")
+    status, details, _ = run_level1(
+        project_root, [str(outside), str(project_root / "missing.py"), _py(project_root)])
+    assert status == Status.PASS
+    assert [d.code for d in details] == ["FILE_SKIPPED", "FILE_SKIPPED"]
+
+
+def test_unknown_tool_name(project_root):
+    _project(project_root, {"python": ["pylint-x"]})
+    with pytest.raises(AvtError) as exc:
+        run_level1(project_root, [_py(project_root)])
+    assert exc.value.code == "TOOL_UNKNOWN"
+
+
+def test_invalid_command(project_root):
+    with pytest.raises(AvtError) as exc:
+        tool_specs({"checks": {"level1": {"python": [{"name": "a", "command": ["x"]}]}}}, "python")
+    assert exc.value.code == "CONFIG_INVALID"
+
+
+def test_known_tool_specs():
+    specs = tool_specs({"checks": {"level1": {"python": ["ruff"]}}}, "python")
+    assert specs == [("ruff", ["ruff", "check", "--quiet", "{file}"])]
+    assert tool_specs({}, "python") == []
+
+
+def test_cli_levels(project_root, run_script):
+    script = "skills/deterministic-checks/scripts/run-checks.py"
+    code, out = run_script(script, "run", "--level", "2")
+    assert code == 3 and out["details"][0]["code"] == "LEVEL_NOT_AVAILABLE"
+    code, out = run_script(script, "run", "--level", "1")
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"

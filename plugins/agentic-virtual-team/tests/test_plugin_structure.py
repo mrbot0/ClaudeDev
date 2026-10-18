@@ -8,7 +8,7 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 TESTS = Path(__file__).resolve().parent
 
 NUCLEUS_AGENTS: list[str] = []
-NUCLEUS_SKILLS: list[str] = []
+NUCLEUS_SKILLS: list[str] = ["deterministic-checks"]
 COMMANDS: list[str] = []
 
 AGENT_FILES = sorted((PLUGIN_ROOT / "agents").glob("*.md"))
