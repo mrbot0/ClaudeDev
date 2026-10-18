@@ -3,7 +3,7 @@ import json
 import pytest
 
 from cvt.errors import CvtError
-from cvt.scheduler import done, enqueue, next_batch, start, status_view
+from cvt.scheduler import cancel, done, enqueue, next_batch, start, status_view
 
 SCRIPT = "skills/team-scheduler/scripts/scheduler.py"
 
@@ -244,3 +244,144 @@ def test_done_not_active_is_fail(project_root, run_script):
                            "SecuritySAST", "--task", "mai-avviato", "--status", "DONE")
     assert code == 1 and out["status"] == "fail"
     assert out["details"][0]["code"] == "NOT_ACTIVE"
+
+
+def _modelli(root):
+    d = root / ".team-memory" / "stato" / "modelli"
+    return sorted(d.glob("*.json")) if d.is_dir() else []
+
+
+def test_start_without_model_selects_and_records(project_root):
+    enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
+    expected = next_batch(project_root)[0]["model"]
+    out = start(project_root, "SecuritySAST", "W01-review")
+    assert out == {"model": expected, "model_selection": "MSEL-0001"}
+    assert (project_root / ".team-memory/stato/modelli/MSEL-0001.json").is_file()
+    assert status_view(project_root)["active"][0]["model_selection"] == "MSEL-0001"
+
+
+def test_start_with_model_returns_it(project_root):
+    enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
+    assert start(project_root, "SecuritySAST", "W01-review", "sonnet", "MSEL-0007") == {
+        "model": "sonnet", "model_selection": "MSEL-0007"}
+    assert _modelli(project_root) == []
+
+
+def test_start_selection_without_model_is_args_invalid(project_root):
+    enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
+    with pytest.raises(CvtError) as e:
+        start(project_root, "SecuritySAST", "W01-review", None, "MSEL-0001")
+    assert e.value.code == "ARGS_INVALID"
+    assert len(status_view(project_root)["queue"]) == 1
+
+
+def test_start_with_pending_dependency_fails(project_root):
+    enqueue(project_root, "BackendEngineer", "W01-T01", "implement_from_plan", 1)
+    enqueue(project_root, "SecuritySAST", "W01-review", "review", 2, ["W01-T01"])
+    with pytest.raises(CvtError) as e:
+        start(project_root, "SecuritySAST", "W01-review")
+    assert e.value.code == "DEPENDENCY_PENDING" and e.value.status == "fail"
+    assert "W01-T01" in e.value.message
+    assert _modelli(project_root) == []
+
+
+def test_start_selection_error_writes_nothing(project_root):
+    enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
+    budget = project_root / ".team-memory" / "stato" / "budget.json"
+    budget.parent.mkdir(parents=True, exist_ok=True)
+    budget.write_text("{", encoding="utf-8")
+    with pytest.raises(CvtError) as e:
+        start(project_root, "SecuritySAST", "W01-review")
+    assert e.value.code == "STATE_CORRUPT"
+    assert [q["task"] for q in status_view(project_root)["queue"]] == ["W01-review"]
+    assert status_view(project_root)["active"] == []
+    assert _modelli(project_root) == []
+
+
+def test_start_limit_checked_before_selection(project_root):
+    for i, a in enumerate(REVIEWERS[:10]):
+        enqueue(project_root, a, f"W01-r{i}", "review", 2)
+    enqueue(project_root, "DecisionScribe", "W01-extra", "summarize", 4)
+    for i, a in enumerate(REVIEWERS[:10]):
+        start(project_root, a, f"W01-r{i}", "sonnet", None)
+    with pytest.raises(CvtError) as e:
+        start(project_root, "DecisionScribe", "W01-extra")
+    assert e.value.code == "LIMIT_REACHED" and e.value.status == "fail"
+    assert _modelli(project_root) == []
+
+
+def test_cancel_reports_blocked_dependents(project_root):
+    enqueue(project_root, "BackendEngineer", "W01-T01", "implement_from_plan", 1)
+    enqueue(project_root, "SecuritySAST", "W01-review", "review", 2, ["W01-T01"])
+    assert cancel(project_root, "BackendEngineer", "W01-T01", "piano cambiato") == ["W01-review"]
+    assert [q["task"] for q in status_view(project_root)["queue"]] == ["W01-review"]
+    state = json.loads(_state(project_root).read_text(encoding="utf-8"))
+    assert len(state["cancelled"]) == 1
+    c = state["cancelled"][0]
+    assert (c["agent"], c["task"], c["reason"]) == (
+        "BackendEngineer", "W01-T01", "piano cambiato") and c["cancelled"]
+
+
+def test_cancel_same_task_other_agent_not_blocking(project_root):
+    enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
+    enqueue(project_root, "TestingRegression", "W01-review", "review", 2)
+    enqueue(project_root, "RefactoringSynthesizer", "W01-synthesis", "review", 3, ["W01-review"])
+    assert cancel(project_root, "SecuritySAST", "W01-review", "duplicato") == []
+
+
+def test_cancel_satisfied_task_not_blocking(project_root):
+    enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
+    start(project_root, "SecuritySAST", "W01-review", "sonnet", None)
+    done(project_root, "SecuritySAST", "W01-review", "DONE")
+    enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
+    enqueue(project_root, "RefactoringSynthesizer", "W01-synthesis", "review", 3, ["W01-review"])
+    assert cancel(project_root, "SecuritySAST", "W01-review", "ripetuto") == []
+
+
+def test_cancel_active_fails(project_root):
+    enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
+    start(project_root, "SecuritySAST", "W01-review", "sonnet", None)
+    with pytest.raises(CvtError) as e:
+        cancel(project_root, "SecuritySAST", "W01-review", "motivo")
+    assert e.value.code == "CANCEL_ACTIVE" and e.value.status == "fail"
+    assert "done --status error" in e.value.message
+
+
+def test_cancel_not_queued_fails(project_root):
+    with pytest.raises(CvtError) as e:
+        cancel(project_root, "SecuritySAST", "nope", "motivo")
+    assert e.value.code == "NOT_QUEUED" and e.value.status == "fail"
+
+
+def test_cancel_empty_reason(project_root):
+    enqueue(project_root, "SecuritySAST", "W01-review", "review", 2)
+    for bad in ("", "   "):
+        with pytest.raises(CvtError) as e:
+            cancel(project_root, "SecuritySAST", "W01-review", bad)
+        assert e.value.code == "ARGS_INVALID"
+    assert len(status_view(project_root)["queue"]) == 1
+
+
+def test_cli_cancel_and_auto_start(project_root, run_script):
+    r = str(project_root)
+    run_script(SCRIPT, "--root", r, "enqueue", "--agent", "SecuritySAST",
+               "--task", "W01-review", "--task-type", "review", "--priority", "2")
+    code, out = run_script(SCRIPT, "--root", r, "start", "--agent", "SecuritySAST",
+                           "--task", "W01-review")
+    assert code == 0 and out["model_selection"] == "MSEL-0001" and out["model"] in (
+        "haiku", "sonnet", "opus")
+    run_script(SCRIPT, "--root", r, "enqueue", "--agent", "BackendEngineer",
+               "--task", "W02-T01", "--task-type", "implement_from_plan", "--priority", "1")
+    run_script(SCRIPT, "--root", r, "enqueue", "--agent", "TestingRegression",
+               "--task", "W02-review", "--task-type", "review", "--priority", "2",
+               "--depends-on", "W02-T01")
+    code, out = run_script(SCRIPT, "--root", r, "cancel", "--agent", "BackendEngineer",
+                           "--task", "W02-T01", "--reason", "piano cambiato")
+    assert code == 0 and out["status"] == "pass"
+    assert out["blocked_dependents"] == ["W02-review"]
+    assert out["details"][0]["code"] == "DEPENDENTS_BLOCKED"
+    assert out["details"][0]["severity"] == "warning"
+    assert out["details"][0]["where"] == "W02-review"
+    code, out = run_script(SCRIPT, "--root", r, "start", "--agent", "TestingRegression",
+                           "--task", "W02-review")
+    assert code == 1 and out["details"][0]["code"] == "DEPENDENCY_PENDING"

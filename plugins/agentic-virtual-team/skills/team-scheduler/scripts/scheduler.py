@@ -51,9 +51,18 @@ def handler(args) -> Result:
         return Result(TOOL, VERSION, Status.PASS, f"{len(batch)} agenti da avviare ora",
                       details, extra={"batch": batch})
     if cmd == "start":
-        scheduler.start(root, args.agent, args.task, args.model, args.selection)
+        out = scheduler.start(root, args.agent, args.task, args.model, args.selection)
         return Result(TOOL, VERSION, Status.PASS,
-                      f"{args.agent} avviato su {args.task} con {args.model}", [])
+                      f"{args.agent} avviato su {args.task} con {out['model']}", [],
+                      extra=out)
+    if cmd == "cancel":
+        blocked = scheduler.cancel(root, args.agent, args.task, args.reason)
+        details = [Detail("DEPENDENTS_BLOCKED", "warning",
+                          f"{t} dipende da {args.task}, annullato: non potrà partire.", t)
+                   for t in blocked]
+        return Result(TOOL, VERSION, Status.PASS,
+                      f"{args.agent} su {args.task} annullato; {len(blocked)} task bloccati",
+                      details, extra={"blocked_dependents": blocked})
     if cmd == "done":
         unblocked = scheduler.done(root, args.agent, args.task, args.status)
         return Result(TOOL, VERSION, Status.PASS,
@@ -93,8 +102,12 @@ def main() -> int:
     p = sub.add_parser("start")
     p.add_argument("--agent", required=True)
     p.add_argument("--task", required=True)
-    p.add_argument("--model", required=True)
+    p.add_argument("--model")
     p.add_argument("--selection")
+    p = sub.add_parser("cancel")
+    p.add_argument("--agent", required=True)
+    p.add_argument("--task", required=True)
+    p.add_argument("--reason", required=True)
     p = sub.add_parser("done")
     p.add_argument("--agent", required=True)
     p.add_argument("--task", required=True)

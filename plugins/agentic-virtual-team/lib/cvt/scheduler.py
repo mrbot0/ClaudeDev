@@ -51,14 +51,14 @@ def _limits(root: Path, profile: str) -> dict:
 def _load(root: Path) -> dict:
     path = _state_path(root)
     if not path.is_file():
-        return {"next_seq": 1, "active": [], "queue": [], "done": []}
+        return {"next_seq": 1, "active": [], "queue": [], "done": [], "cancelled": []}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise CvtError("STATE_CORRUPT", f"scheduler.json illeggibile: {exc}") from exc
     if not isinstance(data, dict):
         raise CvtError("STATE_CORRUPT", "scheduler.json non contiene un oggetto.")
-    for key in ("active", "queue", "done"):
+    for key in ("active", "queue", "done", "cancelled"):
         if not isinstance(data.setdefault(key, []), list):
             raise CvtError("STATE_CORRUPT", f"scheduler.json: '{key}' non è una lista.")
     data.setdefault("next_seq", 1 + max([q.get("seq", 0) for q in data["queue"]] or [0]))
@@ -69,7 +69,8 @@ def _save(root: Path, state: dict) -> None:
     profile = _profile(root)
     out = {"schema_version": SCHEMA_VERSION, "profile": profile,
            "limits": _limits(root, profile), "next_seq": state["next_seq"],
-           "active": state["active"], "queue": state["queue"], "done": state["done"]}
+           "active": state["active"], "queue": state["queue"], "done": state["done"],
+           "cancelled": state.get("cancelled", [])}
     atomic_write_text(_state_path(root), json.dumps(out, ensure_ascii=False, indent=2) + "\n")
 
 
@@ -181,19 +182,29 @@ def next_batch(root: Path, max_n: int | None = None) -> list[dict]:
     return next_batch_report(root, max_n)[0]
 
 
-def start(root: Path, agent: str, task: str, model: str, selection: str | None) -> None:
+def start(root: Path, agent: str, task: str, model: str | None = None,
+          selection: str | None = None) -> dict:
+    """Avvia una voce in coda; senza `model` lo sceglie e registra la voce MSEL."""
     require_agent(agent)
+    if model is None and selection is not None:
+        raise CvtError("ARGS_INVALID", "--selection richiede --model.")
+    if model is not None and model not in ("haiku", "sonnet", "opus"):
+        raise CvtError("ARGS_INVALID", f"modello non valido: {model!r}")
     info = halt_info(root)
     if info is not None:
         raise CvtError("FLOW_HALTED", f"Flusso fermo{halt_reason(info)}", status="fail")
-    if model not in ("haiku", "sonnet", "opus"):
-        raise CvtError("ARGS_INVALID", f"modello non valido: {model!r}")
     with file_lock(_state_path(root)):
         state = _load(root)
         idx = next((i for i, q in enumerate(state["queue"])
                     if q["agent"] == agent and q["task"] == task), None)
         if idx is None:
             raise CvtError("NOT_QUEUED", f"{agent} su {task} non è in coda.", status="fail")
+        item = state["queue"][idx]
+        satisfied = _satisfied(state)
+        pending = [d for d in item.get("depends_on") or [] if d not in satisfied]
+        if pending:
+            raise CvtError("DEPENDENCY_PENDING",
+                           f"{agent} su {task} attende: {', '.join(pending)}.", status="fail")
         limits = _limits(root, _profile(root))
         if len(state["active"]) >= limits["max_active"]:
             raise CvtError("LIMIT_REACHED",
@@ -205,11 +216,47 @@ def start(root: Path, agent: str, task: str, model: str, selection: str | None) 
             raise CvtError("LIMIT_REACHED",
                            f"Limite di {limits['max_developers']} sviluppatori attivi raggiunto.",
                            status="fail")
+        if model is None:
+            msel = models.select_model(root, agent, task, item["task_type"],
+                                       item.get("signals") or {})
+            model = msel["final"]
+            selection = models.record(root, msel)
         state["queue"].pop(idx)
         state["active"].append({
             "agent": agent, "task": task, "started": clock.iso(clock.now()),
             "model": model, "model_selection": selection})
         _save(root, state)
+    return {"model": model, "model_selection": selection}
+
+
+def cancel(root: Path, agent: str, task: str, reason: str) -> list[str]:
+    """Toglie una voce dalla coda; restituisce i task in coda che non potranno più partire."""
+    require_agent(agent)
+    if not (reason or "").strip():
+        raise CvtError("ARGS_INVALID", "cancel richiede un motivo (--reason) non vuoto.")
+    with file_lock(_state_path(root)):
+        state = _load(root)
+        if any(a["agent"] == agent and a["task"] == task for a in state["active"]):
+            raise CvtError("CANCEL_ACTIVE",
+                           f"{agent} su {task} è attivo: usa done --status error.",
+                           status="fail")
+        idx = next((i for i, q in enumerate(state["queue"])
+                    if q["agent"] == agent and q["task"] == task), None)
+        if idx is None:
+            raise CvtError("NOT_QUEUED", f"{agent} su {task} non è in coda.", status="fail")
+        state["queue"].pop(idx)
+        state.setdefault("cancelled", []).append({
+            "agent": agent, "task": task, "reason": reason.strip(),
+            "cancelled": clock.iso(clock.now())})
+        _save(root, state)
+    if task in _satisfied(state) or any(
+            e["task"] == task for e in [*state["queue"], *state["active"]]):
+        return []
+    blocked: list[str] = []
+    for item in _order(state["queue"]):
+        if task in (item.get("depends_on") or []) and item["task"] not in blocked:
+            blocked.append(item["task"])
+    return blocked
 
 
 def done(root: Path, agent: str, task: str, status: str) -> list[str]:
