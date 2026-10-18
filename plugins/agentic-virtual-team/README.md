@@ -1,8 +1,8 @@
-# Claude Virtual Team - libreria di base (fase 1A)
+# Agentic Virtual Team - libreria di base (fase 1A)
 
 ## Scopo
 
-Fondamenta del plugin `claude-virtual-team`: una libreria Python (`lib/cvt`) e sette script a riga di comando che gestiscono memoria condivisa, prenotazione dei file, avanzamento, registro delle ondate, scheduler, scelta del modello e approvazioni dell'utente. Gli script non usano rete né input interattivo e scrivono solo nei comandi di scrittura espliciti.
+Fondamenta del plugin `agentic-virtual-team`: una libreria Python (`lib/cvt`) e sette script a riga di comando che gestiscono memoria condivisa, prenotazione dei file, avanzamento, registro delle ondate, scheduler, scelta del modello e approvazioni dell'utente. Gli script non usano rete né input interattivo e scrivono solo nei comandi di scrittura espliciti.
 
 Ogni script stampa su stdout **un solo** JSON con `tool`, `version`, `status`, `summary`, `details`, `duration_ms`. `status` è `pass` | `fail` | `error` | `not_run` con codici di uscita 0 | 1 | 2 | 3. Senza argomenti, o senza radice del progetto, lo script risponde con codice 2 e `ARGS_INVALID` / `ROOT_MISSING`.
 
@@ -25,7 +25,7 @@ python -m pytest
 
 ## Script
 
-Tutti accettano `--root <cartella>` (in alternativa a `CVT_PROJECT_ROOT`). Percorsi relativi a `plugins/claude-virtual-team/`.
+Tutti accettano `--root <cartella>` (in alternativa a `CVT_PROJECT_ROOT`). Percorsi relativi a `plugins/agentic-virtual-team/`.
 
 | Script | Esempio |
 |---|---|

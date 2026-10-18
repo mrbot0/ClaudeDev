@@ -1,14 +1,14 @@
 {
-  "name": "claude-virtual-team-local",
-  "description": "Local marketplace for the Claude Virtual Team plugin",
+  "name": "agentic-virtual-team-local",
+  "description": "Local marketplace for the Agentic Virtual Team plugin",
   "owner": {
     "name": "Marco Passaretti"
   },
   "plugins": [
     {
-      "name": "claude-virtual-team",
-      "source": "./plugins/claude-virtual-team",
-      "description": "Claude Virtual Team - multi-agent software engineering team (core)"
+      "name": "agentic-virtual-team",
+      "source": "./plugins/agentic-virtual-team",
+      "description": "Agentic Virtual Team - multi-agent software engineering team (core)"
     }
   ]
 }
