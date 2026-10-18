@@ -213,3 +213,13 @@ def test_cli_diff_invalid(project_root, run_script, body):
     code, out = run_script(SCRIPT, "route", "--diff", str(package))
     assert code == 1 and out["status"] == "fail"
     assert out["details"][0]["code"] == "DIFF_INVALID"
+
+
+def test_unparseable_header_matches_every_glob_rule(project_root):
+    _install(project_root)
+    text = _git_quoted('diff --git "a/bad@999.py" "b/bad@999.py"\nnew file mode 100644\n'
+                       '--- /dev/null\n+++ "b/bad@999.py"\n@@ -0,0 +1 @@\n+x = 1\n')
+    result = _route(project_root, text)
+    assert {"CICDRelease", "DatabaseOptimizer", "AccessibilityUX", "KnowledgeSecurity",
+            "ArchitectureDesignPattern", "DocAPIContract"} <= set(_agents(result))
+    assert result["before"] == ["DependencyManager"]

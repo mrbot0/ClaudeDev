@@ -95,12 +95,13 @@ class _Facts:
                    for c in self.changes)
 
     def new_modules(self) -> bool:
-        return any(c.status == "added" and c.path.rsplit("/", 1)[-1] in MODULE_MARKERS
+        return any(c.unparsed or (c.status == "added"
+                                  and c.path.rsplit("/", 1)[-1] in MODULE_MARKERS)
                    for c in self.changes)
 
     def public_api_changed(self) -> bool:
         for change in self.changes:
-            if globs.match_any(API_FILE_GLOBS, change.path):
+            if change.unparsed or globs.match_any(API_FILE_GLOBS, change.path):
                 return True
             if _is_test(change.path):
                 continue
@@ -120,7 +121,8 @@ class _Facts:
         return any(p in line for c in self.changes for line in c.added for p in patterns)
 
     def globs(self, patterns: list[str]) -> bool:
-        return any(globs.match_any(patterns, c.path) for c in self.changes)
+        # percorso illeggibile: corrisponde a ogni glob (fail closed)
+        return any(c.unparsed or globs.match_any(patterns, c.path) for c in self.changes)
 
 
 def _matches(match: dict, facts: _Facts) -> bool:
