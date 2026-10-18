@@ -70,7 +70,7 @@ Restituisci come ultimo messaggio un solo JSON con questi campi (esempio):
 ```
 
 - `status` vale `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT` oppure `BLOCKED`.
-- Le chiavi `agent`, `task`, `status`, `summary` e `report_path` sono obbligatorie e non vuote. Con `DONE_WITH_CONCERNS` elenca i dubbi in `concerns`; con `NEEDS_CONTEXT` o `BLOCKED` scrivi in `summary` la domanda o il motivo.
+- Le chiavi `agent`, `task`, `status`, `summary` e `report_path` sono obbligatorie e non vuote; unica eccezione, un agente senza `Write` può lasciare `report_path` vuoto, con il motivo in `summary`. Con `DONE_WITH_CONCERNS` elenca i dubbi in `concerns`; con `NEEDS_CONTEXT` o `BLOCKED` scrivi in `summary` la domanda o il motivo.
 - Per i responsabili `task` è l'ID della fase e `report_path` punta al piano di assegnazione.
 - Salva il JSON in un file e validalo prima di consegnarlo:
 
@@ -80,7 +80,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/team-protocol/scripts/memory.py" --root "${
 
 Se non hai lo strumento `Write`, non salvi il file e non usi `status-report`: restituisci il JSON solo nel messaggio finale, con `report_path` che punta a un file prodotto dai tuoi script se esiste, altrimenti vuoto con il motivo in `summary`.
 
-Se dà `STATUS_INVALID` correggi il JSON. Con `DONE` e `DONE_WITH_CONCERNS` il file di `report_path` deve esistere: se dà `REPORT_MISSING`, scrivilo.
+Se dà `STATUS_INVALID` correggi il JSON. Con `DONE` e `DONE_WITH_CONCERNS`, quando `report_path` è valorizzato il file deve esistere: se dà `REPORT_MISSING`, scrivilo.
 
 ## 5. Mai
 
