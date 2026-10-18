@@ -1,0 +1,24 @@
+schema_version: 1
+name: "{name}"
+language: it
+profile: cloud                       # cloud | local | hybrid
+stack:
+  languages: []
+  frameworks: []
+  databases: []
+  cloud: none                        # aws | gcp | azure | none
+  package_managers: []
+checks:                              # strumenti per livello (13.2); vuoto = not_run, mai un successo
+  level1: {}
+  level2: {}
+  level3: []
+  level4: []
+environments: {}
+dast_allowlist: []                   # mai production
+mcp:
+  required: [playwright, chrome-devtools, context7, github]
+  optional: []
+plugins: [agentic-virtual-team]
+user_approvals:                      # punti [A] (protetti: si possono solo aggiungere)
+  mandatory: [requisiti, architettura, rilascio-produzione]
+  notify: [piano, accettazione]

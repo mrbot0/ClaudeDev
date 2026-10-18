@@ -6,8 +6,15 @@ from pathlib import Path
 
 from avt import clock, config, paths
 from avt.agents import AGENTS
+from avt.defaults import DEFAULT_MODEL_RANGES, TASK_TYPE_SHIFT
 from avt.errors import AvtError
 from avt.locking import atomic_write_text
+
+# Modelli di configurazione copiati da `init` (E4): <plugin>/skills/orchestrate-flow/templates.
+TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "skills" / "orchestrate-flow" / "templates"
+
+# File di config/ creati da `init`, nell'ordine di creazione.
+CONFIG_FILES = ("project.yaml", "profiles.yaml", "routing.yaml", "models.yaml")
 
 # Fatti che si conoscono solo a runtime (E2): si forniscono con --fact nome=valore.
 RUNTIME_FACTS = ("wave", "smoke_tests_requested", "architecture_changed",
@@ -236,3 +243,42 @@ def load_recorded(root: Path) -> dict:
     if not isinstance(data, dict):
         raise AvtError("CONFIG_INVALID", f"{path}: attesa una mappa.")
     return data
+
+
+def project_slug(root: Path) -> str:
+    """Nome della cartella del progetto in kebab-case: solo [a-z0-9], un solo `-` tra i gruppi."""
+    return re.sub(r"[^a-z0-9]+", "-", root.name.lower()).strip("-")
+
+
+def models_yaml_text() -> str:
+    """Testo di config/models.yaml con le gamme e gli spostamenti predefiniti."""
+    lines = ["schema_version: 1",
+             "defaults: {min: haiku, default: sonnet, max: opus}",
+             "agents:"]
+    for name, (low, default, high) in DEFAULT_MODEL_RANGES.items():
+        lines.append(f"  {name}: {{min: {low}, default: {default}, max: {high}}}")
+    lines.append("task_types:")
+    for name, shift in TASK_TYPE_SHIFT.items():
+        lines.append(f"  {name}: {shift}")
+    return "\n".join(lines) + "\n"
+
+
+def _template_text(filename: str, root: Path) -> str:
+    if filename == "models.yaml":
+        return models_yaml_text()
+    text = (TEMPLATES_DIR / filename).read_text(encoding="utf-8")
+    return text.replace("{name}", project_slug(root)) if filename == "project.yaml" else text
+
+
+def init_config(root: Path) -> dict:
+    """Crea i file di config/ mancanti senza sovrascrivere quelli esistenti (E4)."""
+    config_dir = paths.area_path(root, "config", create=True)
+    created, existing = [], []
+    for filename in CONFIG_FILES:
+        target = config_dir / filename
+        if target.exists():
+            existing.append(filename)
+            continue
+        atomic_write_text(target, _template_text(filename, root))
+        created.append(filename)
+    return {"created": created, "existing": existing}

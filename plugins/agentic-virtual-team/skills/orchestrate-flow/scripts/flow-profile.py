@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
 from avt import flows, paths  # noqa: E402
 from avt.errors import AvtError  # noqa: E402
-from avt.result import Result, Status, run_cli  # noqa: E402
+from avt.result import Detail, Result, Status, run_cli  # noqa: E402
 
 TOOL = "flow-profile"
 VERSION = "1.0.0"
@@ -27,7 +27,23 @@ def _parse_facts(items: list[str]) -> dict[str, str]:
     return facts
 
 
+def _init(args) -> Result:
+    if args.fact or args.record:
+        raise AvtError("ARGS_INVALID", "init non ammette --fact né --record.")
+    root = paths.project_root(args.root)
+    out = flows.init_config(root)
+    details = [Detail("CONFIG_EXISTS", "warning",
+                      f"{name} esiste già: lasciato invariato.", name)
+               for name in out["existing"]]
+    summary = (f"Configurazione: {len(out['created'])} file creati, "
+               f"{len(out['existing'])} già presenti")
+    return Result(TOOL, VERSION, Status.PASS, summary, details,
+                  extra={"created": out["created"], "existing": out["existing"]})
+
+
 def handler(args) -> Result:
+    if args.flow == "init":
+        return _init(args)
     facts = _parse_facts(args.fact)
     root = paths.project_root(args.root)
     resolved = flows.resolve(root, args.flow, facts)
@@ -43,7 +59,7 @@ def handler(args) -> Result:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="flow-profile.py", description=__doc__)
     parser.add_argument("--root")
-    parser.add_argument("flow", metavar="flusso")
+    parser.add_argument("flow", metavar="init|flusso")
     parser.add_argument("--fact", action="append", default=[], metavar="nome=valore")
     parser.add_argument("--record", action="store_true")
     return run_cli(TOOL, VERSION, parser, handler)

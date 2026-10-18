@@ -5,8 +5,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from avt import flows
+from avt import config, flows
 from avt.agents import AGENTS
+from avt.defaults import DEFAULT_MODEL_RANGES, TASK_TYPE_SHIFT
 from avt.errors import AvtError
 
 PLUGIN = Path(__file__).resolve().parent.parent
@@ -164,3 +165,50 @@ def test_cli_bad_fact(project_root, cfg, run_script):
 def test_cli_unknown_flow(project_root, cfg, run_script):
     code, out = run_script(SCRIPT, "port")
     assert code == 1 and out["details"][0]["code"] == "FLOW_UNKNOWN"
+
+
+def test_init_creates_all(project_root):
+    out = flows.init_config(project_root)
+    assert out == {"created": ["project.yaml", "profiles.yaml", "routing.yaml", "models.yaml"],
+                   "existing": []}
+    assert config.load_project(project_root)["name"] == "project"
+    models = config.load_models(project_root)
+    assert models["agents"] == DEFAULT_MODEL_RANGES
+    assert models["task_types"] == TASK_TYPE_SHIFT
+    assert flows.resolve(project_root, "new-project", {})["id"] == "new-project"
+
+
+def test_init_keeps_existing(project_root):
+    cfg_dir = project_root / ".team-memory" / "config"
+    cfg_dir.mkdir(parents=True)
+    (cfg_dir / "project.yaml").write_text("name: mio\n", encoding="utf-8")
+    out = flows.init_config(project_root)
+    assert out["existing"] == ["project.yaml"]
+    assert out["created"] == ["profiles.yaml", "routing.yaml", "models.yaml"]
+    assert (cfg_dir / "project.yaml").read_text(encoding="utf-8") == "name: mio\n"
+
+
+def test_init_name_slug(tmp_path, monkeypatch):
+    root = tmp_path / "Multi Ag Plugin"
+    root.mkdir()
+    flows.init_config(root)
+    assert config.load_project(root)["name"] == "multi-ag-plugin"
+    assert flows.project_slug(Path("--Già__Fatto!!")) == "gi-fatto"
+
+
+def test_cli_init_twice(project_root, run_script):
+    code, out = run_script(SCRIPT, "init")
+    assert code == 0 and out["status"] == "pass"
+    assert out["created"] == ["project.yaml", "profiles.yaml", "routing.yaml", "models.yaml"]
+    assert out["details"] == []
+    code, out = run_script(SCRIPT, "init")
+    assert code == 0 and out["created"] == []
+    assert [d["code"] for d in out["details"]] == ["CONFIG_EXISTS"] * 4
+    assert all(d["severity"] == "warning" for d in out["details"])
+
+
+def test_cli_init_rejects_fact_and_record(project_root, run_script):
+    for extra in (["--fact", "wave=first"], ["--record"]):
+        code, out = run_script(SCRIPT, "init", *extra)
+        assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+    assert not (project_root / ".team-memory" / "config").exists()

@@ -29,11 +29,13 @@ Se il comando indica già il flusso, la classificazione è fatta. Altrimenti usa
 
 Solo `phase-gate.py` manca ancora (arriva in un passo successivo del piano 1C): senza di esso un comando si ferma al primo gate e nessun gate vale come superato.
 
-Prima del flusso, se manca `.team-memory/config/project.yaml`, inizializza la configurazione (quando `flow-profile.py` sarà disponibile; finché manca, dichiara che la configurazione non è stata creata):
+Prima del flusso, se manca `.team-memory/config/project.yaml`, inizializza la configurazione:
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/orchestrate-flow/scripts/flow-profile.py" --root "${CLAUDE_PROJECT_DIR}" init
 ```
+
+`init` crea `project.yaml`, `profiles.yaml`, `routing.yaml` e `models.yaml` in `.team-memory/config/` e non sovrascrive mai un file esistente: lo lascia e lo segnala con `CONFIG_EXISTS` (`warning`). In `project.yaml` `stack` e `checks` partono vuoti: vanno completati (`DevEnvironment` e l'utente) prima della prima wave.
 
 Poi leggi il profilo del flusso e registralo in `stato/flusso.json`:
 
