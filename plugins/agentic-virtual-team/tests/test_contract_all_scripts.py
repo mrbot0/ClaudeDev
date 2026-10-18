@@ -6,7 +6,9 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/user-checkpoint/scripts/approval.py",
            "skills/deterministic-checks/scripts/run-checks.py",
            "skills/orchestrate-flow/scripts/flow-profile.py",
-           "skills/lead-planning/scripts/validate-assignment.py"]
+           "skills/lead-planning/scripts/validate-assignment.py",
+           "skills/wave-execution/scripts/task-brief.py",
+           "skills/wave-execution/scripts/review-package.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -19,6 +21,8 @@ READ_ONLY_COMMANDS = {
     "skills/deterministic-checks/scripts/run-checks.py": ["run", "--level", "1", "--files", "a.py"],
     "skills/orchestrate-flow/scripts/flow-profile.py": ["feature"],
     "skills/lead-planning/scripts/validate-assignment.py": ["validate", "piano.yaml", "--lead", "DevelopmentLead"],
+    "skills/wave-execution/scripts/task-brief.py": ["docs/waves/wave-03-ordini.md", "W03-T02"],
+    "skills/wave-execution/scripts/review-package.py": ["--base", "HEAD~1", "--head", "HEAD", "--task", "W03-T02"],
 }
 
 

@@ -1,8 +1,6 @@
 # Script citati dalle skill del nucleo e realizzati nel piano 1C: togliere la riga quando lo script esiste
 skills/orchestrate-flow/scripts/phase-gate.py: 1C
 skills/contract-first/scripts/contracts-check.py: 1C
-skills/wave-execution/scripts/task-brief.py: 1C
-skills/wave-execution/scripts/review-package.py: 1C
 skills/reviewer-routing/scripts/route-reviewers.py: 1C
 skills/wave-exit-gate/scripts/wave-gate.py: 1C
 skills/budget-control/scripts/budget.py: 1C

@@ -27,7 +27,7 @@ Se devi fermarti prima (`BLOCKED`, `NEEDS_CONTEXT` o altro stop anticipato) dopo
 
 1. `docs/waves/00-indice.md`: l'indice delle wave.
 2. Il file della wave, per esempio `docs/waves/wave-03-ordini.md`.
-3. Il brief del task (`task-brief.py`, in consegna nel piano 1C: se manca, usa la sezione del task nel file della wave).
+3. Il brief del task (`task-brief.py`).
 4. I contratti e gli ADR citati nel blocco Interfacce del task.
 5. Il registro della wave `stato/wave/<W>.ledger.md`: cosa hanno già fatto gli altri.
 6. Il brief delle buone pratiche `stato/wave/<W>-buone-pratiche-<linguaggio>.md`, prodotto da `BestPracticeIdiomatic` all'inizio della wave. Leggilo e tienine presenti le regole per tutto il task. Nel report scrivi la riga `Brief delle buone pratiche letto: <file>`. Se il file non esiste, scrivilo nel report: non è una lettura fatta.

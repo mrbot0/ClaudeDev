@@ -109,4 +109,4 @@ Codici: `EVENT_UNKNOWN` (evento non ammesso), `LEDGER_CORRUPT` (riga non interpr
 | `ledger.py append --task T --event E --field F ...` | aggiunge una riga al registro | `EVENT_UNKNOWN`, `LEDGER_CORRUPT`, `TASK_ID_INVALID` |
 | `ledger.py resume --wave W` | primo task non completo e giro di correzione in corso | `LEDGER_CORRUPT` |
 
-`task-brief.py` e `review-package.py` possono non essere ancora disponibili. Se uno script manca o dà `not_run`, dichiaralo nel report e usa la sezione del task nel file della wave: non è mai un successo.
+`review-package.py` scrive il pacchetto in `stato/wave/<task>-<head7>.package.md` (`<head7>` = primi 7 caratteri dello SHA di head); `git` mancante dà `not_run` (`GIT_MISSING`), che non è mai un successo. `task-brief.py` scrive il brief in `stato/wave/<task>.brief.md`; se non esiste alcun file `stato/wave/<W>-buone-pratiche-*.md` aggiunge l'avviso `NO_PRACTICE_BRIEF` (warning) e la sezione dice `- nessuno`: segnalalo nel report.
