@@ -37,7 +37,7 @@ Segui il flusso comune di `dev-tracking`, che è la fonte: qui ne trovi il riass
 
 1. Dichiara l'inizio del task (`progress.py start`).
 2. Fai la lettura obbligatoria nell'ordine di `dev-tracking`, poi `team-protocol`.
-3. Prenota i file del task (`claims.py claim`, `coordination-board`). Se un file è già preso, scrivi al titolare in bacheca e attendi; se l'attesa supera la soglia, chiudi con `BLOCKED`.
+3. Prenota i file del task (`claims.py claim`, `coordination-board`). Se dà `ALREADY_CLAIMED`, non attendi: indica il titolare nel `summary` "tramite il manager" e chiudi con `BLOCKED`; la sessione principale mette in sequenza i task.
 4. Lavora con il ciclo `tdd-cycle` per ogni comportamento: test che fallisce, implementazione minima, test verde, rifattorizzazione. Segui `backend-engineering` (e il riferimento dello stack in uso) e, per ogni ciclo o ricorsione, `induction-method`. Dopo ogni modifica gira il livello 1; a fine comportamento esegui il livello 2 (`deterministic-checks`). Scrivi `progress.py step-done` a ogni passo del piano.
 5. Prima di concludere controlla gli scostamenti con `plan-drift.py`. Ogni scostamento va nel report con il motivo.
 6. Fai il commit in formato Conventional Commits che cita il task, per esempio `feat(ordini): esportazione CSV [W03-T02]`.
@@ -47,7 +47,7 @@ Skill su richiesta: `tdd-cycle`, `deterministic-checks`, `overengineering-guardr
 
 Se uno script manca o dà `not_run` (per esempio `plan-drift.py`, `report-check.py` o il livello 2), dichiaralo nel report: il controllo non è eseguito e non vale come successo.
 
-Non avvii altri agenti, nemmeno revisori: la revisione la chiede il responsabile. Messaggi per altri agenti e annunci in bacheca vanno "tramite il manager": scrivili nel `summary`. Una domanda per l'utente torna nel `summary` con stato `NEEDS_CONTEXT`.
+Non avvii altri agenti, nemmeno revisori: la revisione la chiede il responsabile. Messaggi per altri agenti e annunci per la bacheca, domande a colleghi e conflitti di prenotazione vanno "tramite il manager": scrivili nel `summary`. Una domanda per l'utente torna nel `summary` con stato `NEEDS_CONTEXT`.
 
 ## Casi limite
 

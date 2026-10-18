@@ -106,8 +106,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/dev-tracking/scripts/progress.py" --root "$
 | Il brief non basta per decidere | `NEEDS_CONTEXT` con la domanda precisa, senza indovinare. |
 | Il contratto non permette ciò che il task chiede | `BLOCKED` con la spiegazione. Non modifichi il contratto. |
 | Serve un file non previsto | Lo prenoti e lo dichiari come scostamento. |
-| Serve una nuova dipendenza | La annunci in bacheca; il manifest e il lockfile li aggiorna `DependencyManager`, secondo la politica del progetto. |
-| Un test esistente di un'altra area fallisce | Non lo modifichi: lo segnali in bacheca e nel report. |
+| Serve una nuova dipendenza | La annunci nel `summary` "tramite il manager" e nel report; il manifest e il lockfile li aggiorna `DependencyManager`, secondo la politica del progetto. |
+| Un test esistente di un'altra area fallisce | Non lo modifichi: lo segnali nel `summary` "tramite il manager" e nel report. |
 
 ## Script
 

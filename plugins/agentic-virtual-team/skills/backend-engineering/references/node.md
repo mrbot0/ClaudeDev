@@ -15,7 +15,7 @@ Da leggere solo se lo stack del progetto è Node (JavaScript o TypeScript). Prim
 - Importi di denaro in centesimi interi, mai numeri decimali in virgola mobile.
 - Codice asincrono con `async`/`await`; ogni promessa è attesa o gestita. Mai promesse lasciate libere.
 - Date in formato ISO 8601 con fuso.
-- Libreria standard e API integrate prima di nuove dipendenze (`overengineering-guardrails`). Una dipendenza nuova si annuncia in bacheca.
+- Libreria standard e API integrate prima di nuove dipendenze (`overengineering-guardrails`). Una dipendenza nuova si annuncia nel `summary` "tramite il manager".
 
 ## Errori
 

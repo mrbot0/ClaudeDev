@@ -46,7 +46,7 @@ Sempre, in ogni componente:
 
 - Carica solo ciò che serve alla pagina; carica le parti pesanti su richiesta.
 - Immagini della dimensione giusta.
-- Nessuna dipendenza nuova per un problema piccolo: annunciala in bacheca prima di aggiungerla.
+- Nessuna dipendenza nuova per un problema piccolo: annunciala nel `summary` "tramite il manager" prima di aggiungerla.
 - Controlla la dimensione dei bundle (vedi Script).
 
 ## Riferimenti per framework
