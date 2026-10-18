@@ -89,7 +89,9 @@ class _Facts:
         self._cache: dict[str, bool] = {}
 
     def any_code(self) -> bool:
-        return any(c.status != "deleted" and not c.binary and checks.language_of(c.path)
+        # percorso illeggibile: si tratta come codice (chi rivede non deve essere eluso)
+        return any(c.status != "deleted" and not c.binary
+                   and (c.unparsed or checks.language_of(c.path))
                    for c in self.changes)
 
     def new_modules(self) -> bool:

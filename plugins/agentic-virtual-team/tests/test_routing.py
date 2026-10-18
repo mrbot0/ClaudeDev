@@ -160,3 +160,56 @@ def test_cli(project_root, run_script):
     assert "ComplianceRegulatory" in [r["agent"] for r in out["reviewers"]]
     code, out = run_script(SCRIPT, "route", "--diff", str(project_root / "manca.md"))
     assert code == 1 and out["details"][0]["code"] == "DIFF_NOT_FOUND"
+
+
+
+def _git_quoted(text):
+    """Writes git's C-style quoting with `@` standing for the backslash."""
+    return text.replace("@", chr(92))
+
+
+def test_quoted_non_ascii_path(project_root):
+    _install(project_root)
+    text = _git_quoted(
+        'diff --git "a/src/citt@303@240.py" "b/src/citt@303@240.py"\n'
+        'new file mode 100644\n--- /dev/null\n+++ "b/src/citt@303@240.py"\n'
+        "@@ -0,0 +1 @@\n+x = 1\n"
+        'diff --git "a/old@303@240.py" "b/new@303@240.py"\nrename from "old@303@240.py"\n'
+        'rename to "new@303@240.py"\n')
+    changes = diffs.parse(text)
+    assert [(c.path, c.status) for c in changes] == [("src/città.py", "added"),
+                                                     ("newà.py", "renamed")]
+    assert not any(c.unparsed for c in changes)
+    assert {"TestingRegression", "SecuritySAST"} <= set(_agents(_route(project_root, text)))
+
+
+def test_quoted_header_only_and_deleted():
+    text = _git_quoted('diff --git "a/src/citt@303@240.py" "b/src/citt@303@240.py"\n'
+                       "index 1..2 100644\n")
+    assert diffs.parse(text)[0].path == "src/città.py"
+    gone = _git_quoted('diff --git "a/s@303@240.py" "b/s@303@240.py"\ndeleted file mode 100644\n'
+                       '--- "a/s@303@240.py"\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n')
+    change = diffs.parse(gone)[0]
+    assert (change.path, change.status) == ("sà.py", "deleted")
+
+
+def test_unparseable_header_fails_closed(project_root):
+    _install(project_root)
+    text = _git_quoted('diff --git "a/bad@999.py" "b/bad@999.py"\nnew file mode 100644\n')
+    changes = diffs.parse(text)
+    assert changes[0].unparsed
+    assert "SecuritySAST" in _agents(_route(project_root, text))
+
+
+@pytest.mark.parametrize("body", [
+    "# Pacchetto\n\n## Diff\n\nnessun blocco\n",
+    "# Pacchetto\n\n## Diff\n```diff\n```\n",
+    "",
+])
+def test_cli_diff_invalid(project_root, run_script, body):
+    _install(project_root)
+    package = project_root / "pacchetto.md"
+    package.write_text(body, encoding="utf-8")
+    code, out = run_script(SCRIPT, "route", "--diff", str(package))
+    assert code == 1 and out["status"] == "fail"
+    assert out["details"][0]["code"] == "DIFF_INVALID"
