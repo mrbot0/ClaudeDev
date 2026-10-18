@@ -31,7 +31,35 @@ Se manca una di queste parti, dillo nel `summary` e non indovinare. Se una parte
 
 ## 3. Il formato del rilievo
 
-Ogni rilievo ha: `severity`, `category` (dalla checklist della tua skill), `file`, `line`, `evidence`, `tool_result` (o `null` se nasce solo dall'analisi), `suggested_fix`, `confidence` (0-1), `status: open`. **Nessun rilievo senza prova**: `evidence` è obbligatoria, e `file:riga` anche.
+Il formato completo è `FND` (00 §3.9, più i campi comuni delle voci). Esempio:
+
+```yaml
+schema_version: 1
+type: finding
+level: project
+author: SecuritySAST
+created: 2026-10-17T20:02:00+02:00
+reviewer: SecuritySAST
+wave: W03
+task: W03-T02
+severity: important            # critical | important | minor
+category: injection            # dalla checklist della tua skill
+file: src/ordini/repository.py
+line: 88
+evidence: "Query costruita concatenando order_id (semgrep: python.lang.security.audit.formatted-sql-query)"
+tool_result: "semgrep:rule-id"   # null se nasce solo dall'analisi
+suggested_fix: "Usare parametri della query"
+confidence: 0.9                # 0-1
+status: open
+resolution: null
+duplicate_of: null
+```
+
+- **Li compili tu**: `schema_version` (sempre 1), `type: finding`, `level` (`project`), `author` e `reviewer` (il tuo nome di catalogo), `created` (data e ora ISO 8601 con fuso, dall'orologio del sistema), `wave` e `task` (servono a `list --task` e a `dedupe-findings.py --wave`), `severity`, `category`, `file`, `line`, `evidence`, `tool_result`, `suggested_fix`, `confidence`, `status: open`.
+- **Lasci ai valori predefiniti**: `resolution: null` e `duplicate_of: null` (li cambiano il responsabile e `dedupe-findings.py`).
+- **Lo assegna lo script**: `id` (`FND-n`), restituito da `findings.py add`. Non inventarlo.
+
+**Nessun rilievo senza prova**: `evidence` è obbligatoria, e `file:riga` anche.
 
 Prepara il file YAML del rilievo con un here-document di `Bash` in un file temporaneo, poi:
 
