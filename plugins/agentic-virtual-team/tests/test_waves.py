@@ -38,6 +38,7 @@ def test_parse_fixture():
     assert len(w.receives) == 2
     assert "[contratto: auth-v2]" in w.receives[1]
     assert "## Vincoli globali" not in t2.text
+    assert "Controllo di uscita" not in t2.text
     assert "Passo 5: commit" in t2.text
     assert "Passo 5: commit" not in t1.text
     assert "Controllo di uscita" in w.sections
@@ -105,6 +106,17 @@ def test_find_wave(tmp_path):
         find_wave(tmp_path, "W09")
     assert exc.value.code == "WAVE_NOT_FOUND"
     assert exc.value.status == "fail"
+
+
+def test_find_wave_unreadable_file(tmp_path):
+    waves = tmp_path / "docs" / "waves"
+    waves.mkdir(parents=True)
+    (waves / "wave-09-rotta.md").write_text("---\nid: [W09\n---\n", encoding="utf-8")
+    with pytest.raises(AvtError) as exc:
+        find_wave(tmp_path, "W09")
+    assert exc.value.code == "WAVE_INVALID"
+    assert exc.value.status == "fail"
+    assert "wave-09-rotta.md" in exc.value.message
 
 
 def test_find_wave_duplicate(tmp_path):

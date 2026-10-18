@@ -190,13 +190,17 @@ def parse_wave(path: Path) -> Wave:
 def find_wave(root: Path, wave_id: str) -> Path:
     """Il file `docs/waves/wave-*.md` con `id` uguale a `wave_id`."""
     found = []
+    unreadable = []
     for path in sorted((Path(root) / "docs" / "waves").glob("wave-*.md")):
         try:
             meta, _ = read_entry(path)
         except AvtError:
-            continue  # un file illeggibile non può essere la wave cercata
+            unreadable.append(path.name)
+            continue
         if meta.get("type") == "wave" and meta.get("id") == wave_id:
             found.append(path)
+    if not found and unreadable:
+        raise _invalid(f"Wave {wave_id} non trovata e file illeggibili: {', '.join(unreadable)}")
     if not found:
         raise AvtError("WAVE_NOT_FOUND", f"Nessun file di wave per {wave_id}", status="fail")
     if len(found) > 1:
