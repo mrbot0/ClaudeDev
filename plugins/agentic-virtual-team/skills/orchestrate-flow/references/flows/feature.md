@@ -7,9 +7,9 @@ Notazione: `→` dopo, **[A]** approvazione obbligatoria, **[N]** notifica. "(no
 
 ## Fasi
 1. **Contesto**: `ContextKnowledge` aggiorna la fetta del progetto. Gate: nessuno.
-2. **Requisiti** (`ProductLead`): richiesta piccola = piano ridotto, solo `RequirementsElicitation` (un turno) e `RequirementsQuality`. Gate `approval` con `requirements-gate`.
+2. **Requisiti** (`ProductLead`): `RequirementsElicitation`, `RequirementsQuality`. Gate `approval` con `requirements-gate`.
 3. **Impatto sull'architettura** (`ArchitectureLead`): `ArchitectureModeling` verifica l'impatto. Se l'architettura non cambia, nessuna approvazione; se cambia, gate `approval`.
-4. **Piano** (`DevelopmentLead`): `WavePlanner`, controllo del piano, notifica.
+4. **Piano** (`DevelopmentLead`): `WavePlanner` (di solito 1-2 wave). Nessun punto di approvazione o notifica.
 5. **Sviluppo**: per ogni wave come in `new-project`, con gate `wave_exit`.
 6. **Accettazione** (`QualityLead`): `AcceptanceTraceability` (non nel nucleo), `DecisionScribe`.
 

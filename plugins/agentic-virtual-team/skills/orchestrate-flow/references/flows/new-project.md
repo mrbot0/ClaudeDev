@@ -30,10 +30,10 @@ Chiusura: piano valido, notifica data.
 1. `ContextKnowledge` invia il contesto della wave; `BestPracticeIdiomatic` prepara il brief delle buone pratiche per ogni linguaggio.
 2. `DevEnvironment` ∥ `CIPipelineEngineer` (solo prima wave).
 3. Sviluppatori in parallelo (al massimo 5, file disgiunti); per ogni task controlli veloci, revisione del task, ciclo di correzione (al massimo 5 giri).
-4. Solo a codice completato: `DependencyManager`, poi sicurezza (`SecuritySAST` ∥ `KnowledgeSecurity` ∥ `SupplyChainSecurity`) ∥ ricerca di bug (`TestingRegression` ∥ `E2EQuality` ∥ `ResourceConcurrency`) ∥ revisori dalla tabella.
+4. Solo a codice completato: `DependencyManager`, poi sicurezza (`SecuritySAST` ∥ `KnowledgeSecurity` ∥ `SupplyChainSecurity`) ∥ ricerca di bug (`TestingRegression` ∥ `E2EQuality` ∥ `ResourceConcurrency` ∥ `PlaywrightTest` se la wave tocca l'interfaccia web e i test sono richiesti) ∥ revisori dalla tabella.
 5. `RefactoringSynthesizer` → controllo di uscita della wave.
 6. `ContextKnowledge` reindicizza e pubblica il delta.
-7. Priorità bassa: `DecisionScribe` ∥ `LessonsLearned` ∥ `TeamEvaluator`.
+7. Priorità bassa: `DecisionScribe` ∥ `LessonsLearned` ∥ `TeamEvaluator`; `OversightMonitor` esegue l'audit della wave (non nel nucleo).
 
 Chiusura: gate `wave_exit` (`wave-exit-gate`) con `pass`.
 

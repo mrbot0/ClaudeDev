@@ -70,8 +70,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/team-scheduler/scripts/scheduler.py" --root
 python "${CLAUDE_PLUGIN_ROOT}/skills/team-scheduler/scripts/scheduler.py" --root "${CLAUDE_PROJECT_DIR}" done --agent <Agente> --task <ID-task> --status <stato>
 ```
 
-6. **Piano di un responsabile.** Se il responsabile restituisce un piano di assegnazione, validalo (skill `lead-planning`) e metti in coda gli agenti del piano. Il responsabile ha già terminato: non resta attivo.
-7. **Contratti di stato.** `DONE`: prosegui. `DONE_WITH_CONCERNS`: leggi i dubbi; se toccano correttezza o ambito, risolvili prima di andare avanti, se sono osservazioni annotale. `NEEDS_CONTEXT`: fai preparare la fetta mancante a `ContextKnowledge` (se non è installato, vedi sotto) e rilancia lo stesso task. `BLOCKED`: segui la gestione in `team-scheduler`.
+6. **Piano di un responsabile.** Se il responsabile restituisce un piano di assegnazione, validalo (skill `lead-planning`) e metti in coda gli agenti del piano. Il responsabile ha già terminato: non resta attivo. Per la fase `sviluppo` il ciclo per task (avvio, revisione, giri di correzione, escalation) lo esegui tu nella sessione principale seguendo la skill `wave-execution`.
+7. **Contratti di stato.** `DONE`: prosegui. `DONE_WITH_CONCERNS`: leggi i dubbi; se toccano correttezza o ambito, risolvili prima di andare avanti, se sono osservazioni annotale. `NEEDS_CONTEXT`: fai preparare la fetta mancante a `ContextKnowledge` (se non è installato, vedi sotto) e rilancia lo stesso task con la procedura di rilancio di `team-scheduler` (`enqueue`, poi `start --model <modello precedente>`). `BLOCKED`: segui la gestione in `team-scheduler`.
 8. **Chiusura di fase.** Avvia `DecisionScribe` (se installato) ed esegui il gate:
 
 ```
@@ -97,11 +97,13 @@ Usa il messaggio preparato da `ProjectReporter`, mai un riassunto a memoria. Una
 
 ## Agenti non installati
 
-Il nucleo non contiene tutti gli agenti dei flussi (per esempio `DebuggingRCA`, `AcceptanceTraceability`, `FeatureResearch`). Quando il profilo richiede un agente che non c'è:
+Un agente è "non installato" quando la pagina del flusso in `references/flows/` lo marca "(non nel nucleo)" (per esempio `DebuggingRCA`, `AcceptanceTraceability`, `FeatureResearch`). Quando il flusso lo richiede:
 
 1. dichiaralo all'utente in una riga;
 2. salta il passo (non metterlo in coda, non sostituirlo con un altro agente);
-3. registra la decisione con `memory.py decision-add --type ruling` (skill `rulings`), indicando passo saltato e costo se sbagliato.
+3. registra un ruling con `memory.py decision-add --type ruling` il cui `subject` è `salto:<fase>:<agente>` (esempio completo nella skill `rulings`), con il costo se sbagliato.
+
+`phase-gate.py` tratta come chiuso un passo che ha quel ruling. Se il gate segnala `STEP_NOT_DONE` proprio per un passo saltato con ruling, presenta il salto all'utente come notifica e prosegui.
 
 ## Conflitti, errori, budget
 

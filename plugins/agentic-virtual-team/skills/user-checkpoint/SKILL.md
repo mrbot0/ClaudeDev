@@ -26,7 +26,7 @@ Il messaggio ha quattro parti, in quest'ordine:
 
 1. **Che cosa è successo**: il risultato della fase, in poche righe.
 2. **Che cosa si chiede**: una sola decisione per messaggio.
-3. **Opzioni con le conseguenze**: almeno 2 per un'approvazione, ognuna con `id`, `label` e `consequences`.
+3. **Opzioni con le conseguenze**: almeno 2 per un'approvazione, ognuna con `id`, `label` e `consequences`. Ogni `approval` contiene sempre l'opzione di rifiuto con `id: reject` (per esempio "Non approvo / da rivedere"), con le sue conseguenze. Nelle domande a scelta tra alternative, le opzioni sono le alternative più `reject`. Motivo: il gate considera approvata la fase con qualsiasi risposta diversa da `reject`; senza quell'opzione un rifiuto non si può registrare.
 4. **Raccomandazione**: l'`id` dell'opzione che consigli e perché.
 
 Le domande di chiarimento si raggruppano in un solo messaggio; le decisioni no.
@@ -45,12 +45,15 @@ options:
   - id: B
     label: "Monolite modulare"
     consequences: "Più semplice da gestire, scala verticale fino a NFR-0004"
+  - id: reject
+    label: "Non approvo / da rivedere"
+    consequences: "La fase resta in gate; l'architettura torna in revisione"
 recommendation: B
 ---
 Testo del messaggio: che cosa è successo, che cosa si chiede.
 ```
 
-- Per un'approvazione `question` e `options` (almeno 2) sono obbligatori; `recommendation` è l'`id` di una delle opzioni.
+- Per un'approvazione `question` e `options` (almeno 2, tra cui `reject`) sono obbligatori; `recommendation` è l'`id` di una delle opzioni.
 - Per una notifica bastano `question` e il testo; le opzioni sono facoltative.
 
 ## Registrare
@@ -67,7 +70,7 @@ Le fasi ammesse sono: `contesto`, `requisiti`, `architettura`, `piano`, `svilupp
 python "${CLAUDE_PLUGIN_ROOT}/skills/user-checkpoint/scripts/approval.py" --root "${CLAUDE_PROJECT_DIR}" record --id <APR-n> --answer <id-opzione> [--notes "<note>"]
 ```
 
-La risposta deve essere l'`id` di una delle opzioni. Registra solo ciò che l'utente ha detto. Per vedere le approvazioni senza risposta:
+La risposta deve essere l'`id` di una delle opzioni; se l'utente rifiuta, registra `reject`. Registra solo ciò che l'utente ha detto. Per vedere le approvazioni senza risposta:
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/user-checkpoint/scripts/approval.py" --root "${CLAUDE_PROJECT_DIR}" pending

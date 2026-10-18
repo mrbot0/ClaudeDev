@@ -58,19 +58,28 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/team-scheduler/scripts/scheduler.py" --root
 
 `cancel` toglie la voce dalla coda, la registra in `cancelled` e restituisce `blocked_dependents` con un avviso `DEPENDENTS_BLOCKED` per ogni task in coda che non può più partire. Attenzione: segnala solo i dipendenti **diretti**. Anche i dipendenti indiretti (quelli dei dipendenti) restano bloccati: annullali a tua volta o ripianificali, uno per uno. Non lasciare mai un task in coda che non partirà.
 
+## Rilanciare un task
+
+Dopo `done` la voce è uscita dalla coda: un nuovo `start` darebbe `NOT_QUEUED`. Ogni rilancio (`NEEDS_CONTEXT`, `BLOCKED`, secondo tentativo dopo `error`, giro di correzione) segue sempre due passi:
+
+1. `enqueue` di nuovo lo stesso agente sullo stesso task (stessi `--task-type` e `--priority`);
+2. `start`:
+   - **stesso modello**: `start --agent A --task T --model <modello precedente>`. Il modello è esplicito, quindi non c'è una nuova scelta e non si scrive una nuova voce `MSEL`. Un `start` semplice, senza `--model`, sceglierebbe di nuovo il modello;
+   - **escalation**: `model-select.py select ...` e poi `start --model M --selection MSEL-n` (vedi sotto).
+
 ## Errore di un agente
 
 Se un agente fallisce per un errore dell'API o dello strumento (non per il lavoro):
 
 1. `done --status error` per quel task;
-2. **un solo** nuovo tentativo automatico (di nuovo `enqueue` e `start`);
+2. **un solo** nuovo tentativo automatico (rilancio come sopra, con lo stesso modello);
 3. se fallisce ancora, il task è `BLOCKED`: segnalalo all'utente con il motivo.
 
 ## `BLOCKED` e giri di correzione: escalation
 
 Quando un agente restituisce `BLOCKED`, in quest'ordine:
 
-1. **manca contesto**: fornisci la fetta mancante e rilancia con lo stesso modello;
+1. **manca contesto**: fornisci la fetta mancante e rilancia con lo stesso modello (`enqueue`, poi `start --model <modello precedente>`);
 2. **serve più ragionamento**: rilancia con `--hint +1` motivato (sale di un livello entro la gamma dell'agente);
 3. **task troppo grande**: il `WavePlanner` lo divide (aggiornamento della wave e nuova validazione);
 4. **piano sbagliato**: ruling sulla correzione (skill `rulings`) e rilancio con il ruling nel brief.

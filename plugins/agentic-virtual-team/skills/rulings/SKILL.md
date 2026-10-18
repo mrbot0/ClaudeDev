@@ -38,6 +38,26 @@ ruling: validazione su entrambi i lati, quella lato server è vincolante
 cost_if_wrong: "un giro di revisione in più sul modulo moduli"
 ```
 
+Il file completo che passi allo script ha tutti i campi obbligatori di un ruling (l'ID `RUL-nnnn` lo assegna lo script; `schema_version`, `level` e `created` se mancano li aggiunge lui):
+
+```yaml
+schema_version: 1
+type: ruling
+level: project
+author: EngineeringManager
+created: 2026-10-18T10:30:00+02:00
+status: active
+subject: salto:sviluppo:DebuggingRCA
+conflict: "Il flusso fix prevede DebuggingRCA, ma l'agente non è installato nel nucleo"
+priority_rule: correttezza (il flusso prosegue senza inventare un sostituto)
+ruling: passo saltato e dichiarato all'utente; la correzione parte dal test che riproduce il bug
+cost_if_wrong: "causa radice meno approfondita; un giro di correzione in più"
+impact: low
+reversible: true
+```
+
+Campi obbligatori: `subject`, `conflict`, `ruling`, `cost_if_wrong`, `impact` (`high`, `medium` o `low`), `reversible` (vero/falso), più `author` e `status`. Per un passo saltato il `subject` è sempre `salto:<fase>:<agente>`.
+
 `cost_if_wrong` è obbligatorio: dice che cosa si perde se la scelta è sbagliata. Registra il ruling:
 
 ```
@@ -51,7 +71,7 @@ Lo script assegna l'ID `RUL-nnnn` e lo restituisce. Se dà `SCHEMA_INVALID` o `E
 - **Conflitto tra revisori** sulla stessa riga: vale la priorità. Esempio sopra: sicurezza batte comodità del client.
 - **Piano sbagliato** (interfaccia impossibile): ruling sulla correzione minima, aggiornamento del file della wave, nuova validazione, notifica in bacheca. Il task riparte con il ruling nel brief.
 - **Rilievo che contraddice il piano**: se il piano è la fonte approvata, il rilievo si parcheggia con ruling; se il rilievo mostra un errore reale del piano, ruling sulla correzione.
-- **Agente non installato** in un flusso: salta il passo e registra il ruling (passo saltato, costo se sbagliato).
+- **Agente non installato** in un flusso (marcato "(non nel nucleo)" nella pagina del flusso): salta il passo e registra il ruling con `subject: salto:<fase>:<agente>`, come nell'esempio sopra.
 
 ## Regola
 

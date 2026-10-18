@@ -9,7 +9,9 @@ user-invocable: false
 
 ## Quando usare questa skill
 
-Quando `DevelopmentLead` (o `QualityLead` per le revisioni) esegue una wave: dall'assegnazione dei task fino alla sequenza post-codice. I responsabili pianificano e verificano, non scrivono né correggono codice.
+Quando si esegue una wave: dall'assegnazione dei task fino alla sequenza post-codice.
+
+**Chi fa che cosa.** Il ciclo per task (avvio, revisione del task, giri di correzione, escalation) lo esegue la **sessione principale** (`EngineeringManager`) attraverso lo scheduler, seguendo questa skill. `DevelopmentLead` produce i piani di assegnazione e i ruling e poi termina; `QualityLead` sceglie i revisori e consolida i verdetti e poi termina. I responsabili non avviano agenti, non restano attivi e non scrivono né correggono codice. Ogni avvio e ogni rilancio passa da `scheduler.py` (skill `team-scheduler`).
 
 ## 1. Un agente nuovo per task
 
@@ -57,8 +59,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/wave-execution/scripts/review-package.py" -
 ### Ciclo di correzione
 
 - Un giro = una correzione + una revisione mirata **solo sul diff della correzione**.
-- Giri 1-3: riprendi lo stesso implementatore con i rilievi alla lettera.
-- Giri 4-5 (da `fix_loop.escalate_from_round`): agente **nuovo** con un modello di un livello superiore, con il report dei tentativi precedenti (scelta con `model-select.py`, skill `team-scheduler`; registra l'evento `escalate`).
+- Giri 1-3: "riprendi lo stesso implementatore" vuol dire `enqueue` e `start` dello stesso agente sullo stesso task (stesso modello: `start --model <modello precedente>`, skill `team-scheduler`), passando i rilievi alla lettera e il percorso del report. Registra l'evento `fix-round`.
+- Giri 4-5 (da `fix_loop.escalate_from_round`): agente **nuovo** con un modello di un livello superiore, con il report dei tentativi precedenti: `enqueue`, `model-select.py select --fix-round <N> --previous-model <alias>`, poi `start --model M --selection MSEL-n` (skill `team-scheduler`); registra l'evento `escalate`.
 - Oltre il limite (`fix_loop.max_rounds`): valuta ogni rilievo aperto e **parcheggialo con ruling** (revisore in errore, oppure problema reale senza effetti a valle) oppure, se è un problema reale su cui si basano task successivi, decidi la correzione minima e portala nel task seguente. Ogni valutazione è una voce nel registro. Skill `rulings`.
 
 Mai correggere da solo: salta la revisione e consuma contesto di coordinamento.
