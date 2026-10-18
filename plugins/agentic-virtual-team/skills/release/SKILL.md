@@ -10,5 +10,5 @@ disable-model-invocation: true
 
 Quando l'utente digita `/agentic-virtual-team:release`.
 
-Questo comando del Agentic Virtual Team non è ancora disponibile: arriva con la fase 2 (rilascio e operazioni).
+Questo comando dell'Agentic Virtual Team non è ancora disponibile: arriva con la fase 2 (rilascio e operazioni).
 Dillo all'utente con questa frase e non avviare agenti né script.

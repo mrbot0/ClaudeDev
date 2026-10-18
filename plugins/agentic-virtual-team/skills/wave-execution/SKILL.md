@@ -1,6 +1,6 @@
 ---
 name: wave-execution
-description: How the Development Lead executes a wave task by task with fresh implementers, task reviews, bounded fix loops with model escalation, rulings and a resumable ledger in the Agentic Virtual Team. Adapted from superpowers subagent-driven-development.
+description: How the main session (EngineeringManager) runs a wave through the scheduler, task by task, with fresh implementers (DevelopmentLead plans and rules, then ends), task reviews, bounded fix loops with model escalation, rulings and a resumable ledger in the Agentic Virtual Team. Adapted from superpowers subagent-driven-development.
 allowed-tools: Bash(python "${CLAUDE_PLUGIN_ROOT}/skills/*)
 user-invocable: false
 ---
@@ -15,7 +15,7 @@ Quando si esegue una wave: dall'assegnazione dei task fino alla sequenza post-co
 
 ## 1. Un agente nuovo per task
 
-Ogni task va a un agente nuovo, mai con la cronologia di altri task nel prompt. Il prompt contiene solo: brief del task, interfacce, vincoli globali della wave, percorso della fetta di contesto. Estrai il brief:
+Ogni task va a un agente nuovo, mai con la cronologia di altri task nel prompt. Il prompt di lancio contiene solo: ID del task, `model` e `model_selection` restituiti da `scheduler.py start`, sha base (HEAD al lancio, da `git rev-parse HEAD`), versione del contesto, brief del task, interfacce, vincoli globali della wave e percorso della fetta di contesto. Estrai il brief:
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/wave-execution/scripts/task-brief.py" --root "${CLAUDE_PROJECT_DIR}" <file-wave> <task>
@@ -96,7 +96,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/wave-execution/scripts/ledger.py" --root "$
 
 Altri eventi ammessi: `escalate`, `parked`, `ruling`, `blocked`, con campi brevi che dicono chi, quale modello o quale `RUL`/`FND`. Un campo non può contenere ` | ` né andare a capo.
 
-Gli ID dei task di livello wave (`W03-review`, `W03-post-code`) servono ai lavori che non sono task di sviluppo: la revisione della wave e la sequenza post-codice. Vanno scritti nello stesso registro.
+Gli ID dei task di livello wave (`W03-review`, `W03-post-code`) servono ai lavori che non sono task di sviluppo: la revisione della wave e la sequenza post-codice. Vanno scritti nello stesso registro, e a lavoro finito ricevono anche un evento `complete` (`--event complete --field review-clean`): senza, `ledger.py resume` li riporta come prossimo task da fare.
 
 Codici: `EVENT_UNKNOWN` (evento non ammesso), `LEDGER_CORRUPT` (riga non interpretabile), `TASK_ID_INVALID` (ID non nella forma `Wnn-Tnn` o `Wnn-<nome>`).
 

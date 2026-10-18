@@ -67,6 +67,8 @@ I cinque revisori `best-practice-idiomatic`, `testing-regression`, `security-sas
 
 Completi (7): `/agentic-virtual-team:new-project [descrizione]`, `feature <funzionalità>`, `fix <bug>`, `review [percorso, ramo o PR]`, `ingest-docs <file o cartelle>`, `status`, `resume`.
 
+Nel piano 1B `flow-profile.py` e `phase-gate.py` non sono ancora disponibili (arrivano con il piano 1C): i comandi completi si fermano al primo gate. L'`EngineeringManager` lo dichiara all'utente e si ferma lì; nessun gate viene mai trattato come superato. Con il piano 1C `phase-gate.py` restituirà l'esito del gate di ogni fase.
+
 Segnaposto (8, `disable-model-invocation: true`, rispondono con un messaggio fisso "non ancora disponibile"): `port`, `release`, `mail`, `studio`, `business`, `browser`, `calibrate` (auto-ricalibrazione), `local-mode` (piano 1E). Gli agenti dei flussi che il nucleo non contiene vengono dichiarati all'utente e saltati.
 
 ## Hook di livello 1
@@ -77,6 +79,8 @@ Segnaposto (8, `disable-model-invocation: true`, rispondono con un messaggio fis
 - **Blocca** (`{"decision": "block", "reason": ...}`) se un controllo fallisce (`fail`).
 - **Segnala** (`additionalContext`) se uno strumento va in errore.
 - Se uno strumento supera il tempo limite, l'intero albero di processi viene terminato.
+
+**Fiducia.** Il hook esegue a ogni `Write`/`Edit` gli strumenti configurati in `.team-memory/config/project.yaml` del progetto (e le loro configurazioni, per esempio `ruff.toml` o `.eslintrc`). Abilita il team solo in repository di cui ti fidi.
 
 Configurazione in `.team-memory/config/project.yaml`, `checks.level1.<linguaggio>`: ogni voce è il nome di uno strumento noto (`ruff-format`, `ruff`, `prettier`, `eslint`, in sola verifica, senza riscrivere il file) oppure una mappa `{name: S, command: [arg, ..., "{file}"]}`.
 
@@ -90,7 +94,7 @@ checks:
       - {name: mio-linter, command: [mio-linter, --check, "{file}"]}
 ```
 
-`AVT_CHECK_TIMEOUT_S` imposta il tempo limite, in secondi, di ogni strumento.
+`AVT_CHECK_TIMEOUT_S` imposta il tempo limite totale, in secondi, per tutti gli strumenti di una chiamata del hook (predefinito 25, sotto il limite di 30 s di Claude Code). Un valore non positivo o non numerico dà un errore segnalato in `additionalContext`.
 
 ## Scheduler
 

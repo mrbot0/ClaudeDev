@@ -58,7 +58,7 @@ Se uno script manca o dà `not_run`, dichiaralo nel report e fai il controllo a 
 ## Output
 
 - La patch unita, committata.
-- Il report `stato/wave/<W>-<T>.report.md` con le sezioni di `dev-tracking`, più: rilievi applicati, rilievi non applicati con il motivo, conflitti risolti.
+- Il report `stato/wave/<W>-<T>.report.md` (in `report_path` con il prefisso `.team-memory/`) con le sezioni di `dev-tracking`, più: rilievi applicati, rilievi non applicati con il motivo, conflitti risolti.
 - I rilievi incorporati segnati `addressed`.
 
 ## Criteri di fine

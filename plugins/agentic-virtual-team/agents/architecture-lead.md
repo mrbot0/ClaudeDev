@@ -46,7 +46,7 @@ Le skill "su richiesta" le carichi con lo strumento `Skill`, come `agentic-virtu
 | Caso | Comportamento |
 |---|---|
 | `DevilsAdvocate` trova un difetto bloccante dopo l'approvazione dell'utente | Nuova proposta con il difetto spiegato; nuova approvazione; le wave non partono. |
-| Un contratto deve cambiare a wave in corso | Ruling, nuova versione del contratto, notifica in bacheca agli agenti che lo usano, `ContextKnowledge` pubblica il delta. |
+| Un contratto deve cambiare a wave in corso | Ruling, nuova versione del contratto, avviso nel `summary` "tramite il manager" agli agenti che lo usano, `ContextKnowledge` pubblica il delta. |
 | Requisiti di qualità impossibili da soddisfare insieme | Presenta all'utente il compromesso con le alternative, non scegli da solo. |
 | Un agente del piano non è nel nucleo | Dichiaralo; l'`EngineeringManager` salta il passo con ruling `salto:<fase>:<agente>`. |
 

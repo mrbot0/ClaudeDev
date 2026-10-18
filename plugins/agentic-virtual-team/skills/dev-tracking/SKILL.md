@@ -21,6 +21,8 @@ Ogni volta che scrivi codice dentro un task di una wave: sviluppatori, integrazi
 6. Fai il commit in formato Conventional Commits che cita il task, per esempio `feat(ordini): esportazione CSV [W03-T02]`.
 7. Scrivi il report e controllalo (`report-check.py`), chiudi con `progress.py finish`, rilascia i file, restituisci il contratto di stato.
 
+Se devi fermarti prima (`BLOCKED`, `NEEDS_CONTEXT` o altro stop anticipato) dopo `progress.py start`, esegui comunque `progress.py finish --task <ID-task> --status BLOCKED` (o lo stato che restituisci): un task lasciato aperto compare come `STALE_WORK`.
+
 ## Lettura obbligatoria, in quest'ordine
 
 1. `docs/waves/00-indice.md`: l'indice delle wave.
@@ -73,7 +75,7 @@ Ogni scostamento va nel report con il motivo. Se `plan-drift.py` e il report non
 
 ## Report del task
 
-Il report sta in `stato/wave/<W>-<T>.report.md` e ha queste sezioni, in quest'ordine:
+Il report sta in `stato/wave/<W>-<T>.report.md` (relativo a `.team-memory/`; in `report_path` scrivi `.team-memory/stato/wave/<W>-<T>.report.md`) e ha queste sezioni, in quest'ordine:
 
 1. `Stato`: `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT` o `BLOCKED`.
 2. `File toccati`.

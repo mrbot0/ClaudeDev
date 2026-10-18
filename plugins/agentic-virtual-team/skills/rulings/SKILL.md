@@ -64,12 +64,28 @@ Campi obbligatori: `subject`, `conflict`, `ruling`, `cost_if_wrong`, `impact` (`
 python "${CLAUDE_PLUGIN_ROOT}/skills/team-protocol/scripts/memory.py" --root "${CLAUDE_PROJECT_DIR}" decision-add --type ruling --file <ruling.yaml>
 ```
 
+Senza file temporaneo, con un here-document (`--file -` legge da stdin):
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/team-protocol/scripts/memory.py" --root "${CLAUDE_PROJECT_DIR}" decision-add --type ruling --file - <<'EOF'
+author: EngineeringManager
+status: active
+subject: salto:sviluppo:DebuggingRCA
+conflict: "Il flusso fix prevede DebuggingRCA, ma l'agente non è installato nel nucleo"
+priority_rule: correttezza
+ruling: passo saltato e dichiarato all'utente
+cost_if_wrong: "causa radice meno approfondita"
+impact: low
+reversible: true
+EOF
+```
+
 Lo script assegna l'ID `RUL-nnnn` e lo restituisce. Se dà `SCHEMA_INVALID` o `EVIDENCE_MISSING`, correggi il file. Cita l'ID nel brief dell'agente che deve applicarlo e nel report.
 
 ## Esempi
 
 - **Conflitto tra revisori** sulla stessa riga: vale la priorità. Esempio sopra: sicurezza batte comodità del client.
-- **Piano sbagliato** (interfaccia impossibile): ruling sulla correzione minima, aggiornamento del file della wave, nuova validazione, notifica in bacheca. Il task riparte con il ruling nel brief.
+- **Piano sbagliato** (interfaccia impossibile): ruling sulla correzione minima, aggiornamento del file della wave, nuova validazione, annuncio nel `summary` "tramite il manager". Il task riparte con il ruling nel brief.
 - **Rilievo che contraddice il piano**: se il piano è la fonte approvata, il rilievo si parcheggia con ruling; se il rilievo mostra un errore reale del piano, ruling sulla correzione.
 - **Agente non installato** in un flusso (marcato "(non nel nucleo)" nella pagina del flusso): salta il passo e registra il ruling con `subject: salto:<fase>:<agente>`, come nell'esempio sopra.
 

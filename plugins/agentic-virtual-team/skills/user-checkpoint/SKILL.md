@@ -9,7 +9,7 @@ user-invocable: false
 
 ## Quando usare questa skill
 
-Quando il flusso arriva a un punto in cui l'utente deve decidere (approvazione) o essere informato (notifica): chiusura di requisiti e architettura, rilascio in produzione, scelta tra alternative, rischio accettato. La usa l'`EngineeringManager` con il messaggio preparato da `ProjectReporter`.
+Quando il flusso arriva a un punto in cui l'utente deve decidere (approvazione) o essere informato (notifica): chiusura di requisiti e architettura, rilascio in produzione, scelta tra alternative, rischio accettato. Il messaggio lo prepara `ProjectReporter`, che crea anche la voce `APR` (`approval.py create`) e ne restituisce l'ID nel `summary`. L'`EngineeringManager` presenta il messaggio all'utente e registra la risposta con `approval.py record` su quell'ID: non crea mai la voce.
 
 ## Approvazione o notifica
 
@@ -58,13 +58,13 @@ Testo del messaggio: che cosa è successo, che cosa si chiede.
 
 ## Registrare
 
-Crea la voce (restituisce l'ID `APR-nnnn`):
+Chi prepara il messaggio (`ProjectReporter`) crea la voce, che restituisce l'ID `APR-nnnn`; l'`EngineeringManager` non esegue `create`:
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/user-checkpoint/scripts/approval.py" --root "${CLAUDE_PROJECT_DIR}" create --phase <fase> --kind <approval|notification> --file <messaggio.md>
 ```
 
-Le fasi ammesse sono: `contesto`, `requisiti`, `architettura`, `piano`, `sviluppo`, `accettazione`, `rilascio`, `rilascio-produzione`, `business`. Presenta il messaggio all'utente com'è. Quando risponde, registra la risposta:
+Le fasi ammesse sono: `contesto`, `requisiti`, `architettura`, `piano`, `sviluppo`, `accettazione`, `rilascio`, `rilascio-produzione`, `business`. L'`EngineeringManager` presenta il messaggio all'utente com'è. Quando l'utente risponde, registra la risposta sull'ID dato da `ProjectReporter`:
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/user-checkpoint/scripts/approval.py" --root "${CLAUDE_PROJECT_DIR}" record --id <APR-n> --answer <id-opzione> [--notes "<note>"]

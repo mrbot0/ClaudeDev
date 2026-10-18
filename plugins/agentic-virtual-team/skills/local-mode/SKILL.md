@@ -10,5 +10,5 @@ disable-model-invocation: true
 
 Quando l'utente digita `/agentic-virtual-team:local-mode`.
 
-Questo comando del Agentic Virtual Team non è ancora disponibile: arriva con il piano 1E (profilo Ollama).
+Questo comando dell'Agentic Virtual Team non è ancora disponibile: arriva con il piano 1E (profilo Ollama).
 Dillo all'utente con questa frase e non avviare agenti né script.

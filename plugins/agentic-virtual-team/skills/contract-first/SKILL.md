@@ -35,7 +35,7 @@ Il nome del file porta la versione: `<nome>-vN` (per esempio `ordini-api-v2`). U
 
 1. Ruling che motiva il cambio (skill `rulings`).
 2. Nuova versione del contratto.
-3. Notifica in bacheca agli agenti che lo usano.
+3. Segnala nel `summary` "tramite il manager" agli agenti che lo usano.
 4. `ContextKnowledge` pubblica il delta (se non è installato, dichiaralo).
 5. Aggiorna le wave che citano la versione superata e ricontrolla.
 

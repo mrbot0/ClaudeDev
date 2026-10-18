@@ -42,4 +42,6 @@ Uno strumento non installato dà `not_run`, mai `pass`. Se un controllo non è s
 
 ## Il hook di livello 1
 
-Con il plugin attivo, dopo ogni `Write` o `Edit` il hook esegue il livello 1 sul file modificato, ma solo nei progetti con `.team-memory/config/project.yaml`. Se un controllo fallisce, il hook risponde con `block` e le righe dello strumento: correggi il file prima di proseguire. Se uno strumento va in errore o oltre il tempo, il hook aggiunge un avviso al contesto. Gli strumenti mancanti sono silenziosi nel hook: li dichiarano il livello 2 e il gate della wave.
+Con il plugin attivo, dopo ogni `Write` o `Edit` il hook esegue il livello 1 sul file modificato, ma solo nei progetti con `.team-memory/config/project.yaml`. Se un controllo fallisce, il hook risponde con `block` e le righe dello strumento: correggi il file prima di proseguire. Se uno strumento va in errore o oltre il tempo, il hook aggiunge un avviso al contesto. Il tempo massimo è uno solo per tutti gli strumenti di una chiamata (25 secondi, `AVT_CHECK_TIMEOUT_S` lo cambia). Gli strumenti mancanti sono silenziosi nel hook: li dichiarano il livello 2 e il gate della wave.
+
+Fiducia: il hook esegue a ogni `Write`/`Edit` gli strumenti configurati in `.team-memory/config/project.yaml` del progetto (e le loro configurazioni). Il team va abilitato solo in repository di cui ci si fida.

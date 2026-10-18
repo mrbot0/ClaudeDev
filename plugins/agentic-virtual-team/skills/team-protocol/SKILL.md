@@ -35,6 +35,21 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/team-protocol/scripts/memory.py" --root "${
 ```
 
   Usa `--type ruling` per un parere vincolante di un responsabile. Lo script assegna l'ID (`DEC-nnnn` o `RUL-nnnn`) e lo restituisce: citalo nel report.
+- Senza file temporanei: con `--file -` la voce si legge da stdin (UTF-8) per `decision-add`, `propose` e `status-report`; `validate -` fa lo stesso. Esempio con un here-document:
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/team-protocol/scripts/memory.py" --root "${CLAUDE_PROJECT_DIR}" decision-add --type decision --file - <<'EOF'
+author: BackendEngineer
+status: active
+subject: formato-date
+decision: date in ISO 8601 con fuso
+reason: REQ-0007
+impact: low
+reversible: true
+EOF
+```
+
+- Percorsi: `stato/`, `config/`, `progetto/`, `contesto/`, `bacheca/`, `rilievi/`, `lezioni/`, `rischi/`, `conoscenza/`, `calibrazione/` sono sempre relativi a `.team-memory/`; `docs/...` è relativo alla radice del progetto; `report_path` nel contratto di stato si scrive con il prefisso completo `.team-memory/...`.
 - Se ti serve un identificativo nuovo, chiedilo con `next-id <prefisso>`; non inventarlo.
 - Se manca un'informazione per decidere, non indovinare: fermati con `NEEDS_CONTEXT` e scrivi la domanda precisa.
 - Se ti serve scrivere in un'area che appartiene a un altro agente, non scrivere: proponi.
@@ -72,7 +87,7 @@ Restituisci come ultimo messaggio un solo JSON con questi campi (esempio):
 - `status` vale `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT` oppure `BLOCKED`.
 - Le chiavi `agent`, `task`, `status`, `summary` e `report_path` sono obbligatorie e non vuote; unica eccezione, un agente senza `Write` può lasciare `report_path` vuoto, con il motivo in `summary`. Con `DONE_WITH_CONCERNS` elenca i dubbi in `concerns`; con `NEEDS_CONTEXT` o `BLOCKED` scrivi in `summary` la domanda o il motivo.
 - Per i responsabili `task` è l'ID della fase e `report_path` punta al piano di assegnazione.
-- Salva il JSON in un file e validalo prima di consegnarlo:
+- Se hai `Write`, salva il JSON in un file e validalo prima di consegnarlo:
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/team-protocol/scripts/memory.py" --root "${CLAUDE_PROJECT_DIR}" status-report --file <stato.json>
@@ -97,10 +112,10 @@ Se dà `STATUS_INVALID` correggi il JSON. Con `DONE` e `DONE_WITH_CONCERNS`, qua
 | `read-slice --agent A [--task T]` | percorso della fetta e versione del contesto | `CONTEXT_MISSING` |
 | `lessons --agent A [--tech T]` | lezioni pertinenti, per affidabilità | n/d |
 | `board-read --agent A [--since D]` | voci della bacheca per l'agente o per tutti | n/d |
-| `decision-add --type decision\|ruling --file F` | registra e restituisce l'ID | `SCHEMA_INVALID`, `EVIDENCE_MISSING` |
-| `propose --area A --file F` | crea una voce `proposed` | `AREA_UNKNOWN` |
-| `validate F` | valida una voce | `SCHEMA_INVALID`, `ID_NOT_FOUND` |
-| `status-report --file F` | valida il contratto di stato | `STATUS_INVALID`, `REPORT_MISSING` |
+| `decision-add --type decision\|ruling --file F` (`-` = stdin) | registra e restituisce l'ID | `SCHEMA_INVALID`, `EVIDENCE_MISSING` |
+| `propose --area A --file F` (`-` = stdin) | crea una voce `proposed` | `AREA_UNKNOWN` |
+| `validate F` (`-` = stdin) | valida una voce | `SCHEMA_INVALID`, `ID_NOT_FOUND` |
+| `status-report --file F` (`-` = stdin) | valida il contratto di stato | `STATUS_INVALID`, `REPORT_MISSING` |
 | `reindex --area A` | rigenera l'indice dell'area | n/d |
 
 L'uscita è un solo JSON: `status` `pass` (0), `fail` (1), `error` (2), `not_run` (3). Solo `pass` vale come riuscito.

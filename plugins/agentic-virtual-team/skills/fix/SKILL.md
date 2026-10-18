@@ -16,5 +16,6 @@ Quando l'utente digita `/agentic-virtual-team:fix` per correggere un difetto.
 2. Esegui il flusso `fix` come dice `orchestrate-flow` (la pagina del flusso `fix` è tra i riferimenti di quella skill), con la richiesta dell'utente: $ARGUMENTS
    Se `$ARGUMENTS` è vuoto, chiedi all'utente una sola domanda per ottenere la richiesta.
 3. Note del comando:
+- ID dei task del flusso: sviluppatore `W01-T01`, revisioni `W01-review` (tabella in `orchestrate-flow`).
 - `DebuggingRCA` non è nel nucleo: dichiaralo all'utente, salta il passo e registra il ruling `salto:<fase>:DebuggingRCA` come descritto in `orchestrate-flow` (sezione Agenti non installati).
 - Se manca la configurazione del progetto, `orchestrate-flow` ti dice come inizializzarla.

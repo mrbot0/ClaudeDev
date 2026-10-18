@@ -48,7 +48,7 @@ Le skill "su richiesta" le carichi con lo strumento `Skill`, come `agentic-virtu
 
 | Caso | Comportamento |
 |---|---|
-| Un task rivela che il piano è sbagliato (es. interfaccia impossibile) | Ruling sulla correzione minima, aggiornamento del file della wave, nuova validazione delle wave, notifica in bacheca. |
+| Un task rivela che il piano è sbagliato (es. interfaccia impossibile) | Ruling sulla correzione minima, aggiornamento del file della wave, nuova validazione delle wave, avviso nel `summary` "tramite il manager". |
 | Due task scoprono di dover toccare lo stesso file | Il secondo attende; se il blocco dura più di un task, riordina la wave e registralo. |
 | Agente `NEEDS_CONTEXT` | Chiedi a `ContextKnowledge` la fetta mancante; l'`EngineeringManager` rilancia lo stesso task con lo stesso modello. |
 | Agente `BLOCKED` | Gestione in ordine: manca contesto; serve più ragionamento (`--hint +1`); task troppo grande (lo divide il `WavePlanner`); piano sbagliato (ruling). Mai rilanciare con lo stesso modello e nessun cambiamento. |

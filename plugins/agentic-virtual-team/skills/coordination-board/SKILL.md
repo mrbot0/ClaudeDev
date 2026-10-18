@@ -19,7 +19,7 @@ Prima di modificare un file, prenotalo. La prenotazione è tutto o niente: se un
 python "${CLAUDE_PLUGIN_ROOT}/skills/coordination-board/scripts/claims.py" --root "${CLAUDE_PROJECT_DIR}" claim --files <file1> <file2> --task <ID-task> --agent <Agente>
 ```
 
-- Se dà `ALREADY_CLAIMED`, la risposta indica il titolare. Non attendere: indica il titolare nel `summary` "tramite il manager" e chiudi con `BLOCKED`. La sessione principale mette in sequenza i task.
+- Se dà `ALREADY_CLAIMED`, la risposta indica il titolare. Non attendere: indica il titolare nel `summary` "tramite il manager", se hai già dichiarato l'inizio esegui `progress.py finish --task <ID-task> --status BLOCKED` (skill `dev-tracking`) e chiudi con `BLOCKED`. La sessione principale mette in sequenza i task.
 - Se ti serve un file non previsto dal task, prenotalo e dichiaralo come scostamento nel report, con il motivo.
 - Per sapere chi ha un file:
 
@@ -60,7 +60,7 @@ Sono avvisi: lo `status` resta `pass`, ma devi agire.
 
 ## Disaccordo
 
-Se tu e un collega non siete d'accordo, non risolvete a colpi di modifiche. Scrivi la questione nel `summary` "tramite il manager", con le due posizioni, e chiudi con `NEEDS_CONTEXT`: il responsabile decide con un `ruling`.
+Se tu e un collega non siete d'accordo, non risolvete a colpi di modifiche. Scrivi la questione nel `summary` "tramite il manager", con le due posizioni, e chiudi con `BLOCKED` ("disaccordo", con le due posizioni e file:line): la sessione principale lo porta al responsabile competente, che decide con un `ruling` (gestione di `BLOCKED`, passo "piano sbagliato").
 
 ## Sobrietà
 

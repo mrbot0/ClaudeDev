@@ -10,5 +10,5 @@ disable-model-invocation: true
 
 Quando l'utente digita `/agentic-virtual-team:port`.
 
-Questo comando del Agentic Virtual Team non è ancora disponibile: arriva con la fase 3 (porting).
+Questo comando dell'Agentic Virtual Team non è ancora disponibile: arriva con la fase 3 (porting).
 Dillo all'utente con questa frase e non avviare agenti né script.

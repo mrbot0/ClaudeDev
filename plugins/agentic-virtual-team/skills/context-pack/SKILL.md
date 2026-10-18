@@ -47,10 +47,10 @@ Regole:
 |---|---|
 | Inizio flusso | costruisci la versione 1 |
 | Avvio di un agente | prepara la sua fetta |
-| Nuovi documenti o email letti | integra la sintesi, nuova versione, delta in bacheca |
+| Nuovi documenti o email letti | integra la sintesi, nuova versione, delta nel `summary` tramite il manager |
 | Approvazione di requisiti o architettura | integra le decisioni, nuova versione |
 | Fine di ogni wave | reindicizza il codice nuovo, nuova versione, delta |
-| Domanda di un agente | rispondi tramite bacheca o messaggio |
+| Domanda di un agente | rispondi nel `summary` tramite il manager |
 
 Ai punti di sincronizzazione ogni agente attivo confronta la versione che usa con quella corrente. Se è cambiata e il delta tocca il suo lavoro, la rilegge prima di proseguire.
 
@@ -70,7 +70,7 @@ Con `PARSER_MISSING` lo script ripiega sull'analisi semplificata: dichiaralo nel
 python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/pack-build.py" --root "${CLAUDE_PROJECT_DIR}" build --version <N>
 ```
 
-Lo script assembla la versione da sintesi, decisioni approvate, contratti, glossario e indice. Pubblica solo con esito `pass`. Poi annuncia la versione in bacheca (vedi il delta).
+Lo script assembla la versione da sintesi, decisioni approvate, contratti, glossario e indice. Pubblica solo con esito `pass`. Poi annuncia la versione nel `summary` "tramite il manager" (vedi il delta).
 
 ## Fette per agente
 
@@ -96,12 +96,12 @@ Confronta la versione nuova con la precedente:
 python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/delta.py" --root "${CLAUDE_PROJECT_DIR}" <N-1> <N>
 ```
 
-Lo script restituisce le differenze e gli agenti interessati. Scrivi in bacheca una voce con la versione, `delta_summary` e l'elenco `affected_agents`. Avvisa solo gli agenti interessati.
+Lo script restituisce le differenze e gli agenti interessati. Scrivi nel `summary` "tramite il manager" la versione, `delta_summary` e l'elenco `affected_agents`: il manager avvisa solo gli agenti interessati.
 
 ## Rispondere alle domande degli agenti
 
 1. Cerca la risposta nel pacchetto e nelle fonti, con la citazione.
-2. Se c'è, rispondi in bacheca o per messaggio con la citazione.
+2. Se c'è, rispondi nel `summary` "tramite il manager" con la citazione.
 3. Se non c'è, non inventarla: è una lacuna. Passa dal secondo turno di `context-intake` o, se i due criteri di `web-research-policy` sono veri, da una ricerca.
 4. Se due fonti si contraddicono, riporta entrambe e non scegliere.
 5. La risposta indica sempre la versione del pacchetto usata.

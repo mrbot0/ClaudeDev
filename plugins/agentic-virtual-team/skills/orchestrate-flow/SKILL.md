@@ -27,19 +27,44 @@ Se il comando indica già il flusso, la classificazione è fatta. Altrimenti usa
 - Se mescola più flussi (per esempio "aggiungi una funzione e rilascia"), esegui i flussi in sequenza e dichiaralo all'utente.
 - Flussi non presenti nel nucleo (`port`, `release`, `business`, `studio`, `mail`, `browser`): di' all'utente che non sono ancora disponibili e fermati.
 
-Prima del flusso, se manca `.team-memory/config/project.yaml`, inizializza la configurazione:
+**Disponibilità nel piano 1B.** `flow-profile.py` e `phase-gate.py` non sono ancora disponibili: arrivano con il piano 1C (sono in `tests/pending-scripts.yaml`). Finché mancano, un comando completo si ferma al primo gate: dichiaralo all'utente e fermati lì. Nessun gate vale come superato e non lo dichiari tu al posto dello script. Fino al primo gate lavori con le pagine di `references/flows/`.
+
+Prima del flusso, se manca `.team-memory/config/project.yaml`, inizializza la configurazione (quando `flow-profile.py` sarà disponibile; finché manca, dichiara che la configurazione non è stata creata):
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/orchestrate-flow/scripts/flow-profile.py" --root "${CLAUDE_PROJECT_DIR}" init
 ```
 
-Poi leggi il profilo del flusso e registralo in `stato/`:
+Poi leggi il profilo del flusso e registralo in `stato/` (finché lo script manca, prendi fasi e agenti dalla pagina del flusso e dichiara che le condizioni `when` non sono state valutate):
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/orchestrate-flow/scripts/flow-profile.py" --root "${CLAUDE_PROJECT_DIR}" <flusso>
 ```
 
-Il risultato elenca le fasi con le condizioni `when` già valutate. Una pagina per flusso, con fasi, agenti e punti di approvazione, è in `references/flows/`.
+Il risultato elencherà le fasi con le condizioni `when` già valutate. Una pagina per flusso, con fasi, agenti e punti di approvazione, è in `references/flows/`.
+
+## ID dei task e tipi di compito
+
+Gli ID dei task di fase sono l'ID della fase; il lavoro di wave usa `Wnn-Tnn`, i lavori di wave `Wnn-<nome>`. Più agenti della stessa fase condividono l'ID della fase (la coda distingue per agente e task).
+
+| Fase | ID task | Agente | `--task-type` |
+|---|---|---|---|
+| contesto | `contesto` | `ContextKnowledge` | `summarize` (`design` per il primo pacchetto di un progetto grande) |
+| contesto | `contesto` | `DocumentIngestion`, `DocumentSynthesis` | `summarize` |
+| requisiti | `requisiti` | `ProductLead` | `design` (`classify` se la fase è semplice) |
+| requisiti | `requisiti` | `RequirementsElicitation` | `design` |
+| requisiti | `requisiti` | `RequirementsQuality` | `review` |
+| architettura | `architettura` | `ArchitectureLead`, `ArchitectureModeling`, `APIDesign`, `DevilsAdvocate` | `design` |
+| piano | `piano` | `DevelopmentLead`, `WavePlanner` | `design` |
+| sviluppo | `Wnn-Tnn` | sviluppatori del piano di `DevelopmentLead` | `implement_from_plan`, `implement_with_design`, `integration`, `mechanical_edit`, `debug` come dice il piano |
+| sviluppo | `Wnn-review` | `QualityLead` e revisori | `review`, `review_small_diff`, `re_review`, `final_review` |
+| sviluppo | `Wnn-post-code` | `DependencyManager`, sicurezza e ricerca di bug | `review` |
+| accettazione | `accettazione` | `QualityLead` | `design` |
+| ogni fase | ID della fase | `DecisionScribe`, `ProjectReporter` | `summarize` |
+
+Tipi ammessi in `--task-type`: `mechanical_edit`, `implement_from_plan`, `implement_with_design`, `integration`, `debug`, `review`, `review_small_diff`, `re_review`, `design`, `final_review`, `summarize`, `classify`. Altri valori danno `TASK_TYPE_NOT_ALLOWED`.
+
+Nei flussi senza fasi numerate si usano gli stessi ID: `fix` lavora nella wave `W01` (sviluppatore `W01-T01`, revisioni `W01-review`, `DebuggingRCA` saltato perché non nel nucleo); `review` usa `contesto` per `ContextKnowledge` e `W01-review` per i revisori; `ingest-docs` usa `contesto`.
 
 ## Ciclo di una fase
 
@@ -63,7 +88,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/team-scheduler/scripts/scheduler.py" --root
 python "${CLAUDE_PLUGIN_ROOT}/skills/team-scheduler/scripts/scheduler.py" --root "${CLAUDE_PROJECT_DIR}" start --agent <Agente> --task <ID-task>
 ```
 
-4. **Lancia l'agente** con lo strumento `Agent`: `subagent_type: "agentic-virtual-team:<nome-agente>"` (nome in kebab-case, per esempio `agentic-virtual-team:development-lead`), `model: <alias restituito da start>` e un prompt con l'obiettivo di fase (o il brief del task) e il percorso della fetta di contesto dell'agente.
+4. **Lancia l'agente** con lo strumento `Agent`: `subagent_type: "agentic-virtual-team:<nome-agente>"` (nome in kebab-case, per esempio `agentic-virtual-team:development-lead`), `model: <alias restituito da start>` e un prompt che contiene: l'ID del task, `model` e `model_selection` restituiti da `scheduler.py start`, lo sha base (HEAD al lancio, da `git rev-parse HEAD`), la versione del contesto, l'obiettivo di fase (o il brief del task) e il percorso della fetta di contesto dell'agente.
 5. **Chiudi** con lo stato restituito dall'agente:
 
 ```
@@ -71,25 +96,49 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/team-scheduler/scripts/scheduler.py" --root
 ```
 
 6. **Piano di un responsabile.** Se il responsabile restituisce un piano di assegnazione, validalo (skill `lead-planning`) e metti in coda gli agenti del piano. Il responsabile ha già terminato: non resta attivo. Per la fase `sviluppo` il ciclo per task (avvio, revisione, giri di correzione, escalation) lo esegui tu nella sessione principale seguendo la skill `wave-execution`.
-7. **Contratti di stato.** `DONE`: prosegui. `DONE_WITH_CONCERNS`: leggi i dubbi; se toccano correttezza o ambito, risolvili prima di andare avanti, se sono osservazioni annotale. `NEEDS_CONTEXT`: fai preparare la fetta mancante a `ContextKnowledge` (se non è installato, vedi sotto) e rilancia lo stesso task con la procedura di rilancio di `team-scheduler` (`enqueue`, poi `start --model <modello precedente>`). `BLOCKED`: segui la gestione in `team-scheduler`.
+7. **Contratti di stato.** Dopo ogni agente leggi il `summary` (sezione "Leggere il summary"). `DONE`: prosegui. `DONE_WITH_CONCERNS`: leggi i dubbi; se toccano correttezza o ambito, risolvili prima di andare avanti, se sono osservazioni annotale. `NEEDS_CONTEXT` con un blocco di domande per l'utente: chiedi all'utente (un solo messaggio) e rilancia lo stesso agente con le risposte. `NEEDS_CONTEXT` per una fetta di contesto mancante: la prepara `ContextKnowledge` (se non è installato, vedi sotto) e poi rilanci lo stesso task. Ogni rilancio segue la procedura di `team-scheduler` (`enqueue`, poi `start --model <modello precedente>`). `BLOCKED`: segui la gestione in `team-scheduler`.
 8. **Chiusura di fase.** Avvia `DecisionScribe` (se installato) ed esegui il gate:
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/orchestrate-flow/scripts/phase-gate.py" --root "${CLAUDE_PROJECT_DIR}" <fase> [--wave <W>]
 ```
 
-Se il gate non dà `pass` non passare alla fase successiva.
+Se il gate non dà `pass` non passare alla fase successiva. Finché `phase-gate.py` non è disponibile (piano 1C) il comando si ferma qui: dichiara all'utente che il gate non è stato eseguito e non passare alla fase successiva. In futuro `phase-gate.py` restituirà l'esito del gate; mai trattarlo come superato senza `pass`.
+
+## Leggere il summary
+
+Dopo ogni agente leggi il `summary` e agisci prima di proseguire:
+
+- **Blocco di domande per l'utente** (stato `NEEDS_CONTEXT`): chiedi all'utente in un solo messaggio, poi rilancia lo stesso agente (`enqueue` e `start`) con le risposte nel prompt.
+- **Messaggi o annunci per altri agenti** ("tramite il manager"): copiali nei prompt degli agenti interessati. Non esiste ancora un comando per scrivere in bacheca (lacuna G8): non inventarne uno.
+- **Decisioni da registrare** riportate da agenti senza `Bash` (per esempio `DevilsAdvocate`): registrale tu con `memory.py decision-add` leggendo la voce da stdin:
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/team-protocol/scripts/memory.py" --root "${CLAUDE_PROJECT_DIR}" decision-add --type decision --file - <<'EOF'
+author: DevilsAdvocate
+status: active
+subject: obiezione-scalabilita
+decision: obiezione accettata, prova di carico prima della wave 2
+reason: obiezioni.md, obiezione 1
+impact: medium
+reversible: true
+EOF
+```
+
+- **`BLOCKED` con `ALREADY_CLAIMED`**: rimetti in coda l'agente con `enqueue --depends-on <task del titolare>`, così parte quando il titolare ha finito.
 
 ## Gate
 
 | Gate | Che cosa fai |
 |---|---|
-| `approval` | Fai preparare il messaggio a `ProjectReporter`, presentalo all'utente, registra la risposta (skill `user-checkpoint`). La fase resta in `gate` finché non c'è una risposta positiva. |
+| `approval` | `ProjectReporter` prepara il messaggio, crea la voce `APR` (`approval.py create`) e ne restituisce l'ID; tu non esegui `create`. Presenta il messaggio all'utente e registra la risposta con `approval.py record` su quell'ID (skill `user-checkpoint`). La fase resta in `gate` finché non c'è una risposta positiva. |
 | `notification` | Presenta il messaggio all'utente e prosegui. |
 | `wave_exit` | Controllo di uscita della wave (skill `wave-exit-gate`). |
 | `none` | Nessun controllo oltre ai passi chiusi. |
 
 Codici di `phase-gate.py`: `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE`. Un gate `not_run` o `error` non vale mai come `pass`: dichiaralo all'utente.
+
+**Approvazione negativa** (`APPROVAL_NEGATIVE`, o risposta `reject`): registra `reject` con le note dell'utente (`approval.py record --answer reject --notes "<note>"`), rilancia il responsabile di fase (e gli agenti che hanno prodotto il lavoro) con le note nel prompt, fai emettere a `ProjectReporter` una nuova `APR` e presentala. Nel frattempo non avviare mai la fase successiva.
 
 ## Presentare all'utente
 
@@ -138,7 +187,7 @@ Riparti dal primo passo non completato: un task con `complete` nel registro non 
 | `flow-profile.py init` | crea `.team-memory/config/` da modelli in un progetto nuovo | n/d |
 | `phase-gate.py <fase> [--wave W]` | esito del gate di fase e motivi | `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE` |
 
-Se uno script manca o dà `not_run`, dichiaralo nel report: non è mai un successo.
+Nel piano 1B `flow-profile.py` e `phase-gate.py` non sono ancora disponibili (piano 1C). Se uno script manca o dà `not_run`, dichiaralo nel report: non è mai un successo.
 
 ## Riferimenti
 

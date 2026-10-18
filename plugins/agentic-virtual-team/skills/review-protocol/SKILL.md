@@ -61,11 +61,35 @@ duplicate_of: null
 
 **Nessun rilievo senza prova**: `evidence` è obbligatoria, e `file:riga` anche.
 
-Prepara il file YAML del rilievo con un here-document di `Bash` in un file temporaneo, poi:
+Passa il rilievo YAML direttamente a `findings.py add` con un here-document di `Bash`: `--file -` legge da stdin (UTF-8), senza file temporanei. `findings.py` arriva con il piano 1C e deve accettare `--file -` come `memory.py`; `add` valida il rilievo prima di scriverlo.
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" validate <rilievo.yaml>
-python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" add --file <rilievo.yaml>
+python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" add --file - <<'EOF'
+schema_version: 1
+type: finding
+level: project
+author: SecuritySAST
+created: 2026-10-17T20:02:00+02:00
+reviewer: SecuritySAST
+wave: W03
+task: W03-T02
+severity: important
+category: injection
+file: src/ordini/repository.py
+line: 88
+evidence: "Query costruita concatenando order_id (semgrep: python.lang.security.audit.formatted-sql-query)"
+tool_result: "semgrep:rule-id"
+suggested_fix: "Usare parametri della query"
+confidence: 0.9
+status: open
+resolution: null
+duplicate_of: null
+EOF
+```
+
+Per elencare i rilievi di un task:
+
+```
 python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" list --task <ID-task> --status open
 ```
 
@@ -115,7 +139,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/dedupe-findings.py"
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `findings.py add --file rilievo.yaml` | registra il rilievo e restituisce l'ID `FND-n` | `EVIDENCE_MISSING`, `LOCATION_MISSING`, `SEVERITY_INVALID` |
+| `findings.py add --file rilievo.yaml` (`-` = stdin) | registra il rilievo e restituisce l'ID `FND-n` | `EVIDENCE_MISSING`, `LOCATION_MISSING`, `SEVERITY_INVALID` |
 | `findings.py validate <file>` | valida il formato del rilievo | `EVIDENCE_MISSING`, `LOCATION_MISSING`, `SEVERITY_INVALID` |
 | `findings.py list --task T [--status S]` | elenca i rilievi del task | n/d |
 | `findings.py set-status --id FND-n --status S --resolution R` | cambia lo stato (responsabile) | n/d |

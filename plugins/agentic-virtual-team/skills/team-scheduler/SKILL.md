@@ -114,10 +114,10 @@ Mostra gli agenti attivi, la coda, i posti liberi e i limiti. Se `next` restitui
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `scheduler.py enqueue --agent A --task T --task-type K --priority P [--depends-on T1,T2] [--reason S]` | aggiunge alla coda (con lock) | `UNKNOWN_AGENT`, `DEPENDENCY_CYCLE`, `STATE_LOCKED` |
-| `scheduler.py next [--max N]` | anteprima, nessuna scrittura: `batch` di `{agent, task, model, model_selection}` | `FLOW_HALTED` (avviso) |
-| `scheduler.py start --agent A --task T [--model M --selection MSEL-n]` | sposta da coda ad attivi; senza `--model` sceglie e registra il modello | `LIMIT_REACHED`, `ALREADY_ACTIVE`, `DEPENDENCY_PENDING`, `STATE_LOCKED` |
-| `scheduler.py done --agent A --task T --status S` | sposta in `done`, sblocca i dipendenti | `STATE_LOCKED` |
+| `scheduler.py enqueue --agent A --task T --task-type K --priority P [--depends-on T1,T2] [--reason S]` | aggiunge alla coda (con lock) | `UNKNOWN_AGENT`, `TASK_TYPE_NOT_ALLOWED`, `ALREADY_ACTIVE` (già in coda o attivo), `DEPENDENCY_CYCLE`, `STATE_LOCKED` |
+| `scheduler.py next [--max N]` | anteprima, nessuna scrittura: `batch` di `{agent, task, task_type, model, msel}` (`msel` è la scelta proposta, non ancora registrata) | `FLOW_HALTED` (avviso) |
+| `scheduler.py start --agent A --task T [--model M --selection MSEL-n]` | sposta da coda ad attivi; senza `--model` sceglie e registra il modello | `NOT_QUEUED`, `FLOW_HALTED`, `ARGS_INVALID`, `DEPENDENCY_PENDING`, `LIMIT_REACHED`, `STATE_LOCKED` |
+| `scheduler.py done --agent A --task T --status S` | sposta in `done`, sblocca i dipendenti | `NOT_ACTIVE`, `STATE_LOCKED` |
 | `scheduler.py cancel --agent A --task T --reason S` | toglie dalla coda, registra in `cancelled` | `DEPENDENTS_BLOCKED` (avviso) |
 | `scheduler.py status` | coda, attivi, posti liberi, limiti | n/d |
 | `model-select.py select --agent A --task T --task-type K [--fix-round N --previous-model M] [--hint +1/-1 --hint-reason S]` | voce `MSEL` completa, scritta in `stato/modelli/` | `TASK_TYPE_NOT_ALLOWED`, `RANGE_VIOLATION`, `SIGNAL_UNAVAILABLE` |

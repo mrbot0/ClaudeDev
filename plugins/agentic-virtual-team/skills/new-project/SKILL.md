@@ -17,5 +17,5 @@ Quando l'utente digita `/agentic-virtual-team:new-project` per creare un softwar
    Se `$ARGUMENTS` è vuoto, chiedi all'utente una sola domanda per ottenere la richiesta.
 3. Note del comando:
 - Parti sempre dalla Fase 0, anche se la descrizione sembra completa.
-- Se il progetto non ha configurazione (manca `.team-memory/config/project.yaml`), esegui prima `flow-profile.py init` come descritto in `orchestrate-flow`.
+- Se il progetto non ha configurazione (manca `.team-memory/config/project.yaml`), esegui prima `flow-profile.py init` come descritto in `orchestrate-flow` (nel piano 1B lo script non c'è ancora: dichiaralo e, come per ogni gate, fermati dove `orchestrate-flow` dice).
 - Le approvazioni obbligatorie del flusso restano all'utente: non le deduci.

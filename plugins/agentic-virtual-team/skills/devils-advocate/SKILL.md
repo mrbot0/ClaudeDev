@@ -33,7 +33,7 @@ Una obiezione senza la prova che la risolverebbe non si consegna.
 
 ## Il file delle obiezioni
 
-Scrivi `obiezioni.md` con 3-5 obiezioni ordinate per gravità, dalla più grave. Il file contiene solo le obiezioni, con in testa la proposta esaminata (nome e versione).
+Scrivi il file in `.team-memory/progetto/architettura/obiezioni.md` (salvo un altro percorso nel prompt) con 3-5 obiezioni ordinate per gravità, dalla più grave. Il file contiene solo le obiezioni, con in testa la proposta esaminata (nome e versione).
 
 ## Limiti
 
