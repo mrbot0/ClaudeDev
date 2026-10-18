@@ -104,11 +104,26 @@ def _runs_after(entry: dict, agent: str, task: str, last_complete: datetime | No
     return last_complete is None or started >= last_complete
 
 
+def _requirements(wave: waves.Wave) -> list[str]:
+    """Requisiti del frontmatter e di ogni task, senza doppioni e nell'ordine."""
+    reqs = [str(r) for r in wave.meta.get("requirements") or []]
+    for task in wave.tasks.values():
+        reqs.extend(task.requirements)
+    return list(dict.fromkeys(reqs))
+
+
 def check(root: Path, wave_id: str) -> list[Detail]:
-    """Condizioni di uscita non soddisfatte, nell'ordine dei codici di 01 sezione 3.10."""
+    """Condizioni di uscita non soddisfatte, nell'ordine dei codici di 01 sezione 3.10.
+
+    Prima vengono i task malformati del file di wave (WAVE_INVALID), che non chiudono mai il gate.
+    """
     wave = waves.parse_wave(waves.find_wave(root, wave_id))
+    invalid = [_detail("WAVE_INVALID", f"{t.id}: {'; '.join(t.problems)}", t.id)
+               for t in wave.tasks.values() if t.problems]
     not_complete, tests_failing, last_complete = _task_details(
         ledger.read(root, wave_id), list(wave.tasks))
+    if not wave.tasks:
+        not_complete.append(_detail("TASK_NOT_COMPLETE", "nessun task nel file di wave", wave_id))
     tool_failing, tool_not_run = _tool_details(root, wave_id)
     blocking = [_detail(
         "OPEN_BLOCKING_FINDING",
@@ -116,6 +131,6 @@ def check(root: Path, wave_id: str) -> list[Detail]:
         f["id"]) for f in findings.blocking(findings.load(root), wave=wave_id)]
     refs = trace.requirement_refs(root)
     uncovered = [_detail("REQ_NOT_COVERED", f"{req} non compare in nessun file di test", req)
-                 for req in wave.meta.get("requirements") or [] if req not in refs]
-    return (not_complete + tests_failing + tool_failing + blocking + uncovered + tool_not_run
+                 for req in _requirements(wave) if req not in refs]
+    return (invalid + not_complete + tests_failing + tool_failing + blocking + uncovered + tool_not_run
             + _post_code_details(root, wave_id, last_complete))

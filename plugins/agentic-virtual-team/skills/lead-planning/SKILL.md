@@ -80,4 +80,4 @@ Restituisci il contratto di stato come dice `team-protocol`: `task` è l'ID dell
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `validate-assignment.py validate <piano.yaml> --lead L` | controlla agenti, gruppi, tipi di compito, cicli, file disgiunti, criteri di fine | `AGENT_UNKNOWN`, `AGENT_NOT_IN_GROUP`, `TASK_TYPE_NOT_ALLOWED`, `DEPENDENCY_CYCLE`, `FILE_OVERLAP_PARALLEL`, `MISSING_DONE_WHEN`, `PLAN_INVALID` (file assente, YAML non valido, campi mancanti, `lead` diverso, ID ripetuto) |
+| `validate-assignment.py validate <piano.yaml> --lead L` | controlla agenti, gruppi, tipi di compito, cicli, file disgiunti, criteri di fine | `AGENT_UNKNOWN`, `AGENT_NOT_IN_GROUP`, `TASK_TYPE_NOT_ALLOWED`, `DEPENDENCY_CYCLE`, `FILE_OVERLAP_PARALLEL`, `MISSING_DONE_WHEN`, `PLAN_INVALID` (file assente, YAML non valido, campi mancanti, `lead` diverso, ID ripetuto, problemi del task nel file di wave) |

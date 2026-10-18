@@ -132,3 +132,13 @@ def test_cli(root, run_script):
     bad.write_text("a: [", encoding="utf-8")
     code, out = run_script(SCRIPT, "validate", str(bad), "--lead", "DevelopmentLead")
     assert code == 1 and out["details"][0]["code"] == "PLAN_INVALID"
+
+
+def test_wave_task_problems_are_plan_invalid(root):
+    path = root / "docs" / "waves" / FIXTURE.name
+    path.write_text(FIXTURE.read_text(encoding="utf-8").replace(
+        "* **File:** crea `src/ordini/elenco.py`; modifica `src/ordini/router.py`; "
+        "test `tests/ordini/test_elenco.py`", "* **File:** da definire"), encoding="utf-8")
+    details = assignments.validate(root, make_plan(), "DevelopmentLead")
+    assert [(d.code, d.where) for d in details] == [("PLAN_INVALID", "W03-T01")]
+    assert "campo File senza percorsi" in details[0].message

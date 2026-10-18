@@ -53,10 +53,11 @@ Un ruling attivo `salto:sviluppo:<Agente>` vale come passo eseguito (agente non 
 
 | Codice | Significato | Che cosa fai |
 |---|---|---|
-| `TASK_NOT_COMPLETE` | un task non ha `complete` nel registro | completa o ripara il task, poi rivaluta |
+| `WAVE_INVALID` | il file di wave è malformato (titolo `###` con ID di task fuori formato, `requirements` non elenco) o un task ha problemi (campi mancanti, `File` senza percorsi) | fai correggere il file di wave a chi l'ha scritto, poi rivaluta |
+| `TASK_NOT_COMPLETE` | un task non ha `complete` nel registro, o il file di wave non ha task | completa o ripara il task, poi rivaluta |
 | `TESTS_FAILING` | i test della wave non sono verdi | ciclo di correzione sul task che li rompe |
 | `OPEN_BLOCKING_FINDING` | un rilievo critico o importante è aperto | correggilo o parcheggialo con ruling |
-| `REQ_NOT_COVERED` | un requisito della wave non ha test | aggiungi un task di test |
+| `REQ_NOT_COVERED` | un requisito della wave (frontmatter o `Requisiti` di un task) non ha test | aggiungi un task di test |
 | `REQUIRED_TOOL_NOT_RUN` | uno strumento richiesto non è girato | eseguilo; se manca nell'ambiente, la wave non passa |
 | `POST_CODE_STEP_MISSING` | sicurezza o bug hunting non sono stati eseguiti dopo il codice | esegui il passo mancante |
 
@@ -68,4 +69,4 @@ Se lo script manca o dà `not_run`, dichiaralo: la wave non è chiusa.
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `wave-gate.py check --wave W` | verifica le condizioni di uscita della wave | `TASK_NOT_COMPLETE`, `TESTS_FAILING`, `OPEN_BLOCKING_FINDING`, `REQ_NOT_COVERED`, `REQUIRED_TOOL_NOT_RUN`, `POST_CODE_STEP_MISSING` |
+| `wave-gate.py check --wave W` | verifica le condizioni di uscita della wave | `WAVE_INVALID`, `TASK_NOT_COMPLETE`, `TESTS_FAILING`, `OPEN_BLOCKING_FINDING`, `REQ_NOT_COVERED`, `REQUIRED_TOOL_NOT_RUN`, `POST_CODE_STEP_MISSING` |

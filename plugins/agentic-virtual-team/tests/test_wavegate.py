@@ -235,3 +235,43 @@ def test_trace_refs_excludes_dirs(tmp_path):
     refs = trace.requirement_refs(tmp_path)
     assert set(refs) == {"NFR-0002", "REQ-0003"}
     assert refs["REQ-0003"] == ["test_y.py"]
+
+
+def _write_wave(root, text):
+    path = root / "docs" / "waves" / "wave-03-ordini.md"
+    path.write_text(text, encoding="utf-8")
+
+
+def test_zero_task_wave_fails(green):
+    _write_wave(green, "---\ntype: wave\nid: W03\nrequirements: [REQ-0010]\n---\n"
+                       "## Obiettivo\nNiente task.\n")
+    details = wavegate.check(green, "W03")
+    assert [(d.code, d.where) for d in details] == [("TASK_NOT_COMPLETE", "W03")]
+    assert details[0].message == "nessun task nel file di wave"
+
+
+def test_task_problems_are_wave_invalid(green):
+    text = FIXTURE.read_text(encoding="utf-8").replace(
+        "* **File:** crea `src/ordini/elenco.py`; modifica `src/ordini/router.py`; "
+        "test `tests/ordini/test_elenco.py`", "* **File:** da definire")
+    _write_wave(green, text)
+    details = wavegate.check(green, "W03")
+    assert [(d.code, d.where, d.severity) for d in details] == \
+        [("WAVE_INVALID", "W03-T01", "error")]
+    assert "campo File senza percorsi" in details[0].message
+
+
+def test_task_requirement_not_in_frontmatter_must_be_covered(green):
+    text = FIXTURE.read_text(encoding="utf-8").replace(
+        "- **Requisiti:** REQ-0012", "- **Requisiti:** REQ-0012, REQ-0099")
+    _write_wave(green, text)
+    assert [(d.code, d.where) for d in wavegate.check(green, "W03")] == \
+        [("REQ_NOT_COVERED", "REQ-0099")]
+
+
+def test_malformed_heading_fails_the_gate(green, run_script):
+    text = FIXTURE.read_text(encoding="utf-8").replace("### W03-T01 — Elenco ordini",
+                                                       "### W03-T01 Elenco ordini")
+    _write_wave(green, text)
+    code, res = run_script(SCRIPT, "--root", str(green), "check", "--wave", "W03")
+    assert code == 1 and res["details"][0]["code"] == "WAVE_INVALID"

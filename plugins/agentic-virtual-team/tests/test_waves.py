@@ -135,3 +135,30 @@ def test_parse_index(tmp_path):
     waves.mkdir(parents=True)
     shutil.copy(FIXTURES / "00-indice.md", waves / "00-indice.md")
     assert parse_index(tmp_path)["waves"] == ["W01", "W02", "W03"]
+
+
+@pytest.mark.parametrize("heading", ["### W01-T01 Elenco ordini", "### W01-T01",
+                                     "### Task W01-T01: Elenco"])
+def test_malformed_task_heading_is_invalid(tmp_path, heading):
+    p = _wave(tmp_path, f"## Task\n{heading}\n- **Agente:** BackendEngineer\n")
+    with pytest.raises(AvtError) as exc:
+        parse_wave(p)
+    assert exc.value.code == "WAVE_INVALID" and exc.value.status == "fail"
+    assert heading in exc.value.message
+
+
+@pytest.mark.parametrize("value", ["REQ-0001", "{a: 1}", "5"])
+def test_requirements_not_a_list_is_invalid(tmp_path, value):
+    p = _wave(tmp_path, "", f"type: wave\nid: W01\nrequirements: {value}")
+    with pytest.raises(AvtError) as exc:
+        parse_wave(p)
+    assert exc.value.code == "WAVE_INVALID" and "requirements" in exc.value.message
+
+
+def test_file_line_without_paths_is_a_problem(tmp_path):
+    p = _wave(tmp_path, "### W01-T01: Senza percorsi\n"
+                        "- **Agente:** BackendEngineer\n"
+                        "- **File:** da definire\n"
+                        "- **Interfacce:**\n  - Produce: `f()`\n"
+                        "- **Requisiti:** REQ-0001\n")
+    assert parse_wave(p).tasks["W01-T01"].problems == ["campo File senza percorsi"]

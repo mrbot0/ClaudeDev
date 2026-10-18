@@ -161,6 +161,8 @@ def validate(root: Path, plan: dict, lead: str) -> list[Detail]:
                     details.append(_err(exc.code, exc.message, str(plan["wave"])))
             if wave is not None and task in wave.tasks:
                 files_by_task[task] = wave.tasks[task].files
+                details.extend(_err("PLAN_INVALID", f"Task {task} nel file di wave: {problem}", task)
+                               for problem in wave.tasks[task].problems)
 
     for comp in _cycles(graph):
         details.append(_err("DEPENDENCY_CYCLE", f"Ciclo di dipendenze: {' -> '.join(comp)}",

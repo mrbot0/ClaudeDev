@@ -11,6 +11,7 @@ WAVE_ID = re.compile(r"^W\d{2,}$")
 TASK_TITLE = re.compile(r"^###\s+(W\d{2,}-T\d{2,})\s*[:\-–—]\s*(.+?)\s*$")
 _SECTION_TITLE = re.compile(r"^##(?!#)\s+(.+?)\s*$")
 _ANY_HEADING = re.compile(r"^#{2,3}(?!#)\s")
+_TASK_ID_HEADING = re.compile(r"^###(?!#)\s.*\bW\d{2,}-T\d{2,}\b")
 _FIELD_LINE = re.compile(r"^(\s*)[-*]\s+\*\*(.+?):\*\*\s*(.*)$")
 _BULLET = re.compile(r"^(\s*)[-*]\s+(.*)$")
 _IFACE_ITEM = re.compile(r"^(Usa|Produce):\s*(.*)$")
@@ -93,6 +94,7 @@ def _parse_files(value: str, task: Task) -> None:
 def _parse_task(task_id: str, title: str, lines: list[str]) -> Task:
     task = Task(id=task_id, title=title, text="\n".join(lines).rstrip())
     seen: set[str] = set()
+    file_without_paths = False
     iface_indent = None  # indentazione del punto elenco "Interfacce:" quando è aperto
     kind = None  # "uses" | "produces" della voce "Usa:"/"Produce:" corrente
     kind_indent = 0
@@ -120,12 +122,17 @@ def _parse_task(task_id: str, title: str, lines: list[str]) -> Task:
         if name == "Agente":
             task.agent = value.split("·")[0].strip() or None
         elif name == "File":
+            before = len(task.files)
             _parse_files(value, task)
+            if len(task.files) == before:
+                file_without_paths = True
         elif name == "Requisiti":
             task.requirements = _REQ_ID.findall(value)
         elif name == "Interfacce":
             iface_indent, kind = len(fm.group(1)), None
     task.problems = [f"campo {f} mancante" for f in _REQUIRED_FIELDS if f not in seen]
+    if file_without_paths:
+        task.problems.append("campo File senza percorsi")
     return task
 
 
@@ -138,6 +145,10 @@ def parse_wave(path: Path) -> Wave:
     wave_id = meta.get("id")
     if not isinstance(wave_id, str) or not WAVE_ID.match(wave_id):
         raise _invalid(f"{path}: il campo 'id' deve avere la forma Wnn")
+    requirements = meta.get("requirements")
+    if requirements is not None and not isinstance(requirements, list):
+        raise _invalid(f"{path}: il campo 'requirements' deve essere un elenco, "
+                       f"non {requirements!r}")
     wave = Wave(path=path, meta=meta, id=wave_id)
 
     section: str | None = None
@@ -160,6 +171,9 @@ def parse_wave(path: Path) -> Wave:
 
     for line in body.splitlines():
         title = TASK_TITLE.match(line)
+        if title is None and _TASK_ID_HEADING.match(line):
+            raise _invalid(f"{path}: titolo di task non valido {line.strip()!r}: "
+                           f"atteso '### Wnn-Tnn — Titolo' (separatore : - – —)")
         sec = _SECTION_TITLE.match(line)
         if title or sec:
             close_section()
