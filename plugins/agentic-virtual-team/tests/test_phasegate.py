@@ -174,3 +174,48 @@ def test_cli_phase_unknown_and_pass(project_root, run_script):
     code, out = run_script(SCRIPT, "contesto")
     assert code == 0 and out["status"] == "pass" and out["gate"] == "none"
     assert set(out) >= {"gate", "required", "done", "runtime"}
+
+
+LATER = "2026-11-20T10:00:00+02:00"
+
+
+def _done_at(root, agent, task, finished):
+    from avt import scheduler
+    state = scheduler._load(root)
+    state["done"].append({"agent": agent, "task": task, "status": "DONE", "model": "sonnet",
+                          "started": finished, "finished": finished})
+    scheduler._save(root, state)
+
+
+def test_rerecorded_flow_ignores_previous_run(project_root, tmp_path, monkeypatch):
+    agents = ["ProductLead", "RequirementsElicitation", "RequirementsQuality", "DecisionScribe"]
+    _record(project_root, "new-project")
+    _all_done(project_root, agents, "requisiti")
+    old = _apr(project_root, tmp_path, "requisiti", answer="A")
+    assert _codes(project_root, "requisiti") == []
+    monkeypatch.setenv("AVT_NOW", LATER)
+    flows.record(project_root, "new-project", {},
+                 flows.resolve(project_root, "new-project", {}))
+    assert _codes(project_root, "requisiti") == \
+        [("STEP_NOT_DONE", a) for a in agents] + [("APPROVAL_PENDING", None)]
+    assert approvals.latest(project_root, "requisiti")["id"] == old
+    assert approvals.latest(project_root, "requisiti",
+                            since=__import__("avt.clock").clock.parse_iso(LATER)) is None
+    for agent in agents:
+        _done_at(project_root, agent, "requisiti", LATER)
+    new = _apr(project_root, tmp_path, "requisiti", answer="A")
+    assert _codes(project_root, "requisiti") == []
+    assert new != old
+
+
+def test_rerecorded_flow_ignores_previous_wave_steps(project_root, monkeypatch):
+    _record(project_root, "fix")
+    _, extra = phasegate.check(project_root, "sviluppo", "W01")
+    for agent in extra["required"]:
+        _done(project_root, agent, "W01-T01")
+    _, extra = phasegate.check(project_root, "sviluppo", "W01")
+    assert extra["done"] == extra["required"] and extra["required"]
+    monkeypatch.setenv("AVT_NOW", LATER)
+    flows.record(project_root, "fix", {}, flows.resolve(project_root, "fix", {}))
+    _, extra = phasegate.check(project_root, "sviluppo", "W01")
+    assert extra["done"] == []

@@ -32,15 +32,39 @@ def _load(root: Path) -> dict:
         raise AvtError("STATE_CORRUPT", f"budget.json illeggibile: {exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.setdefault("usage", []), list):
         raise AvtError("STATE_CORRUPT", "budget.json: formato non valido.")
+    for i, u in enumerate(data["usage"]):
+        _check_usage(i, u)
     return data
+
+
+def _check_usage(i: int, u) -> None:
+    if not isinstance(u, dict):
+        raise AvtError("STATE_CORRUPT", f"budget.json: usage[{i}] non è una mappa.")
+    tokens = u.get("tokens")
+    if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
+        raise AvtError("STATE_CORRUPT",
+                       f"budget.json: usage[{i}].tokens deve essere un intero >= 0, "
+                       f"non {tokens!r}.")
+    try:
+        clock.parse_iso(str(u.get("at")))
+    except AvtError:
+        raise AvtError("STATE_CORRUPT",
+                       f"budget.json: usage[{i}].at non è una data ISO 8601 con fuso: "
+                       f"{u.get('at')!r}.") from None
+
+
+def _run_usage(root: Path, data: dict) -> list[dict]:
+    """Le voci dell'esecuzione corrente: dal `recorded` del flusso, tutte se non c'è flusso."""
+    since = flows.run_start(root)
+    return [u for u in data["usage"] if clock.at_or_after(u["at"], since)]
 
 
 def _percent(total: int, limit: int) -> float:
     return round(total * 100 / limit, 1) if limit > 0 else 0.0
 
 
-def _total(data: dict) -> int:
-    return sum(int(u.get("tokens", 0)) for u in data["usage"])
+def _total(usage: list[dict]) -> int:
+    return sum(u["tokens"] for u in usage)
 
 
 def _wave_or_none(task: str) -> str | None:
@@ -83,7 +107,7 @@ def add(root: Path, agent: str, task: str, tokens: int, model: str | None) -> di
     with file_lock(path):
         data = _load(root)
         data["usage"].append(entry)
-        total = _total(data)
+        total = _total(_run_usage(root, data))
         percent = _percent(total, limit)
         out = {"schema_version": SCHEMA_VERSION, "usage": data["usage"], "total": total,
                "budget": limit, "percent": percent, "tight": percent >= TIGHT_PERCENT}
@@ -93,7 +117,7 @@ def add(root: Path, agent: str, task: str, tokens: int, model: str | None) -> di
 
 
 def status(root: Path) -> dict:
-    total = _total(_load(root))
+    total = _total(_run_usage(root, _load(root)))
     limit = int(_params(root)["budget.run_max_tokens"])
     percent = _percent(total, limit)
     return {"total": total, "budget": limit, "percent": percent,
@@ -102,12 +126,12 @@ def status(root: Path) -> dict:
 
 def report(root: Path, phase: str | None, wave: str | None) -> dict:
     out: dict = {"by_agent": {}, "by_model": {}, "by_phase": {}, "total": 0}
-    for u in _load(root)["usage"]:
+    for u in _run_usage(root, _load(root)):
         if phase is not None and u.get("phase") != phase:
             continue
         if wave is not None and u.get("wave") != wave:
             continue
-        n = int(u.get("tokens", 0))
+        n = u["tokens"]
         for key, value in (("by_agent", u.get("agent")), ("by_model", u.get("model")),
                            ("by_phase", u.get("phase"))):
             label = value or UNKNOWN_KEY
@@ -119,7 +143,7 @@ def report(root: Path, phase: str | None, wave: str | None) -> dict:
 def _average_by_agent(root: Path) -> dict[str, int]:
     sums: dict[str, list[int]] = {}
     for u in _load(root)["usage"]:
-        sums.setdefault(u.get("agent"), []).append(int(u.get("tokens", 0)))
+        sums.setdefault(u.get("agent"), []).append(u["tokens"])
     return {a: round(sum(v) / len(v)) for a, v in sums.items() if v}
 
 

@@ -2,6 +2,7 @@
 
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 
 from avt import clock, config, paths
@@ -193,9 +194,13 @@ def load_profiles(root: Path) -> dict:
     return out
 
 
-def _load_project_or_empty(root: Path) -> dict:
+def load_project_or_empty(root: Path) -> dict:
+    """`config/project.yaml` letto, oppure `{}` se il file non c'è."""
     path = paths.area_path(root, "config") / "project.yaml"
     return config.load_yaml(path) if path.is_file() else {}
+
+
+_load_project_or_empty = load_project_or_empty
 
 
 def resolve(root: Path, flow: str, facts: dict[str, str]) -> dict:
@@ -203,7 +208,7 @@ def resolve(root: Path, flow: str, facts: dict[str, str]) -> dict:
     profiles = load_profiles(root)
     if flow not in profiles:
         raise AvtError("FLOW_UNKNOWN", f"Flusso non disponibile nel nucleo: {flow}", status="fail")
-    project = _load_project_or_empty(root)
+    project = load_project_or_empty(root)
     phases, skipped = [], []
     for phase in profiles[flow]["phases"]:
         steps = []
@@ -243,6 +248,25 @@ def load_recorded(root: Path) -> dict:
     if not isinstance(data, dict):
         raise AvtError("CONFIG_INVALID", f"{path}: attesa una mappa.")
     return data
+
+
+def recorded_at(recorded: dict) -> datetime:
+    """Inizio del flusso registrato (campo `recorded` di stato/flusso.json)."""
+    try:
+        return clock.parse_iso(str(recorded.get("recorded")))
+    except AvtError as exc:
+        raise AvtError("CONFIG_INVALID",
+                       f"stato/flusso.json: campo 'recorded' non valido: {exc.message}") from None
+
+
+def run_start(root: Path) -> datetime | None:
+    """Inizio dell'esecuzione corrente (flusso registrato), oppure None se non c'è un flusso."""
+    try:
+        return recorded_at(load_recorded(root))
+    except AvtError as exc:
+        if exc.code == "FLOW_NOT_RECORDED":
+            return None
+        raise
 
 
 def project_slug(root: Path) -> str:

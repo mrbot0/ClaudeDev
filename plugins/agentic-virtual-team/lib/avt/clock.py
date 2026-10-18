@@ -32,3 +32,16 @@ def iso(dt: datetime) -> str:
     if dt.tzinfo is None:
         raise AvtError("SCHEMA_INVALID", "data/ora senza fuso orario")
     return dt.replace(microsecond=0).isoformat()
+
+
+def at_or_after(value, since: datetime | None) -> bool:
+    """`value` (ISO 8601) non è precedente a `since`; True se `since` è None.
+
+    Un orario illeggibile o assente non è mai "dopo": la voce non conta.
+    """
+    if since is None:
+        return True
+    try:
+        return parse_iso(str(value)) >= since
+    except AvtError:
+        return False

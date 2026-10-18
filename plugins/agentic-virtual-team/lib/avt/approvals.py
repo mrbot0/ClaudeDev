@@ -1,5 +1,6 @@
 """Approvazioni e notifiche (`APR`) in stato/approvazioni/, formato 3.10 del file 00."""
 
+from datetime import datetime
 from pathlib import Path
 
 from avt import clock
@@ -130,7 +131,12 @@ def is_approved(root: Path, phase: str) -> bool:
                for m in _all(root))
 
 
-def latest(root: Path, phase: str, kind: str = "approval") -> dict | None:
-    """L'`APR` della fase e del tipo con ID più alto (frontmatter), oppure None."""
-    found = [m for m in _all(root) if m.get("phase") == phase and m.get("kind") == kind]
+def latest(root: Path, phase: str, kind: str = "approval",
+           since: datetime | None = None) -> dict | None:
+    """L'`APR` della fase e del tipo con ID più alto (frontmatter), oppure None.
+
+    Con `since` contano solo le `APR` con `created` non precedente (esecuzione corrente).
+    """
+    found = [m for m in _all(root) if m.get("phase") == phase and m.get("kind") == kind
+             and clock.at_or_after(m.get("created"), since)]
     return max(found, key=lambda m: str(m.get("id")), default=None)

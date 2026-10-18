@@ -31,6 +31,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/budget-control/scripts/budget.py" --root "$
 
 `--model <modello>` è facoltativo: se manca vale il modello registrato dallo scheduler per quell'agente e quel task. Il comando riscrive `stato/budget.json` e ricalcola `tight`, che vale `true` dall'80% del budget (`budget.run_max_tokens`) e che `model-select.py` legge. Se lo strumento non restituisce i token, dichiaralo nel riepilogo di fase: il consuntivo è incompleto.
 
+Il budget vale per esecuzione registrata: con un flusso in `stato/flusso.json` `add`, `report` e `check` contano solo le voci con `at` non precedente al suo `recorded` (le voci delle esecuzioni precedenti restano nel file e servono solo alle medie di `estimate`); senza flusso registrato contano tutte. Una voce di `budget.json` con `tokens` che non è un intero >= 0 o con `at` non valido è `STATE_CORRUPT` (`error`).
+
 ## Consuntivo
 
 ```
@@ -66,4 +68,4 @@ Restituisce `tight: true/false` e la percentuale consumata. `tight` è il segnal
 | `budget.py add --agent A --task T --tokens N [--model M]` | registra il consumo di un agente e ricalcola `tight` | `ARGS_INVALID` (token negativi), `UNKNOWN_AGENT` |
 | `budget.py estimate --flow F` | stima per fase dai profili e dalle medie storiche | `NO_HISTORY` (stima di default dichiarata) |
 | `budget.py report [--phase F] [--wave W]` | consumo per agente, modello, fase | n/d |
-| `budget.py check` | `tight: true/false` e percentuale consumata | `BUDGET_WARNING` (80% o più), `BUDGET_EXCEEDED` |
+| `budget.py check` | `tight: true/false` e percentuale consumata | `BUDGET_WARNING` (80% o più), `BUDGET_EXCEEDED`, `STATE_CORRUPT` |

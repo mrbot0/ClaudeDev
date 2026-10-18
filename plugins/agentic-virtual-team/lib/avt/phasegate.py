@@ -1,7 +1,8 @@
 """Gate di fase (file 01 sezione 2.1, decisione E5)."""
+from datetime import datetime
 from pathlib import Path
 
-from . import approvals, findings, flows, scheduler, trace, wavegate
+from . import approvals, clock, findings, flows, scheduler, trace, wavegate
 from .errors import AvtError
 from .result import Detail
 
@@ -38,7 +39,7 @@ def _effective_gate(root: Path, phase: dict, facts: dict) -> tuple[str, list[Det
     if gate == "none" or not when:
         return gate, []
     try:
-        value = flows.evaluate(when, flows._load_project_or_empty(root), facts)
+        value = flows.evaluate(when, flows.load_project_or_empty(root), facts)
     except AvtError as exc:
         if exc.code != "CONDITION_INVALID":
             raise
@@ -46,11 +47,12 @@ def _effective_gate(root: Path, phase: dict, facts: dict) -> tuple[str, list[Det
     return ("none" if value is False else gate), []
 
 
-def _approval_details(root: Path, phase_id: str) -> list[Detail]:
-    apr = approvals.latest(root, phase_id)
+def _approval_details(root: Path, phase_id: str, since: datetime) -> list[Detail]:
+    apr = approvals.latest(root, phase_id, since=since)
     if apr is None:
         return [Detail("APPROVAL_PENDING", "error",
-                       f"Nessuna approvazione richiesta per la fase {phase_id}")]
+                       f"Nessuna approvazione richiesta per la fase {phase_id} "
+                       f"nell'esecuzione corrente del flusso")]
     if apr.get("answer") is None:
         return [Detail("APPROVAL_PENDING", "error",
                        f"{apr['id']} è in attesa di risposta", apr["id"])]
@@ -63,6 +65,7 @@ def _approval_details(root: Path, phase_id: str) -> list[Detail]:
 def check(root: Path, phase_id: str, wave: str | None) -> tuple[list[Detail], dict]:
     """Dettagli del gate (con gravità) e riepilogo `{gate, required, done, runtime}`."""
     recorded = flows.load_recorded(root)
+    since = flows.recorded_at(recorded)  # contano solo lavoro e APR dell'esecuzione corrente
     phase = _phase(recorded, phase_id)
     facts = recorded.get("facts") if isinstance(recorded.get("facts"), dict) else {}
     gate, details = _effective_gate(root, phase, facts)
@@ -74,6 +77,7 @@ def check(root: Path, phase_id: str, wave: str | None) -> tuple[list[Detail], di
     prefix = f"{wave}-" if wave else None
     closed = {e.get("agent") for e in scheduler.done_entries(root)
               if e.get("status") in scheduler.SATISFYING
+              and clock.at_or_after(e.get("finished"), since)
               and (e.get("task") == phase_id
                    or (prefix and str(e.get("task") or "").startswith(prefix)))}
     done = [a for a in required if a in closed or a in skipped]
@@ -90,10 +94,10 @@ def check(root: Path, phase_id: str, wave: str | None) -> tuple[list[Detail], di
     out.extend(details)
     out.extend(Detail("STEP_NOT_DONE", "error",
                       f"{a}: nessuna esecuzione conclusa (DONE o DONE_WITH_CONCERNS) "
-                      f"per {phase_id}", a)
+                      f"per {phase_id} nell'esecuzione corrente del flusso", a)
                for a in required if a not in done)
     if gate == "approval":
-        out.extend(_approval_details(root, phase_id))
+        out.extend(_approval_details(root, phase_id, since))
     elif gate == "wave_exit":
         out.extend(wavegate.check(root, wave))
     out.extend(Detail("CONDITION_RUNTIME", "warning",

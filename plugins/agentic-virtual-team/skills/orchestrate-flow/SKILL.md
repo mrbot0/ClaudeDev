@@ -43,6 +43,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/orchestrate-flow/scripts/flow-profile.py" -
 
 Il risultato elenca le fasi con le condizioni `when` già valutate; i passi con condizione falsa stanno in `skipped`. I fatti di esecuzione ammessi sono `wave`, `smoke_tests_requested`, `architecture_changed` e `browser_tests_requested`: passali con `--fact` (ripetibile) quando li conosci. Un passo con `condition: "runtime"` dipende da un fatto non fornito: valutala tu, prima di mettere in coda il passo. Una pagina per flusso, con fasi, agenti e punti di approvazione, è in `references/flows/`.
 
+Registra il flusso una sola volta, all'inizio dell'esecuzione, e mai a metà: `--record` segna l'inizio di una nuova esecuzione (campo `recorded`). `phase-gate.py` conta solo i passi conclusi dello scheduler (`finished`) e le `APR` (`created`) non precedenti a quell'istante, e `budget.py` conta solo i token registrati da quell'istante: registrare di nuovo il flusso a metà esecuzione azzera l'avanzamento dei gate e il consumo del budget.
+
 ## ID dei task e tipi di compito
 
 Gli ID dei task di fase sono l'ID della fase; il lavoro di wave usa `Wnn-Tnn`, i lavori di wave `Wnn-<nome>`. Più agenti della stessa fase condividono l'ID della fase (la coda distingue per agente e task).

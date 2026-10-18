@@ -113,3 +113,43 @@ def test_add_errors(project_root, run_script):
     assert code == 2 and res["details"][0]["code"] == "UNKNOWN_AGENT"
     with pytest.raises(AvtError):
         budget.add(project_root, "BackendEngineer", "W03-T02", -1, None)
+
+
+def test_budget_counts_only_recorded_run(project_root, monkeypatch, run_script):
+    budget.add(project_root, "BackendEngineer", "W03-T02", 900000, None)
+    assert budget.status(project_root)["tight"] is True
+    flows.init_config(project_root)
+    monkeypatch.setenv("AVT_NOW", "2026-11-20T10:00:00+02:00")
+    flows.record(project_root, "feature", {}, flows.resolve(project_root, "feature", {}))
+    st = budget.status(project_root)
+    assert st["total"] == 0 and st["tight"] is False and st["percent"] == 0.0
+    assert budget.report(project_root, None, None)["total"] == 0
+    out = budget.add(project_root, "BackendEngineer", "W03-T02", 100, None)
+    assert out["total"] == 100 and out["tight"] is False
+    data = _usage(project_root)
+    assert len(data["usage"]) == 2 and data["total"] == 100 and data["tight"] is False
+    assert budget.report(project_root, None, None)["by_agent"] == {"BackendEngineer": 100}
+    code, res = run_script(SCRIPT, "check")
+    assert code == 0 and res["total"] == 100 and res["details"] == []
+
+
+@pytest.mark.parametrize("entry", [
+    {"agent": "BackendEngineer", "task": "W01-T01", "tokens": "abc",
+     "at": "2026-10-17T10:00:00+02:00"},
+    {"agent": "BackendEngineer", "task": "W01-T01", "tokens": True,
+     "at": "2026-10-17T10:00:00+02:00"},
+    {"agent": "BackendEngineer", "task": "W01-T01", "tokens": 5, "at": "ieri"},
+    "non una mappa",
+])
+def test_hand_edited_budget_is_state_corrupt(project_root, run_script, entry):
+    path = project_root / ".team-memory" / "stato" / "budget.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"usage": [entry]}), encoding="utf-8")
+    for call in (lambda: budget.status(project_root),
+                 lambda: budget.report(project_root, None, None),
+                 lambda: budget.add(project_root, "BackendEngineer", "W01-T01", 5, None)):
+        with pytest.raises(AvtError) as exc:
+            call()
+        assert exc.value.code == "STATE_CORRUPT"
+    code, res = run_script(SCRIPT, "check")
+    assert code == 2 and res["details"][0]["code"] == "STATE_CORRUPT"
