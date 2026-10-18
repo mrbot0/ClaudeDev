@@ -116,3 +116,24 @@ def test_run_tool_timeout_kills_grandchild(tmp_path):
     res = run_tool("gc", [sys.executable, "-c", code, "{file}"], f, 0.5)
     assert res["status"] == "error" and res["output"] == "TOOL_TIMEOUT"
     assert time.monotonic() - t0 < 4
+
+
+def test_total_deadline_shared_by_all_tools(project_root):
+    _project(project_root, {"python": [{"name": "s1", "command": SLOW},
+                                       {"name": "s2", "command": SLOW}]})
+    t0 = time.monotonic()
+    status, details, results = run_level1(project_root, [_py(project_root)], timeout_s=1.5)
+    assert time.monotonic() - t0 < 2.7  # per-tool timeouts would need >= 3 s
+    assert status == Status.ERROR and len(results) == 2
+    assert all(r["output"] == "TOOL_TIMEOUT" for r in results)
+    assert [d.code for d in details] == ["TOOL_TIMEOUT", "TOOL_TIMEOUT"]
+
+
+def test_check_timeout_env_default_and_invalid():
+    from avt.checks import timeout_from_env
+    assert timeout_from_env({}) == 25.0
+    assert timeout_from_env({"AVT_CHECK_TIMEOUT_S": "3.5"}) == 3.5
+    for bad in ("0", "-1", "nan", "inf", "abc"):
+        with pytest.raises(AvtError) as exc:
+            timeout_from_env({"AVT_CHECK_TIMEOUT_S": bad})
+        assert exc.value.code == "CONFIG_INVALID"

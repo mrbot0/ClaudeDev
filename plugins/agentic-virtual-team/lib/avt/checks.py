@@ -1,11 +1,13 @@
 """Controlli deterministici di livello 1 sui file cambiati e risposta del hook PostToolUse."""
 
 import json
+import math
 import os
 import shutil
 import signal
 import subprocess
 import tempfile
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -27,8 +29,25 @@ LEVEL1_TOOLS = {
 }
 
 HOOK_TOOLS = {"Write", "Edit"}
+# Budget totale per una chiamata (tutti gli strumenti): il hook scade a 30 s in Claude Code.
+DEFAULT_TOTAL_TIMEOUT_S = 25.0
 _MAX_LINES = 20
 _MAX_CHARS = 2000
+
+
+def timeout_from_env(env: Mapping[str, str]) -> float:
+    """Budget totale in secondi da AVT_CHECK_TIMEOUT_S (predefinito 25); valori non validi rifiutati."""
+    raw = env.get("AVT_CHECK_TIMEOUT_S")
+    if raw is None or str(raw).strip() == "":
+        return DEFAULT_TOTAL_TIMEOUT_S
+    try:
+        value = float(raw)
+    except ValueError:
+        value = float("nan")
+    if not math.isfinite(value) or value <= 0:
+        raise AvtError("CONFIG_INVALID",
+                       f"AVT_CHECK_TIMEOUT_S deve essere un numero positivo: {raw!r}")
+    return value
 
 
 def language_of(path: str) -> str | None:
@@ -123,12 +142,13 @@ def is_inside(path: Path, root: Path) -> bool:
     return target == base or target.startswith(base.rstrip("\\/") + os.sep)
 
 
-def run_level1(root: Path, files: list[str], timeout_s: float = 20.0
+def run_level1(root: Path, files: list[str], timeout_s: float = DEFAULT_TOTAL_TIMEOUT_S
                ) -> tuple[Status, list[Detail], list[dict]]:
     root = Path(root)
     project = config.load_project(root)
     details: list[Detail] = []
     results: list[dict] = []
+    deadline = time.monotonic() + timeout_s  # una sola scadenza per tutti gli strumenti
     for raw in files:
         p = Path(raw)
         p = p if p.is_absolute() else root / p
@@ -142,7 +162,11 @@ def run_level1(root: Path, files: list[str], timeout_s: float = 20.0
         if language is None:
             continue
         for name, command in tool_specs(project, language):
-            res = run_tool(name, command, p.resolve(), timeout_s)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                res = {"tool": name, "status": "error", "output": "TOOL_TIMEOUT"}
+            else:
+                res = run_tool(name, command, p.resolve(), remaining)
             res["file"] = raw
             results.append(res)
             if res["status"] == "fail":
@@ -155,7 +179,7 @@ def run_level1(root: Path, files: list[str], timeout_s: float = 20.0
                 continue
             elif res["output"] == "TOOL_TIMEOUT":
                 details.append(Detail("TOOL_TIMEOUT", "error",
-                                      f"{name} oltre {timeout_s:g} secondi", raw))
+                                      f"{name} oltre il tempo totale di {timeout_s:g} secondi", raw))
             else:
                 details.append(Detail("TOOL_ERROR", "error",
                                       f"{name} in errore: {res['output']}", raw))
@@ -197,7 +221,7 @@ def hook_response(stdin_text: str, env: Mapping[str, str]) -> dict:
     if not is_inside(target, root) or not target.is_file():
         return {}
     try:
-        timeout_s = float(env.get("AVT_CHECK_TIMEOUT_S", 20))
+        timeout_s = timeout_from_env(env)
         status, details, results = run_level1(root, [str(target)], timeout_s)
     except (AvtError, ValueError) as exc:
         code = exc.code if isinstance(exc, AvtError) else "TOOL_ERROR"

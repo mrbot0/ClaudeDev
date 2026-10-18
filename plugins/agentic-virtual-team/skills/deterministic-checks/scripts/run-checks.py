@@ -25,7 +25,7 @@ def handler(args) -> Result:
                               f"Il livello {args.level} è disponibile dal piano 1C.")])
     if not args.files:
         raise AvtError("ARGS_INVALID", "Il livello 1 richiede --files (o --from-hook).")
-    timeout = float(os.environ.get("AVT_CHECK_TIMEOUT_S", 20))
+    timeout = checks.timeout_from_env(os.environ)
     status, details, results = checks.run_level1(root, args.files, timeout)
     summaries = {
         Status.PASS: f"Livello 1: {len(results)} controlli superati",

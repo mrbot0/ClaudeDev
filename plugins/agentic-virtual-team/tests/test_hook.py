@@ -121,3 +121,23 @@ def test_hook_windows_path_case(proj):
 
 def test_hooks_json_is_valid():
     assert pc.check_hooks(PLUGIN_ROOT / "hooks" / "hooks.json", PLUGIN_ROOT) == []
+
+
+def test_hook_total_budget_for_two_slow_tools(proj):
+    import time
+    cfg = proj / ".team-memory/config"
+    cfg.mkdir(parents=True)
+    (cfg / "project.yaml").write_text(yaml.safe_dump({"schema_version": 1, "checks": {"level1": {
+        "python": [{"name": "s1", "command": SLOW}, {"name": "s2", "command": SLOW}]}}}),
+        encoding="utf-8")
+    t0 = time.monotonic()
+    out = _hook(proj, _payload(proj), extra_env={"AVT_CHECK_TIMEOUT_S": "2"})
+    assert time.monotonic() - t0 < 3.7  # per-tool timeouts would need >= 4 s
+    assert "TOOL_TIMEOUT" in out["hookSpecificOutput"]["additionalContext"]
+
+
+@pytest.mark.parametrize("bad", ["0", "-5", "nan"])
+def test_hook_invalid_budget_reports_error_context(proj, bad):
+    _team(proj, OK)
+    out = _hook(proj, _payload(proj), extra_env={"AVT_CHECK_TIMEOUT_S": bad})
+    assert "AVT_CHECK_TIMEOUT_S" in out["hookSpecificOutput"]["additionalContext"]
