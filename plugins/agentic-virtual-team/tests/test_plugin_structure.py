@@ -14,6 +14,13 @@ NUCLEUS_AGENTS: list[str] = [
     "development-lead",
     "quality-lead",
     "model-budget-meta",
+    "context-knowledge",
+    "document-ingestion",
+    "document-synthesis",
+    "lessons-learned",
+    "decision-scribe",
+    "project-reporter",
+    "team-evaluator",
 ]
 NUCLEUS_SKILLS: list[str] = [
     "deterministic-checks",
@@ -37,6 +44,14 @@ NUCLEUS_SKILLS: list[str] = [
     "reviewer-routing",
     "wave-exit-gate",
     "budget-control",
+    "context-intake",
+    "context-pack",
+    "document-ingestion",
+    "document-synthesis",
+    "lessons-learned",
+    "decision-journal",
+    "project-reporting",
+    "team-evaluation",
 ]
 COMMANDS: list[str] = []
 
