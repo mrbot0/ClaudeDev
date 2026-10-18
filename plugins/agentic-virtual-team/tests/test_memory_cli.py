@@ -1,5 +1,6 @@
 import json
 
+import pytest
 import yaml
 
 SCRIPT = "skills/team-protocol/scripts/memory.py"
@@ -244,3 +245,83 @@ def test_read_slice_all_corrupt_names_files(project_root, run_script):
     (packs / "CTX-0001.md").write_text("rotto", encoding="utf-8")
     code, out = run_script(SCRIPT, "read-slice", "--agent", "BackendEngineer")
     assert code == 3 and "CTX-0001.md" in out["summary"]
+
+
+# --- `--file -` / `validate -`: voce da stdin (UTF-8 qualunque sia la codepage) ---
+
+def _stdin_run(project_root, *args, data):
+    import os
+    import subprocess
+    import sys
+    from conftest import PLUGIN_ROOT
+    env = dict(os.environ)
+    env.pop("PYTHONIOENCODING", None)
+    env.pop("PYTHONUTF8", None)
+    proc = subprocess.run([sys.executable, str(PLUGIN_ROOT / SCRIPT), *args], input=data,
+                          capture_output=True, env=env)
+    assert b"Traceback" not in proc.stderr
+    return proc.returncode, json.loads(proc.stdout.decode("utf-8"))
+
+
+def _dump(data):
+    return yaml.safe_dump(data, allow_unicode=True, sort_keys=False).encode("utf-8")
+
+
+def test_decision_add_from_stdin(project_root):
+    code, out = _stdin_run(project_root, "decision-add", "--type", "decision", "--file", "-",
+                           data=_dump(_decision(decision="PostgreSQL è così ✓")))
+    assert code == 0 and out["id"] == "DEC-0001"
+    text = (project_root / ".team-memory/progetto/decisioni/DEC-0001.md").read_text(
+        encoding="utf-8")
+    assert "è così ✓" in text
+
+
+def test_decision_add_from_stdin_frontmatter_body(project_root):
+    md = b"---\n" + _dump(_decision()) + b"---\nCorpo: \xc3\xa8 ok\n"
+    code, out = _stdin_run(project_root, "decision-add", "--type", "decision", "--file", "-",
+                           data=md)
+    assert code == 0 and out["id"] == "DEC-0001"
+    text = (project_root / ".team-memory/progetto/decisioni/DEC-0001.md").read_text(
+        encoding="utf-8")
+    assert "Corpo: è ok" in text
+
+
+def test_propose_from_stdin(project_root):
+    code, out = _stdin_run(project_root, "propose", "--area", "lezioni", "--file", "-",
+                           data=_dump(_lesson(rule="usa il caffè ✓")))
+    assert code == 0 and out["id"] == "LES-0001"
+    assert "caffè" in (project_root / ".team-memory/lezioni/LES-0001.md").read_text(
+        encoding="utf-8")
+
+
+def test_validate_from_stdin(project_root):
+    good = b"---\n" + _dump({
+        "schema_version": 1, "id": "DEC-0009", "level": "project",
+        "created": "2026-10-17T10:00:00+02:00", "author": "BackendEngineer",
+        "status": "active", **{"type": "decision", "subject": "x", "decision": "y",
+                               "reason": "r", "impact": "low", "reversible": True}}) + b"---\n"
+    code, out = _stdin_run(project_root, "validate", "-", data=good)
+    assert code == 0 and out["status"] == "pass"
+
+
+def test_status_report_from_stdin(project_root):
+    (project_root / "r.md").write_text("x", encoding="utf-8")
+    data = json.dumps({"agent": "BackendEngineer", "task": "T", "status": "DONE",
+                       "summary": "fatto è ok", "report_path": "r.md"}).encode("utf-8")
+    code, out = _stdin_run(project_root, "status-report", "--file", "-", data=data)
+    assert code == 0 and out["status"] == "pass"
+
+
+@pytest.mark.parametrize("argv", [
+    ("decision-add", "--type", "decision", "--file", "-"),
+    ("propose", "--area", "lezioni", "--file", "-"),
+    ("validate", "-"),
+])
+def test_malformed_stdin_is_schema_invalid(project_root, argv):
+    code, out = _stdin_run(project_root, *argv, data=b"{{ non: [yaml\n---\n\xff\xfe")
+    assert code != 0 and out["details"][0]["code"] == "SCHEMA_INVALID"
+
+
+def test_malformed_stdin_status_report(project_root):
+    code, out = _stdin_run(project_root, "status-report", "--file", "-", data=b"non json")
+    assert code != 0 and out["details"][0]["code"] == "STATUS_INVALID"

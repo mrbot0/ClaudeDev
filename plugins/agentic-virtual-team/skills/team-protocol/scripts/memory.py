@@ -38,24 +38,50 @@ def _plain(value):
     return value
 
 
-def _load_yaml_map(file: str) -> tuple[dict, str]:
-    """Voce da file: frontmatter `.md` (con corpo) oppure YAML semplice (corpo vuoto)."""
-    path = Path(file)
+def _read_text(file: str, error_code: str = "SCHEMA_INVALID") -> str:
+    """Testo di un file, oppure di stdin (sempre UTF-8) se `file` è "-"."""
     try:
-        text = path.read_text(encoding="utf-8")
+        if file == "-":
+            raw = sys.stdin.buffer.read()
+        else:
+            raw = Path(file).read_bytes()
+        text = raw.decode("utf-8")
     except (OSError, UnicodeDecodeError) as exc:
-        raise AvtError("SCHEMA_INVALID", f"File illeggibile: {file} ({exc})") from None
-    if text.startswith("\ufeff"):
-        text = text[1:]
+        label = "stdin" if file == "-" else file
+        raise AvtError(error_code, f"Input illeggibile: {label} ({exc})") from None
+    return text[1:] if text.startswith("﻿") else text
+
+
+def _parse_entry_text(text: str, label: str) -> tuple[dict, str]:
+    """Frontmatter YAML + corpo da un testo (stessa logica di entries.read_entry)."""
+    parts = entries._split_frontmatter(text)  # noqa: SLF001
+    if parts is None:
+        raise AvtError("SCHEMA_INVALID", f"Frontmatter mancante o non chiuso: {label}")
+    head, body = parts
+    try:
+        meta = yaml.safe_load(head)
+    except yaml.YAMLError as exc:
+        raise AvtError("SCHEMA_INVALID",
+                       f"Frontmatter YAML non valido: {label} ({exc})") from None
+    if meta is None:
+        meta = {}
+    if not isinstance(meta, dict):
+        raise AvtError("SCHEMA_INVALID", f"Il frontmatter non è una mappa: {label}")
+    return meta, body
+
+
+def _load_yaml_map(file: str) -> tuple[dict, str]:
+    """Voce da file o stdin (`-`): frontmatter `.md` (con corpo) oppure YAML semplice."""
+    label = "stdin" if file == "-" else file
+    text = _read_text(file)
     if text.startswith("---"):
-        meta, body = entries.read_entry(path)
-        return meta, body
+        return _parse_entry_text(text, label)
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
-        raise AvtError("SCHEMA_INVALID", f"File YAML illeggibile: {file} ({exc})") from None
+        raise AvtError("SCHEMA_INVALID", f"YAML illeggibile: {label} ({exc})") from None
     if not isinstance(data, dict):
-        raise AvtError("SCHEMA_INVALID", f"Il file YAML deve contenere una mappa: {file}")
+        raise AvtError("SCHEMA_INVALID", f"L'input YAML deve contenere una mappa: {label}")
     return data, ""
 
 
@@ -142,7 +168,10 @@ def cmd_propose(args, root):
 
 
 def cmd_validate(args, root):
-    meta, _ = entries.read_entry(Path(args.file))
+    if args.file == "-":
+        meta, _ = _parse_entry_text(_read_text("-"), "stdin")
+    else:
+        meta, _ = entries.read_entry(Path(args.file))
     problems = entries.validate_entry(meta, root)
     if problems:
         return _fail("Voce non valida", problems)
@@ -151,8 +180,8 @@ def cmd_validate(args, root):
 
 def cmd_status_report(args, root):
     try:
-        data = json.loads(Path(args.file).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        data = json.loads(_read_text(args.file, "STATUS_INVALID"))
+    except (AvtError, ValueError) as exc:
         raise AvtError("STATUS_INVALID", f"Contratto di stato illeggibile: {exc}") from None
     if not isinstance(data, dict):
         raise AvtError("STATUS_INVALID", "Il contratto di stato deve essere un oggetto JSON")
@@ -275,7 +304,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--area", required=True)
     s.add_argument("--file", required=True)
     s = sub.add_parser("validate")
-    s.add_argument("file")
+    s.add_argument("file", help="percorso della voce, oppure - per stdin")
     s = sub.add_parser("status-report")
     s.add_argument("--file", required=True)
     s = sub.add_parser("board-read")
