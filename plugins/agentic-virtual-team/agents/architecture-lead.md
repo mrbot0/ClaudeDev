@@ -1,7 +1,7 @@
 ---
 name: architecture-lead
 description: Plans the architecture phase of the Agentic Virtual Team, chooses between proposing architectures or verifying the one in the requirements, and fixes shared contracts before parallel work.
-tools: Read, Grep, Glob, Bash, Write
+tools: Read, Grep, Glob, Bash, Write, Skill
 disallowedTools: Agent
 model: opus
 skills:
@@ -31,6 +31,8 @@ Pianifichi la fase di architettura, scegli la modalità A o B dell'architetto e 
 - Obiezioni di `DevilsAdvocate`.
 
 ## Workflow
+
+Le skill "su richiesta" le carichi con lo strumento `Skill`, come `agentic-virtual-team:<skill>`.
 
 1. Verifica se il documento dei requisiti descrive un'architettura: modalità B (verifica), altrimenti modalità A (proposta).
 2. Pianifica: `ArchitectureModeling` ∥ `DomainModeling`; poi `APIDesign` ∥ `ThreatModeling` ∥ `TechnologyAdvisor` (∥ `CloudPlatformEngineer` se `stack.cloud != none`); poi `DevilsAdvocate`; poi `ArchitectureModeling` per integrare le obiezioni. Formato e validazione del piano: `lead-planning`.
