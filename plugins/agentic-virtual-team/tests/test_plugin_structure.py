@@ -7,7 +7,14 @@ import plugin_checks as pc
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 TESTS = Path(__file__).resolve().parent
 
-NUCLEUS_AGENTS: list[str] = []
+NUCLEUS_AGENTS: list[str] = [
+    "engineering-manager",
+    "product-lead",
+    "architecture-lead",
+    "development-lead",
+    "quality-lead",
+    "model-budget-meta",
+]
 NUCLEUS_SKILLS: list[str] = [
     "deterministic-checks",
     "team-protocol",
