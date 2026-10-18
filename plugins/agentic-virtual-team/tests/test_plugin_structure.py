@@ -1,0 +1,45 @@
+from pathlib import Path
+
+import pytest
+
+import plugin_checks as pc
+
+PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+TESTS = Path(__file__).resolve().parent
+
+NUCLEUS_AGENTS: list[str] = []
+NUCLEUS_SKILLS: list[str] = []
+COMMANDS: list[str] = []
+
+AGENT_FILES = sorted((PLUGIN_ROOT / "agents").glob("*.md"))
+SKILL_FILES = sorted((PLUGIN_ROOT / "skills").glob("*/SKILL.md"))
+PENDING = pc.load_pending(TESTS / "pending-scripts.yaml")
+
+
+@pytest.mark.parametrize("path", AGENT_FILES, ids=[p.stem for p in AGENT_FILES])
+def test_agent(path):
+    assert pc.check_agent(path, PLUGIN_ROOT) == []
+
+
+@pytest.mark.parametrize("path", SKILL_FILES, ids=[p.parent.name for p in SKILL_FILES])
+def test_skill(path):
+    assert pc.check_skill(path, PLUGIN_ROOT, PENDING, set(COMMANDS)) == []
+
+
+def test_agents_match_expected():
+    assert {p.stem for p in AGENT_FILES} == set(NUCLEUS_AGENTS)
+
+
+def test_skills_match_expected():
+    assert {p.parent.name for p in SKILL_FILES} == set(NUCLEUS_SKILLS) | set(COMMANDS)
+
+
+def test_hooks():
+    hooks = PLUGIN_ROOT / "hooks" / "hooks.json"
+    if not hooks.is_file():
+        pytest.skip("hooks/hooks.json non presente")
+    assert pc.check_hooks(hooks, PLUGIN_ROOT) == []
+
+
+def test_pending():
+    assert pc.check_pending(PENDING, PLUGIN_ROOT) == []
