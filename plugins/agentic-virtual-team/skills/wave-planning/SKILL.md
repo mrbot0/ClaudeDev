@@ -1,0 +1,88 @@
+---
+name: wave-planning
+description: Method of the Agentic Virtual Team WavePlanner for turning the approved architecture into wave files - nine phases, task sizing, exact Interfaces block, review focus, final self-check and plan-to-code proportion - validated by deterministic wave scripts.
+allowed-tools: Bash(python "${CLAUDE_PLUGIN_ROOT}/skills/*)
+user-invocable: false
+---
+
+# wave-planning
+
+## Quando usare questa skill
+
+Nella fase `piano`, quando un task si rivela troppo grande e quando un ruling cambia il piano. La usa `WavePlanner`. Il piano si scrive solo dopo che architettura, contratti e requisiti sono approvati.
+
+Una wave è un gruppo di task senza dipendenze reciproche e su file disgiunti, eseguibili in parallelo. La wave N+1 parte solo dopo il controllo di uscita della wave N. Progetto piccolo: 2-3 wave. Progetto grande: molte di più.
+
+## Le nove fasi
+
+1. **Controllo di ambito.** Se l'architettura contiene sottosistemi indipendenti, proponi piani separati.
+2. **Mappa dei file.** Elenca i file creati o modificati. Ogni file ha una sola responsabilità.
+3. **Task della giusta misura.** Ogni task ha il proprio ciclo di test e un risultato verificabile da solo. Impostazione e documentazione stanno dentro il task che le richiede.
+4. **Dipendenze e wave.** Calcola le dipendenze tra task e raggruppale in wave: al massimo `wave.max_tasks` task di sviluppo per wave (predefinito 5), file disgiunti.
+5. **Prima e ultima wave.** Prima: struttura del progetto, contratti nel codice, modello dati, pipeline minima. Ultima: integrazione e preparazione al rilascio.
+6. **Scheda di ogni task.** File, blocco Interfacce, requisiti, passi TDD, agente suggerito, tipo di compito, complessità stimata.
+7. **Vincoli globali e Focus di revisione.** I vincoli si copiano alla lettera. Il Focus di revisione ha fino a 5 casi che i test rischiano di non coprire; ognuno ha il test aggiunto al task che possiede il codice.
+8. **Autoverifica.** Copertura dei requisiti, coerenza di nomi e tipi tra wave, proporzione.
+9. **Validazione.** Esegui `wave-validate.py` e correggi finché passa.
+
+## Dimensione dei task
+
+- Un task ha un ciclo di test suo e un risultato verificabile da solo.
+- Un task troppo grande si divide; uno banale si fonde con quello vicino se tocca gli stessi file.
+- Due task sugli stessi file non stanno nella stessa wave.
+- Il tipo di compito è `implement_from_plan` se il task contiene firme, test e valori esatti, altrimenti `implement_with_design`. Il modello lo sceglie il sistema all'avvio: nel file di wave metti solo una proposta e la complessità stimata. Non assegni modelli.
+- Non scrivi il corpo delle funzioni se firme e test lo determinano già.
+
+## Blocco Interfacce
+
+Ogni task ha due elenchi:
+
+- **Usa**: ciò che viene dalle wave precedenti, con nome, firma e tipi esatti e il task che lo produce (`get_session()` (W01-T03)).
+- **Produce**: ciò che le wave successive useranno, con firma e tipi esatti.
+
+Ogni interfaccia usata deve essere prodotta in una wave precedente. Nomi e tipi sono identici in tutte le wave.
+
+## Focus di revisione
+
+Fino a 5 casi che i test rischiano di non coprire (intervalli invertiti, importi a zero, elenchi vuoti). Per ognuno aggiungi il test al task che possiede il codice.
+
+## Task con cicli e algoritmi
+
+Marca i task che contengono cicli, ricorsioni o algoritmi su collezioni. Chi li implementa applica `induction-method` e mette nel report invariante, caso base, passo e complessità.
+
+## Autoverifica
+
+Prima di validare controlla:
+
+1. **Copertura**: ogni requisito approvato è in almeno un task.
+2. **Coerenza**: gli stessi nomi e tipi in tutte le wave.
+3. **Proporzione**: il piano non è più lungo del codice che descrive (`wave.max_plan_to_code_ratio`, predefinito 1.0). Un piano troppo lungo si accorcia, non si giustifica.
+
+Applica `overengineering-guardrails` anche al piano: niente strutture o livelli senza un requisito.
+
+## Script
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-validate.py" --root "${CLAUDE_PROJECT_DIR}" --waves docs/waves/ --requirements <requisiti.md>
+```
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-graph.py" --root "${CLAUDE_PROJECT_DIR}" --waves docs/waves/
+```
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-size.py" --root "${CLAUDE_PROJECT_DIR}" --waves docs/waves/
+```
+
+| Comando | Cosa fa | Codici |
+|---|---|---|
+| `wave-validate.py --waves docs/waves/ --requirements R` | valida le wave | `DEPENDENCY_CYCLE`, `WAVE_FILE_OVERLAP`, `IFACE_NOT_PRODUCED`, `REQ_NOT_COVERED`, `TASK_WITHOUT_TEST`, `TASK_WITHOUT_EXIT`, `WAVE_TOO_LARGE` |
+| `wave-graph.py --waves docs/waves/` | grafo Mermaid e percorso critico | n/d |
+| `wave-size.py --waves docs/waves/` | rapporto tra lunghezza del piano e codice stimato | `PLAN_TOO_LONG` (oltre `wave.max_plan_to_code_ratio`) |
+
+Questi script sono in consegna nel piano 1C. Se uno manca o restituisce `not_run`, dichiaralo nel report: la validazione non è eseguita e il piano non vale come validato. Fai a mano i controlli che lo script farebbe e scrivi che sono manuali.
+
+## Riferimenti
+
+- `references/wave-template.md`: modello del file di una wave.
+- `references/index-template.md`: modello dell'indice `docs/waves/00-indice.md`.

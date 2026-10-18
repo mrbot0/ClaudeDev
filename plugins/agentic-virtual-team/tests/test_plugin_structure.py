@@ -26,6 +26,9 @@ NUCLEUS_AGENTS: list[str] = [
     "architecture-modeling",
     "api-design",
     "devils-advocate",
+    "wave-planner",
+    "backend-engineer",
+    "frontend-engineer",
 ]
 NUCLEUS_SKILLS: list[str] = [
     "deterministic-checks",
@@ -62,6 +65,9 @@ NUCLEUS_SKILLS: list[str] = [
     "architecture-design",
     "api-design",
     "devils-advocate",
+    "wave-planning",
+    "backend-engineering",
+    "frontend-engineering",
 ]
 COMMANDS: list[str] = []
 
