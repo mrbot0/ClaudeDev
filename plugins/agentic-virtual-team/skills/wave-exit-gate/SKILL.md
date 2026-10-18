@@ -1,0 +1,52 @@
+---
+name: wave-exit-gate
+description: Exit control of a wave in the Agentic Virtual Team - what must be true before a wave is closed and how to read the gate result.
+allowed-tools: Bash(python "${CLAUDE_PLUGIN_ROOT}/skills/*)
+user-invocable: false
+---
+
+# wave-exit-gate
+
+## Quando usare questa skill
+
+Quando tutti i task di una wave sono completi e la sequenza post-codice è finita: `DevelopmentLead` e `QualityLead` eseguono il controllo di uscita prima di chiudere la wave. È il gate `wave_exit` del flusso.
+
+## Che cosa deve essere vero
+
+Il controllo di uscita del file di wave elenca le condizioni, in generale:
+
+- tutti i task della wave sono `complete`;
+- i test sono verdi;
+- sicurezza e bug hunting sono stati eseguiti dopo il codice completo;
+- nessun rilievo critico o importante è aperto;
+- i requisiti della wave sono coperti da test;
+- gli strumenti richiesti da `project.yaml` per quel livello sono girati.
+
+## Eseguire il gate
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/wave-exit-gate/scripts/wave-gate.py" --root "${CLAUDE_PROJECT_DIR}" check --wave <W>
+```
+
+La wave si chiude solo con `pass`. `fail`, `error` e `not_run` non valgono mai come `pass`.
+
+## Leggere i codici
+
+| Codice | Significato | Che cosa fai |
+|---|---|---|
+| `TASK_NOT_COMPLETE` | un task non ha `complete` nel registro | completa o ripara il task, poi rivaluta |
+| `TESTS_FAILING` | i test della wave non sono verdi | ciclo di correzione sul task che li rompe |
+| `OPEN_BLOCKING_FINDING` | un rilievo critico o importante è aperto | correggilo o parcheggialo con ruling |
+| `REQ_NOT_COVERED` | un requisito della wave non ha test | aggiungi un task di test |
+| `REQUIRED_TOOL_NOT_RUN` | uno strumento richiesto non è girato | eseguilo; se manca nell'ambiente, la wave non passa |
+| `POST_CODE_STEP_MISSING` | sicurezza o bug hunting non sono stati eseguiti dopo il codice | esegui il passo mancante |
+
+Non chiudere una wave con rilievi critici o importanti aperti e non rimuovere prenotazioni dei file da solo. Dopo il `pass`: lo stato della wave diventa `done`, `ContextKnowledge` reindicizza il codice e pubblica il delta (se installato), poi parte la coda a bassa priorità (`DecisionScribe`, `LessonsLearned`, `TeamEvaluator`).
+
+Se lo script manca o dà `not_run`, dichiaralo: la wave non è chiusa.
+
+## Script
+
+| Comando | Cosa fa | Codici |
+|---|---|---|
+| `wave-gate.py check --wave W` | verifica le condizioni di uscita della wave | `TASK_NOT_COMPLETE`, `TESTS_FAILING`, `OPEN_BLOCKING_FINDING`, `REQ_NOT_COVERED`, `REQUIRED_TOOL_NOT_RUN`, `POST_CODE_STEP_MISSING` |

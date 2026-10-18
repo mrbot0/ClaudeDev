@@ -19,6 +19,17 @@ NUCLEUS_SKILLS: list[str] = [
     "tdd-cycle",
     "overengineering-guardrails",
     "induction-method",
+    "orchestrate-flow",
+    "team-scheduler",
+    "rulings",
+    "lead-planning",
+    "user-checkpoint",
+    "requirements-gate",
+    "contract-first",
+    "wave-execution",
+    "reviewer-routing",
+    "wave-exit-gate",
+    "budget-control",
 ]
 COMMANDS: list[str] = []
 
