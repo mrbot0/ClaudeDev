@@ -21,6 +21,11 @@ NUCLEUS_AGENTS: list[str] = [
     "decision-scribe",
     "project-reporter",
     "team-evaluator",
+    "requirements-elicitation",
+    "requirements-quality",
+    "architecture-modeling",
+    "api-design",
+    "devils-advocate",
 ]
 NUCLEUS_SKILLS: list[str] = [
     "deterministic-checks",
@@ -52,6 +57,11 @@ NUCLEUS_SKILLS: list[str] = [
     "decision-journal",
     "project-reporting",
     "team-evaluation",
+    "requirements-elicitation",
+    "requirements-quality",
+    "architecture-design",
+    "api-design",
+    "devils-advocate",
 ]
 COMMANDS: list[str] = []
 

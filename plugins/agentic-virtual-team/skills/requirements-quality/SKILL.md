@@ -1,0 +1,96 @@
+---
+name: requirements-quality
+description: Defect taxonomy, severity rules and deterministic checks for Agentic Virtual Team requirements, and how to turn each defect into one clear question for the user.
+allowed-tools: Bash(python "${CLAUDE_PLUGIN_ROOT}/skills/*)
+user-invocable: false
+---
+
+# requirements-quality
+
+## Quando usare questa skill
+
+Dopo ogni versione del documento dei requisiti, prima del gate dei requisiti (`requirements-gate`) e quando un'altra fase segnala un requisito problematico. La usa `RequirementsQuality`. Trovi i difetti e li trasformi in domande: non correggi mai i requisiti, li riscrive `RequirementsElicitation`.
+
+## Caratteristiche di un buon requisito
+
+Ispirate a ISO/IEC/IEEE 29148. Un requisito è:
+
+- **necessario**: serve a un obiettivo dell'utente;
+- **non ambiguo**: ha una sola lettura;
+- **verificabile**: ha un criterio di accettazione (REQ) o una misura e un metodo di verifica (NFR);
+- **fattibile**: nei vincoli tecnici e di costo;
+- **coerente**: non contraddice altri requisiti né le fonti;
+- **tracciabile**: ha un ID e una fonte.
+
+## Procedura
+
+1. Esegui prima gli strumenti deterministici (sezione Script) e raccogli i risultati.
+2. Poi analizza il significato: contraddizioni, casi mancanti (errori, permessi, limiti, volumi), requisiti non funzionali dimenticati per le categorie scoperte da `req-coverage.py`, requisiti in contrasto con le fonti del contesto.
+3. Valuta ogni requisito. Assegna tipo e gravità a ogni difetto.
+4. Per ogni difetto scrivi una domanda (sezione "Formato della domanda").
+5. Scrivi il rapporto in `progetto/requisiti/difetti-vN.md` e restituisci l'esito per il gate.
+
+## Tassonomia dei difetti e gravità di default
+
+| Tipo | Esempio | Gravità |
+|---|---|---|
+| Ambiguo | "il sistema deve essere veloce" | da chiarire (bloccante se NFR) |
+| Incompleto | manca il comportamento in caso di errore | bloccante se tocca dati o pagamenti, altrimenti da chiarire |
+| Contraddittorio | REQ-0012 e REQ-0019 si escludono | bloccante |
+| Non verificabile | nessun criterio di accettazione | bloccante |
+| Non fattibile | vincolo tecnico o di costo impossibile | bloccante |
+| Duplicato | due requisiti quasi uguali | suggerimento |
+| NFR mancante | nessun requisito di sicurezza per dati personali | bloccante se `pii`/`payments`, altrimenti da chiarire |
+| Ambito implicito | funzione data per scontata ma non scritta | da chiarire |
+
+Le gravità sono `bloccante`, `da chiarire`, `suggerimento`. Non declassare mai un difetto per far passare il gate.
+
+## Formato della domanda
+
+Una sola domanda per difetto, in tre parti:
+
+1. **Contesto** in una frase: cita il requisito (`REQ-0012`) e il difetto.
+2. **Domanda**: una frase, chiusa o con scelta.
+3. **Esempio di risposta utile**.
+
+Esempio: "REQ-0012 chiede un'esportazione 'veloce'. Quale tempo massimo è accettabile, con quanti ordini? Esempio: 'fino a 10000 ordini in 30 secondi'."
+
+Ordina le domande per gravità: prima i bloccanti. Il rapporto contiene tutte le domande; l'invio all'utente (raggruppate per tema, al massimo `requirements.max_questions_per_turn`) lo fa la sessione principale tramite il `summary` con stato `NEEDS_CONTEXT`.
+
+Se una risposta dell'utente contraddice un documento che l'utente stesso ha fornito, il difetto è `da chiarire`: la domanda cita entrambe le fonti e non scegli tu.
+
+## Script
+
+I comandi hanno questa forma:
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-quality/scripts/req-lint.py" --root "${CLAUDE_PROJECT_DIR}" <requisiti.md>
+```
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-quality/scripts/req-coverage.py" --root "${CLAUDE_PROJECT_DIR}" <requisiti.md> --tags pii,payments
+```
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-quality/scripts/req-refs.py" --root "${CLAUDE_PROJECT_DIR}" <requisiti.md>
+```
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-quality/scripts/req-dup.py" --root "${CLAUDE_PROJECT_DIR}" <requisiti.md> --threshold 0.8
+```
+
+La validazione del documento (`req-doc.py validate`) è della skill `requirements-elicitation`:
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-elicitation/scripts/req-doc.py" --root "${CLAUDE_PROJECT_DIR}" validate <requisiti.md>
+```
+
+| Comando | Cosa fa | Codici |
+|---|---|---|
+| `req-lint.py <requisiti.md>` | parole ambigue, verbi deboli, numeri senza unità | `AMBIGUOUS_TERM` (dal lessico calibrato `requirements.ambiguous_lexicon`), `WEAK_VERB`, `NUMBER_WITHOUT_UNIT`, `TBD_FOUND` |
+| `req-coverage.py <requisiti.md> [--tags pii,payments]` | categorie di NFR non coperte | `NFR_CATEGORY_MISSING` (per categoria) |
+| `req-refs.py <requisiti.md>` | riferimenti a ID o termini non definiti | `UNDEFINED_ID`, `UNDEFINED_TERM` (termine non nel glossario) |
+| `req-dup.py <requisiti.md> [--threshold X]` | requisiti quasi uguali | `NEAR_DUPLICATE` (coppie) |
+| `req-doc.py validate <requisiti.md>` | validità del documento (skill `requirements-elicitation`) | vedi quella skill |
+
+Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C). Se uno manca o restituisce `not_run` o `error`, dichiaralo nel report e fai a mano il controllo corrispondente: il controllo non è eseguito e non vale come successo.

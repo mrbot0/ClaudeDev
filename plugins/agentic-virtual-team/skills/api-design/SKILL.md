@@ -1,0 +1,88 @@
+---
+name: api-design
+description: API design conventions of the Agentic Virtual Team for REST, gRPC and events - naming, versioning, RFC 9457 error model, pagination, idempotency, authentication, mandatory examples and where contracts are stored - with lint, breaking-change and requirement-trace checks.
+allowed-tools: Bash(python "${CLAUDE_PLUGIN_ROOT}/skills/*)
+user-invocable: false
+---
+
+# api-design
+
+## Quando usare questa skill
+
+Nella fase `architettura`, dopo il modello dei componenti e del dominio, e nelle `feature` che aggiungono o cambiano endpoint. La usa `APIDesign`. Progetti i contratti prima del codice: API, modello dei dati e nomi condivisi sono fissati e versionati prima delle wave (skill `contract-first`).
+
+## Dove stanno i contratti
+
+In `progetto/contratti/`:
+
+- REST: OpenAPI.
+- gRPC: file `.proto`.
+- Eventi: AsyncAPI o JSON Schema.
+
+Ogni operazione ha almeno un esempio di richiesta e di risposta. Senza esempio il controllo dà `EXAMPLE_MISSING`.
+
+## Convenzioni di default
+
+Modificabili dal progetto (con un ADR o un ruling).
+
+| Tema | Default |
+|---|---|
+| Stile | REST con risorse al plurale; gRPC solo per comunicazione interna ad alte prestazioni |
+| Errori | formato Problem Details (RFC 9457) |
+| Versioni | nel percorso (`/v1/`) per API pubbliche; compatibilità all'indietro all'interno di una versione |
+| Paginazione | a cursore per elenchi che crescono; a pagine per elenchi piccoli e stabili |
+| Idempotenza | chiave di idempotenza obbligatoria per creazioni e pagamenti |
+| Date | ISO 8601 con fuso |
+| Importi | interi in centesimi o decimali come stringa, mai virgola mobile |
+
+## Errori
+
+Ogni operazione elenca i suoi errori nel formato Problem Details: `type`, `title`, `status`, `detail`, `instance`. Gli errori di validazione indicano il campo. Nessun dettaglio interno (tracce, nomi di tabelle) nella risposta.
+
+## Versioni e compatibilità
+
+Dentro una versione sono ammessi solo cambi compatibili all'indietro (nuovi campi facoltativi, nuovi endpoint). Un cambio incompatibile richiede una nuova versione (`/v2/`) e l'approvazione. Prima di consegnare confronta il contratto nuovo con il vecchio.
+
+Se un contratto è già usato da una wave in corso, non lo cambi: serve una nuova versione e un ruling, come dice `contract-first`.
+
+## Paginazione e idempotenza
+
+- Elenchi che crescono: cursore opaco, `limit` con massimo dichiarato, risposta con il cursore successivo.
+- Elenchi piccoli e stabili: numero di pagina e dimensione.
+- Creazioni e pagamenti: intestazione `Idempotency-Key` obbligatoria; la ripetizione con la stessa chiave dà lo stesso esito.
+
+## Autenticazione e autorizzazione
+
+Per ogni operazione scrivi lo schema di sicurezza e il permesso richiesto. Applica le contromisure di `ThreatModeling` (limiti di frequenza, controllo del proprietario della risorsa, scadenza dei token). Se manca l'esito di `ThreatModeling`, scrivilo nel report.
+
+## Eventi
+
+Per ogni evento: nome al passato (`OrderCreated`), schema con versione, chiave di ordinamento, regole di ripetizione e di idempotenza del consumatore, esempio.
+
+## Collegamento ai requisiti
+
+Ogni endpoint cita il requisito da cui nasce (campo descrittivo del contratto con l'ID `REQ-nnnn`). Un requisito con interfaccia ha almeno un endpoint.
+
+## Script
+
+I comandi hanno questa forma:
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/openapi-lint.py" --root "${CLAUDE_PROJECT_DIR}" <contratto>
+```
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/api-breaking.py" --root "${CLAUDE_PROJECT_DIR}" <vecchio> <nuovo>
+```
+
+```
+python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/api-trace.py" --root "${CLAUDE_PROJECT_DIR}" --contract <contratto> --requirements <requisiti.md>
+```
+
+| Comando | Cosa fa | Codici |
+|---|---|---|
+| `openapi-lint.py <contratto>` | controlla il contratto (adattatore Spectral o regole interne) | `LINT_ERROR`, `LINT_WARNING`, `EXAMPLE_MISSING` |
+| `api-breaking.py <vecchio> <nuovo>` | cerca modifiche incompatibili (adattatore oasdiff) | `BREAKING_CHANGE` (con elenco) |
+| `api-trace.py --contract C --requirements R` | collega gli endpoint ai requisiti | `ENDPOINT_WITHOUT_REQ`, `REQ_WITHOUT_ENDPOINT` (per requisiti con interfaccia) |
+
+Un adattatore mancante o uno strumento esterno non installato dà `not_run`. Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C). Se uno manca o restituisce `not_run`, dichiaralo nel report: il controllo non è eseguito e non vale come successo.
