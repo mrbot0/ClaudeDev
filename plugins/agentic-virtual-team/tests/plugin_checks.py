@@ -36,7 +36,7 @@ _GOOD_CMD = re.compile(
     rf'python "\$\{{CLAUDE_PLUGIN_ROOT\}}/skills/({_KEBAB})/scripts/({_KEBAB}\.py)"'
     r' --root "\$\{CLAUDE_PROJECT_DIR\}"'
 )
-_ANY_CMD = re.compile(r"\bpython\b.*\.py\b")
+_ANY_CMD = re.compile(r"\bpython3?\b.*\.py\b")
 _REFERENCE = re.compile(r"references/[A-Za-z0-9_./-]+\.md")
 _PENDING_KEY = re.compile(rf"^skills/{_KEBAB}/scripts/{_KEBAB}\.py$")
 

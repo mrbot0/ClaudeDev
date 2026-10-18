@@ -197,3 +197,10 @@ def test_hooks_relative_path_rejected(tmp_path):
     assert check_hooks(hooks("hooks/run.py"), tmp_path)
     assert check_hooks(hooks("${CLAUDE_PLUGIN_ROOT}/hooks/none.py"), tmp_path)
     assert check_hooks(hooks("${CLAUDE_PLUGIN_ROOT}/hooks/run.py", 90), tmp_path)
+
+
+def test_python3_script_call_is_bad():
+    text = "python3 /abs/skills/x/scripts/a.py --root x"
+    assert bad_script_lines(text) == [text]
+    text2 = 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/x/scripts/a.py" --root "${CLAUDE_PROJECT_DIR}"'
+    assert bad_script_lines(text2) == [text2]
