@@ -95,7 +95,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/document-synthesis/scripts/numbers-check.py
 | `numbers-check.py` | `<pacchetto>` | ogni numero compare identico nella fonte citata | `NUMBER_NOT_IN_SOURCE`, `NUMBER_MISMATCH` |
 | `contradiction-candidates.py` | `--sources SRC-1,SRC-2,…` | candidati di contraddizione (entità, attributo, valori, fonti) | n/d |
 
-Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C). Se uno manca o restituisce `not_run`, dichiara nel report che il controllo non è stato eseguito e non presentare il pacchetto come verificato.
+Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-2). Se uno manca o restituisce `not_run`, dichiara nel report che il controllo non è stato eseguito e non presentare il pacchetto come verificato.
 
 ## Riferimenti
 

@@ -2,7 +2,7 @@
 
 ## Scopo
 
-Plugin `agentic-virtual-team` (sigla AVT). Fase 1A: fondamenta, cioè una libreria Python (`lib/avt`) e sette script a riga di comando che gestiscono memoria condivisa, prenotazione dei file, avanzamento, registro delle ondate, scheduler, scelta del modello e approvazioni dell'utente. Fase 1B: 26 agenti, 44 skill, 15 comandi e un hook di livello 1. Gli script non usano rete né input interattivo e scrivono solo nei comandi di scrittura espliciti.
+Plugin `agentic-virtual-team` (sigla AVT). Fase 1A: fondamenta, cioè una libreria Python (`lib/avt`) e sette script a riga di comando che gestiscono memoria condivisa, prenotazione dei file, avanzamento, registro delle ondate, scheduler, scelta del modello e approvazioni dell'utente. Fase 1C-1: nove script del manager (profilo dei flussi, gate di fase, validazione dei piani di assegnazione, controllo dei contratti, brief e pacchetto di revisione dei task, instradamento dei revisori, gate di uscita della wave, budget). Fase 1B: 26 agenti, 44 skill, 15 comandi e un hook di livello 1. Gli script non usano rete né input interattivo e scrivono solo nei comandi di scrittura espliciti.
 
 Ogni script stampa su stdout **un solo** JSON con `tool`, `version`, `status`, `summary`, `details`, `duration_ms`. `status` è `pass` | `fail` | `error` | `not_run` con codici di uscita 0 | 1 | 2 | 3. Senza argomenti, o senza radice del progetto, lo script risponde con codice 2 e `ARGS_INVALID` / `ROOT_MISSING`.
 
@@ -40,13 +40,13 @@ Tutti accettano `--root <cartella>` (in alternativa a `AVT_PROJECT_ROOT`). Perco
 | `skills/team-scheduler/scripts/model-select.py` | `python model-select.py explain --id MSEL-0001` |
 | `skills/user-checkpoint/scripts/approval.py` | `python approval.py pending` |
 | `skills/orchestrate-flow/scripts/flow-profile.py` | `python flow-profile.py init` / `python flow-profile.py feature --fact wave=first --record` |
-| `skills/orchestrate-flow/scripts/phase-gate.py` | gate di una fase del flusso |
-| `skills/lead-planning/scripts/validate-assignment.py` | validazione del piano di assegnazione di un responsabile |
-| `skills/contract-first/scripts/contracts-check.py` | citazioni dei contratti nei file di wave |
-| `skills/wave-execution/scripts/task-brief.py` | brief di un task |
-| `skills/wave-execution/scripts/review-package.py` | pacchetto di revisione di un task |
-| `skills/reviewer-routing/scripts/route-reviewers.py` | scelta dei revisori da un pacchetto o da un diff |
-| `skills/wave-exit-gate/scripts/wave-gate.py` | gate di uscita della wave |
+| `skills/orchestrate-flow/scripts/phase-gate.py` | `python phase-gate.py sviluppo --wave W01` |
+| `skills/lead-planning/scripts/validate-assignment.py` | `python validate-assignment.py validate piano.yaml --lead DevelopmentLead` |
+| `skills/contract-first/scripts/contracts-check.py` | `python contracts-check.py check --waves docs/waves/` |
+| `skills/wave-execution/scripts/task-brief.py` | `python task-brief.py wave-01.md W01-T01` |
+| `skills/wave-execution/scripts/review-package.py` | `python review-package.py --base <sha> --head <sha> --task W01-T01` |
+| `skills/reviewer-routing/scripts/route-reviewers.py` | `python route-reviewers.py route --diff pacchetto.md` |
+| `skills/wave-exit-gate/scripts/wave-gate.py` | `python wave-gate.py check --wave W01` |
 | `skills/budget-control/scripts/budget.py` | `python budget.py add --agent A --task T --tokens N` |
 
 ## Configurazione del progetto

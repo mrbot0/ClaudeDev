@@ -79,4 +79,4 @@ Codici: `FIXED_WAIT`, `FRAGILE_SELECTOR`, `NO_ASSERTION`, `MISSING_REQ_ID`. Il t
 | `pw-lint.py --path tests/e2e` | controlla attese fisse, selettori fragili, asserzioni e ID | `FIXED_WAIT`, `FRAGILE_SELECTOR`, `NO_ASSERTION`, `MISSING_REQ_ID` |
 | `pw-trace-summary.py --trace F` | passo fallito, errori di console, richieste fallite | n/d |
 
-Gli script sono in consegna nel piano 1C. Se mancano o danno `not_run`, dichiaralo nel report: i test non sono stati eseguiti o controllati e non è mai un successo.
+Gli script sono in consegna nel piano 1C-4. Se mancano o danno `not_run`, dichiaralo nel report: i test non sono stati eseguiti o controllati e non è mai un successo.

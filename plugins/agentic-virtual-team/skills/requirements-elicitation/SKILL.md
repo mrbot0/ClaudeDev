@@ -92,7 +92,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-elicitation/scripts/req-diff.p
 
 `req-doc.py validate` richiede tutte le sezioni, ID univoci e nel formato, ogni `REQ` con almeno un criterio di accettazione, ogni `NFR` con `Misura` che contiene un numero e un'unità e con `Come si verifica`.
 
-Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C). Se uno manca o restituisce `not_run`, dichiaralo nel report: il documento non è validato e non è mai un successo.
+Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-3). Se uno manca o restituisce `not_run`, dichiaralo nel report: il documento non è validato e non è mai un successo.
 
 ## Riferimenti
 

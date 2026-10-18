@@ -248,6 +248,12 @@ def check_pending(pending: set[str], plugin_root: Path) -> list[str]:
     return p
 
 
+def check_pending_plans(path: Path) -> list[str]:
+    data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    ok = {"1C-2", "1C-3", "1C-4"}
+    return [f"pending: piano non valido per {k}: {v}" for k, v in sorted((data or {}).items()) if v not in ok]
+
+
 def load_pending(path: Path) -> set[str]:
     data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     return set(data) if isinstance(data, dict) else set()

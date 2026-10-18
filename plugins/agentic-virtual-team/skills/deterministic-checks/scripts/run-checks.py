@@ -22,7 +22,7 @@ def handler(args) -> Result:
         return Result(TOOL, VERSION, Status.NOT_RUN,
                       f"Livello {args.level} non disponibile",
                       [Detail("LEVEL_NOT_AVAILABLE", "warning",
-                              f"Il livello {args.level} è disponibile dal piano 1C.")])
+                              f"Il livello {args.level} è disponibile dal piano 1C-4.")])
     if not args.files:
         raise AvtError("ARGS_INVALID", "Il livello 1 richiede --files (o --from-hook).")
     timeout = checks.timeout_from_env(os.environ)

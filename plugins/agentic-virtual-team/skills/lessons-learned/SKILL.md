@@ -126,4 +126,4 @@ Se la lezione si può verificare con una regola (lint, ricerca nel codice), impo
 | `lesson.py promote-candidates` | lezioni con `projects_seen` oltre la soglia | n/d |
 | `lesson.py query --agent A --tech T` | lezioni attive pertinenti | n/d |
 
-Lo script può non essere ancora disponibile (è in consegna nel piano 1C). Se manca o restituisce `not_run`, scrivi le lezioni nel report come bozze, dichiara che non sono state registrate e non presentarlo come riuscito.
+Lo script può non essere ancora disponibile (è in consegna nel piano 1C-2). Se manca o restituisce `not_run`, scrivi le lezioni nel report come bozze, dichiara che non sono state registrate e non presentarlo come riuscito.

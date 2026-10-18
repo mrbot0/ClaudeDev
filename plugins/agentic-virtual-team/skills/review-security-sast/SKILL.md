@@ -60,4 +60,4 @@ Una funzione di validazione definita in un file non modificato, una configurazio
 | `semgrep-adapter.py scan --diff <pacchetto>` | esegue Semgrep (o CodeQL/Bandit) sul diff e normalizza i risultati | `TOOL_NOT_INSTALLED`, `CHECK_FAILED` |
 | `gitleaks-adapter.py scan --diff <pacchetto>` | cerca segreti nel diff e normalizza i risultati | `TOOL_NOT_INSTALLED`, `CHECK_FAILED` |
 
-Entrambi sono in consegna nel piano 1C. Se mancano o danno `not_run`, dichiaralo nel verdetto: l'analisi statica non è stata eseguita e non è mai un successo.
+Entrambi sono in consegna nel piano 1C-4. Se mancano o danno `not_run`, dichiaralo nel verdetto: l'analisi statica non è stata eseguita e non è mai un successo.

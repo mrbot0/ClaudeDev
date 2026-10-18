@@ -85,4 +85,4 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/api-trace.py" --root "${
 | `api-breaking.py <vecchio> <nuovo>` | cerca modifiche incompatibili (adattatore oasdiff) | `BREAKING_CHANGE` (con elenco) |
 | `api-trace.py --contract C --requirements R` | collega gli endpoint ai requisiti | `ENDPOINT_WITHOUT_REQ`, `REQ_WITHOUT_ENDPOINT` (per requisiti con interfaccia) |
 
-Un adattatore mancante o uno strumento esterno non installato dà `not_run`. Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C). Se uno manca o restituisce `not_run`, dichiaralo nel report: il controllo non è eseguito e non vale come successo.
+Un adattatore mancante o uno strumento esterno non installato dà `not_run`. Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-3). Se uno manca o restituisce `not_run`, dichiaralo nel report: il controllo non è eseguito e non vale come successo.

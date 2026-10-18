@@ -59,7 +59,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/overengineering-guardrails/scripts/guardrai
 - `LOW_GAIN_HIGH_COST`: guadagno stimato sotto `guardrails.min_speedup_percent` con righe raddoppiate.
 - `CUSTOM_STRUCTURE_STDLIB_AVAILABLE`: avviso, esiste già una struttura standard.
 
-Lo script può non essere ancora disponibile (è in consegna nel piano 1C). Se manca o restituisce `not_run`, applica le quattro regole a mano e dichiaralo nel report: non è mai un successo.
+Lo script può non essere ancora disponibile (è in consegna nel piano 1C-4). Se manca o restituisce `not_run`, applica le quattro regole a mano e dichiaralo nel report: non è mai un successo.
 
 ## Riferimenti
 

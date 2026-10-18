@@ -53,4 +53,4 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/mcp-usage/scripts/mcp-health.py" --root "${
 
 Con `MCP_UNAVAILABLE` applica la regola 5. Con `MCP_AUTH_REQUIRED` fermati e chiedi all'utente di autorizzare con `/mcp`.
 
-Lo script può non essere ancora disponibile (è in consegna nel piano 1C). Se manca o restituisce `not_run`, dichiara nel report che i server non sono stati verificati: non è mai un successo.
+Lo script può non essere ancora disponibile (è in consegna nel piano 1C-2). Se manca o restituisce `not_run`, dichiara nel report che i server non sono stati verificati: non è mai un successo.

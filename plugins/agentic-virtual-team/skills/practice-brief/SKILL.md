@@ -61,4 +61,4 @@ Se il linguaggio di un task non è deducibile dal file della wave, non indovinar
 | `practice-brief.py --wave W --lang L` | seleziona dal catalogo le pratiche per linguaggio, framework e tag dei task e scrive il brief | `NO_PRACTICES_FOR_LANG` (avviso), `CATALOG_MISSING` |
 | `brief-size.py --file F` | verifica la lunghezza rispetto a `practice_brief.max_lines` | `BRIEF_TOO_LONG` |
 
-Gli script sono in consegna nel piano 1C. Se mancano o danno `not_run`, dichiaralo nel `summary`: il brief non è stato prodotto e gli sviluppatori lo scrivono nel report come "non letto, assente". Non è mai un successo.
+Gli script sono in consegna nel piano 1C-4. Se mancano o danno `not_run`, dichiaralo nel `summary`: il brief non è stato prodotto e gli sviluppatori lo scrivono nel report come "non letto, assente". Non è mai un successo.

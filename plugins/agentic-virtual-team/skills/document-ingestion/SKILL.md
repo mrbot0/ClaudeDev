@@ -109,4 +109,4 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/untrusted-content/scripts/injection-scan.py
 | `hash.py` | `<file...>` | impronte e file già letti | n/d |
 | `completeness.py` | `--source SRC-n` | pagine/fogli estratti, quota di pagine vuote, pagine per OCR o visione | `INCOMPLETE` |
 
-Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C). Se uno manca o restituisce `not_run`, dichiara nel report quali file non sono stati convertiti o controllati: non è mai un successo.
+Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-2). Se uno manca o restituisce `not_run`, dichiara nel report quali file non sono stati convertiti o controllati: non è mai un successo.

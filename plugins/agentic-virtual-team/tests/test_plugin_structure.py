@@ -115,6 +115,16 @@ def test_hooks():
     assert pc.check_hooks(hooks, PLUGIN_ROOT) == []
 
 
+def test_pending_plans():
+    assert pc.check_pending_plans(TESTS / "pending-scripts.yaml") == []
+
+
+def test_pending_plans_rejects_generic(tmp_path):
+    f = tmp_path / "p.yaml"
+    f.write_text("skills/a/scripts/b.py: 1C", encoding="utf-8")
+    assert pc.check_pending_plans(f)
+
+
 def test_pending():
     assert pc.check_pending(PENDING, PLUGIN_ROOT) == []
 

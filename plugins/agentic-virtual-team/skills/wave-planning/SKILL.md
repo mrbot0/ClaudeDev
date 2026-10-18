@@ -80,7 +80,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-size.py" --root 
 | `wave-graph.py --waves docs/waves/` | grafo Mermaid e percorso critico | n/d |
 | `wave-size.py --waves docs/waves/` | rapporto tra lunghezza del piano e codice stimato | `PLAN_TOO_LONG` (oltre `wave.max_plan_to_code_ratio`) |
 
-Questi script sono in consegna nel piano 1C. Se uno manca o restituisce `not_run`, dichiaralo nel report: la validazione non è eseguita e il piano non vale come validato. Fai a mano i controlli che lo script farebbe e scrivi che sono manuali.
+Questi script sono in consegna nel piano 1C-3. Se uno manca o restituisce `not_run`, dichiaralo nel report: la validazione non è eseguita e il piano non vale come validato. Fai a mano i controlli che lo script farebbe e scrivi che sono manuali.
 
 ## Riferimenti
 

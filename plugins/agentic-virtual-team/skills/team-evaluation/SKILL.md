@@ -72,4 +72,4 @@ Non hai lo strumento `Write`: scrivi solo tramite gli script. Il report finale l
 | `metrics.py` | `[--wave W] [--flow F]` | calcola le metriche dai registri e dallo scheduler | n/d |
 | `attribute-escapes.py` | `--defects F` | attribuisce i difetti sfuggiti | `UNATTRIBUTED` (difetto senza agente responsabile chiaro) |
 
-Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C). Se uno manca o restituisce `not_run`, dichiara nel report quali metriche non sono state calcolate: non è mai un successo.
+Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-2). Se uno manca o restituisce `not_run`, dichiara nel report quali metriche non sono state calcolate: non è mai un successo.

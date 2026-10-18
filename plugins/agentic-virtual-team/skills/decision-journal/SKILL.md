@@ -105,4 +105,4 @@ Il lavoro è finito solo con `pass`.
 | `summary-check.py` | `docs/riepilogo-progetto.md` | verifica sezioni e collegamenti | `SECTION_MISSING`, `BROKEN_LINK` |
 | `decision-conflicts.py` | senza argomenti | decisioni sullo stesso argomento con esiti diversi | `CONFLICTING_DECISIONS` (stesso `subject`, esiti diversi, nessun `supersedes`) |
 
-Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C). Se uno manca o restituisce `not_run`, dichiara nel report che il riepilogo non è stato verificato: non è mai un successo.
+Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-2). Se uno manca o restituisce `not_run`, dichiara nel report che il riepilogo non è stato verificato: non è mai un successo.

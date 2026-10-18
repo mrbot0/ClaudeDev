@@ -53,4 +53,4 @@ La scansione è euristica: non trova tutto. Applica comunque la regola di questa
 
 `INJECTION_SUSPECT` e `PII_FOUND` sono avvisi: lo `status` resta `pass` salvo errori. Un avviso non va ignorato: riportalo nel report.
 
-Lo script può non essere ancora disponibile (è in consegna nel piano 1C). Se manca o restituisce `not_run`, dichiaralo nel report: non è mai un successo.
+Lo script può non essere ancora disponibile (è in consegna nel piano 1C-2). Se manca o restituisce `not_run`, dichiaralo nel report: non è mai un successo.

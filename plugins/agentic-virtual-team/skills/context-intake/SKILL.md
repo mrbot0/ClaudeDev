@@ -86,7 +86,7 @@ Salva anche i "non so" e i "non c'è": servono a non richiedere la stessa cosa.
 | `intake.py asked [--topic T]` | domande già fatte (da tutti gli agenti) con risposta | n/d |
 | `intake.py record --question Q --answer A` | salva la voce di domanda e risposta | n/d |
 
-Lo script può non essere ancora disponibile (è in consegna nel piano 1C). Se manca o restituisce `not_run`, tieni elenco e risposte nel tuo report, dichiara che non sono state salvate con lo script e non presentarlo come riuscito.
+Lo script può non essere ancora disponibile (è in consegna nel piano 1C-2). Se manca o restituisce `not_run`, tieni elenco e risposte nel tuo report, dichiara che non sono state salvate con lo script e non presentarlo come riuscito.
 
 ## Riferimenti
 

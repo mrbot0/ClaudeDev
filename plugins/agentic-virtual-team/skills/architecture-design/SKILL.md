@@ -118,7 +118,7 @@ Gli esiti di `ThreatModeling`, `TechnologyAdvisor` e `CloudCostFinOps` arrivano 
 
 `guardrail-check.py` è della skill `overengineering-guardrails`.
 
-Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C). Se uno manca o restituisce `not_run`, dichiaralo nel report: il controllo non è eseguito e non vale come successo. Per il confronto pesato fai il calcolo a mano solo se l'utente lo accetta, e dichiaralo.
+Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-3). Se uno manca o restituisce `not_run`, dichiaralo nel report: il controllo non è eseguito e non vale come successo. Per il confronto pesato fai il calcolo a mano solo se l'utente lo accetta, e dichiaralo.
 
 ## Riferimenti
 

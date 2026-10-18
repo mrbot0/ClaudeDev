@@ -50,4 +50,4 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/web-research-policy/scripts/research-log.py
 | `research-log.py open --question Q --reason R --decision-ref ID` | apre la ricerca e assegna l'ID `RS-n` | `REASON_MISSING`, `ALREADY_IN_SOURCES` |
 | `research-log.py close --id RS-n --sources url1,url2 --answer-file F` | chiude la ricerca con fonti e risposta | `NO_SOURCES` |
 
-Lo script può non essere ancora disponibile (è in consegna nel piano 1C). Se manca o restituisce `not_run`, annota nel report domanda, motivo e fonti e dichiara che il registro non è stato scritto: non è mai un successo.
+Lo script può non essere ancora disponibile (è in consegna nel piano 1C-2). Se manca o restituisce `not_run`, annota nel report domanda, motivo e fonti e dichiara che il registro non è stato scritto: non è mai un successo.

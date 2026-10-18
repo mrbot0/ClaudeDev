@@ -82,4 +82,4 @@ Per [A] e [N] la voce `APR` si crea con la skill `user-checkpoint` (caricala con
 |---|---|---|
 | `report-check.py check <messaggio.md> --kind approval\|notification\|status` | verifica campi obbligatori e lunghezza | `FIELD_MISSING`, `TOO_LONG` |
 
-Lo script può non essere ancora disponibile (è in consegna nel piano 1C). Se manca o restituisce `not_run`, dichiara nel report che il messaggio non è stato controllato: non è mai un successo.
+Lo script può non essere ancora disponibile (è in consegna nel piano 1C-2). Se manca o restituisce `not_run`, dichiara nel report che il messaggio non è stato controllato: non è mai un successo.

@@ -93,4 +93,4 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-elicitation/scripts/req-doc.py
 | `req-dup.py <requisiti.md> [--threshold X]` | requisiti quasi uguali | `NEAR_DUPLICATE` (coppie) |
 | `req-doc.py validate <requisiti.md>` | validità del documento (skill `requirements-elicitation`) | vedi quella skill |
 
-Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C). Se uno manca o restituisce `not_run` o `error`, dichiaralo nel report e fai a mano il controllo corrispondente: il controllo non è eseguito e non vale come successo.
+Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-3). Se uno manca o restituisce `not_run` o `error`, dichiaralo nel report e fai a mano il controllo corrispondente: il controllo non è eseguito e non vale come successo.

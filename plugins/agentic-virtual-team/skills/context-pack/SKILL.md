@@ -124,4 +124,4 @@ Lo script restituisce le differenze e gli agenti interessati. Scrivi nel `summar
 | `slice.py` | `--agent A [--task T] [--max-tokens N]` | fetta (non salvata) e stima dei token | `SLICE_TOO_LARGE` |
 | `delta.py` | `N-1 N` | differenze e agenti interessati | n/d |
 
-Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C). Se uno manca o restituisce `not_run`, dichiaralo nel report: un pacchetto non costruito con `pack-build.py` `pass` non è pubblicato e non va presentato come tale.
+Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-2). Se uno manca o restituisce `not_run`, dichiaralo nel report: un pacchetto non costruito con `pack-build.py` `pass` non è pubblicato e non va presentato come tale.
