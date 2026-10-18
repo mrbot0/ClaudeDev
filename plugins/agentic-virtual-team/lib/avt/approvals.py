@@ -128,3 +128,9 @@ def is_approved(root: Path, phase: str) -> bool:
     return any(m.get("kind") == "approval" and m.get("phase") == phase
                and m.get("answer") is not None and m.get("answer") != "reject"
                for m in _all(root))
+
+
+def latest(root: Path, phase: str, kind: str = "approval") -> dict | None:
+    """L'`APR` della fase e del tipo con ID più alto (frontmatter), oppure None."""
+    found = [m for m in _all(root) if m.get("phase") == phase and m.get("kind") == kind]
+    return max(found, key=lambda m: str(m.get("id")), default=None)

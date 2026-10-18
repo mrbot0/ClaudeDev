@@ -27,8 +27,6 @@ Se il comando indica già il flusso, la classificazione è fatta. Altrimenti usa
 - Se mescola più flussi (per esempio "aggiungi una funzione e rilascia"), esegui i flussi in sequenza e dichiaralo all'utente.
 - Flussi non presenti nel nucleo (`port`, `release`, `business`, `studio`, `mail`, `browser`): di' all'utente che non sono ancora disponibili e fermati.
 
-Solo `phase-gate.py` manca ancora (arriva in un passo successivo del piano 1C): senza di esso un comando si ferma al primo gate e nessun gate vale come superato.
-
 Prima del flusso, se manca `.team-memory/config/project.yaml`, inizializza la configurazione:
 
 ```
@@ -105,7 +103,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/team-scheduler/scripts/scheduler.py" --root
 python "${CLAUDE_PLUGIN_ROOT}/skills/orchestrate-flow/scripts/phase-gate.py" --root "${CLAUDE_PROJECT_DIR}" <fase> [--wave <W>]
 ```
 
-Se il gate non dà `pass` non passare alla fase successiva. Finché `phase-gate.py` non è disponibile (piano 1C) il comando si ferma qui: dichiara all'utente che il gate non è stato eseguito e non passare alla fase successiva. In futuro `phase-gate.py` restituirà l'esito del gate; mai trattarlo come superato senza `pass`.
+Il gate si esegue sempre dopo `DecisionScribe`. Se non dà `pass` non passare alla fase successiva; mai trattarlo come superato senza `pass`. Per `sviluppo` passa sempre `--wave`; in `fix` e `review` passa `--wave W01` perché i task di sviluppatori e revisori sono `W01-*`.
 
 ## Leggere il summary
 
@@ -138,7 +136,7 @@ EOF
 | `wave_exit` | Controllo di uscita della wave (skill `wave-exit-gate`). |
 | `none` | Nessun controllo oltre ai passi chiusi. |
 
-Codici di `phase-gate.py`: `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE`. Un gate `not_run` o `error` non vale mai come `pass`: dichiaralo all'utente.
+Codici di `phase-gate.py`: `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE`, `FLOW_NOT_RECORDED`, `PHASE_UNKNOWN`, `CONDITION_RUNTIME` (avviso: passo la cui condizione va valutata da te). Un gate `not_run` o `error` non vale mai come `pass`: dichiaralo all'utente.
 
 **Approvazione negativa** (`APPROVAL_NEGATIVE`, o risposta `reject`): registra `reject` con le note dell'utente (`approval.py record --answer reject --notes "<note>"`), rilancia il responsabile di fase (e gli agenti che hanno prodotto il lavoro) con le note nel prompt, fai emettere a `ProjectReporter` una nuova `APR` e presentala. Nel frattempo non avviare mai la fase successiva.
 
@@ -187,7 +185,7 @@ Riparti dal primo passo non completato: un task con `complete` nel registro non 
 |---|---|---|
 | `flow-profile.py <flusso> [--record] [--fact nome=valore]` | fasi risolte del flusso, con le condizioni `when` valutate; con `--record` scrive `stato/flusso.json` | `FLOW_UNKNOWN`, `CONDITION_INVALID`, `CONFIG_MISSING` |
 | `flow-profile.py init` | crea `.team-memory/config/` da modelli in un progetto nuovo | n/d |
-| `phase-gate.py <fase> [--wave W]` | esito del gate di fase e motivi | `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE` |
+| `phase-gate.py <fase> [--wave W]` | esito del gate di fase e motivi | `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE`, `FLOW_NOT_RECORDED`, `PHASE_UNKNOWN`, `CONDITION_RUNTIME` |
 
 Se uno script manca o dà `not_run`, dichiaralo nel report: non è mai un successo.
 
