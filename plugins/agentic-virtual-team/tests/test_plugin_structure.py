@@ -29,6 +29,11 @@ NUCLEUS_AGENTS: list[str] = [
     "wave-planner",
     "backend-engineer",
     "frontend-engineer",
+    "playwright-test",
+    "best-practice-idiomatic",
+    "testing-regression",
+    "security-sast",
+    "refactoring-synthesizer",
 ]
 NUCLEUS_SKILLS: list[str] = [
     "deterministic-checks",
@@ -68,6 +73,13 @@ NUCLEUS_SKILLS: list[str] = [
     "wave-planning",
     "backend-engineering",
     "frontend-engineering",
+    "playwright-testing",
+    "review-protocol",
+    "review-best-practices",
+    "practice-brief",
+    "regression-testing",
+    "review-security-sast",
+    "patch-synthesis",
 ]
 COMMANDS: list[str] = []
 
