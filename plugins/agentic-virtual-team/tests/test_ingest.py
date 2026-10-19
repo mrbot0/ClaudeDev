@@ -456,6 +456,21 @@ def test_huge_shared_string_is_bounded(inbox):
     assert conv.pages_extracted < conv.pages_total
 
 
+def test_many_cells_sharing_a_long_string_are_bounded(inbox):
+    book = docfactory.make_xlsx(inbox / "tante.xlsx", {"S": [["x"]]})
+    _replace_part(book, "xl/sharedStrings.xml", (
+        '<?xml version="1.0" encoding="UTF-8"?><sst '
+        'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f'<si><t>{"b" * 32 * 1024}</t></si></sst>').encode())
+    cell = '<c t="s"><v>0</v></c>'
+    rows = "".join(f'<row r="{r}">{cell * 256}</row>' for r in range(1, 782))
+    rows += f'<row r="782">{cell * (200_000 - 781 * 256)}</row>'
+    _replace_part(book, "xl/worksheets/sheet1.xml", _SHEET.format(rows).encode())
+    conv, peak = _peak(lambda: ingest.convert(book))
+    assert peak < 64 * 1024 * 1024, peak
+    assert "TRUNCATED" in [d.code for d in conv.details] and len(conv.body) <= 21 * 1024 * 1024
+
+
 def test_huge_sheet_name_is_bounded(inbox):
     book = docfactory.make_xlsx(inbox / "nome.xlsx", {"N" * 1024 * 1024: [[str(i) for i in range(256)]]})
     conv, peak = _peak(lambda: ingest.convert(book))

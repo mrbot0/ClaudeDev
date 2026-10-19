@@ -1,4 +1,5 @@
 """Documenti Office Open XML (docx, xlsx, pptx) letti come archivi di XML, senza librerie."""
+import io
 import posixpath
 import re
 import zipfile
@@ -6,7 +7,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from xml.parsers import expat
 
-from avt.ingest.text import (BodyBudget, column_number, paragraph_source, safe_line,
+from avt.ingest.text import (MAX_CELL_CHARS, BodyBudget, column_number, paragraph_source, safe_line,
                              sheet_lines, title_lines, truncated_detail)
 from avt.sources import anchor_line
 
@@ -74,6 +75,11 @@ class _Package:
 
     def xml(self, name: str):
         """Radice XML di una parte (None se manca)."""
+        data = self.raw(name)
+        return None if data is None else ET.fromstring(data)
+
+    def raw(self, name: str) -> bytes | None:
+        """Byte di una parte già controllata (budget, cifratura, DTD); None se manca."""
         from avt.ingest import Unreadable
         try:
             info = self.zf.getinfo(name)
@@ -91,12 +97,13 @@ class _Package:
                     raise Unreadable("FILE_TOO_LARGE", "documento troppo grande",
                                      f"Il documento supera {MAX_DOC_BYTES // 2**20} MB di XML "
                                      "una volta estratto")
+        data = bytes(data)
         try:
-            _check_no_dtd(bytes(data))
+            _check_no_dtd(data)
         except _UnsafeXml:
             raise Unreadable("UNSAFE_XML", "documento con DTD o entità non ammesse",
                              f"La parte {name} dichiara una DTD o delle entità") from None
-        return ET.fromstring(bytes(data))
+        return data
 
     def required(self, name: str):
         from avt.ingest import Unreadable
@@ -163,38 +170,63 @@ def _part_path(target: str | None) -> str | None:
     return posixpath.normpath(posixpath.join("xl", target))
 
 
-def _cell_value(c, shared: list[str]) -> str:
+def _shared_strings(sst) -> tuple[list[str], set[int]]:
+    """Stringhe condivise, accorciate una volta sola a MAX_CELL_CHARS; e gli indici accorciati."""
+    shared, cut = [], set()
+    for si in sst if sst is not None else ():
+        if _ln(si.tag) != "si":
+            continue
+        text = _text(si, frozenset({"rPh"}))
+        if len(text) > MAX_CELL_CHARS:
+            cut.add(len(shared))
+            text = text[:MAX_CELL_CHARS]
+        shared.append(text)
+    return shared, cut
+
+
+def _cell_value(c, shared: list[str], shared_cut: set[int]) -> tuple[str, bool]:
+    """(valore, accorciato) di una cella."""
     kind = c.get("t")
     v = next((ch.text or "" for ch in c if _ln(ch.tag) == "v"), None)
     if kind == "inlineStr":
         inline = next((ch for ch in c if _ln(ch.tag) == "is"), None)
-        return _text(inline, frozenset({"rPh"})) if inline is not None else ""
+        return (_text(inline, frozenset({"rPh"})) if inline is not None else ""), False
     if v is None:
-        return ""
+        return "", False
     if kind == "s":
         try:
-            return shared[int(v)]
+            index = int(v)
+            return shared[index], index in shared_cut
         except (ValueError, IndexError):
-            return ""
+            return "", False
     if kind == "b":
-        return "TRUE" if v.strip() == "1" else "FALSE"
-    return v
+        return ("TRUE" if v.strip() == "1" else "FALSE"), False
+    return v, False
 
 
-def _sheet_cells(ws, shared: list[str], budget: BodyBudget) -> dict[tuple[int, int], str]:
-    """Celle non vuote; senza attributo `r` valgono la riga precedente + 1 e la colonna
-    successiva a quella della cella precedente."""
+def _sheet_cells(data: bytes, shared: list[str], shared_cut: set[int],
+                 budget: BodyBudget) -> dict[tuple[int, int], str]:
+    """Celle non vuote, lette riga per riga (le righe lette si tolgono dall'albero).
+
+    Senza attributo `r` una riga vale la precedente + 1 e una cella la colonna successiva
+    a quella della cella precedente.
+    """
     cells = {}
     row_number = 0
-    for row in ws.iter():
-        if _ln(row.tag) != "row":
+    parents = []
+    for event, el in ET.iterparse(io.BytesIO(data), events=("start", "end")):
+        if event == "start":
+            parents.append(el)
+            continue
+        parents.pop()
+        if _ln(el.tag) != "row":
             continue
         try:
-            row_number = int(row.get("r")) if row.get("r") else row_number + 1
+            row_number = int(el.get("r")) if el.get("r") else row_number + 1
         except ValueError:
             row_number += 1
         column = 0
-        for c in row:
+        for c in el:
             if _ln(c.tag) != "c":
                 continue
             m = _CELL_REF.match(c.get("r") or "")
@@ -204,9 +236,17 @@ def _sheet_cells(ws, shared: list[str], budget: BodyBudget) -> dict[tuple[int, i
             else:
                 column += 1
                 r = row_number
-            value = _cell_value(c, shared)
-            if value and not value.isspace() and (kept := budget.cell(column, value)) is not None:
+            value, was_cut = _cell_value(c, shared, shared_cut)
+            if not value or value.isspace():
+                continue
+            kept = budget.cell(column, value)
+            if kept is not None:
+                if was_cut:
+                    budget.cut()
                 cells[(r, column)] = kept
+        el.clear()
+        if parents:
+            parents[-1].remove(el)  # memoria costante anche con molte righe
     return cells
 
 
@@ -218,9 +258,7 @@ def convert_xlsx(path: Path, title: str):
         rels = pkg.xml("xl/_rels/workbook.xml.rels")
         targets = {} if rels is None else {
             r.get("Id"): r.get("Target") for r in rels.iter() if _ln(r.tag) == "Relationship"}
-        sst = pkg.xml("xl/sharedStrings.xml")
-        shared = [] if sst is None else [
-            _text(si, frozenset({"rPh"})) for si in sst if _ln(si.tag) == "si"]
+        shared, shared_cut = _shared_strings(pkg.xml("xl/sharedStrings.xml"))
         sheets = [el for el in workbook.iter() if _ln(el.tag) == "sheet"]
         lines = title_lines(title)
         extracted = 0
@@ -228,8 +266,8 @@ def convert_xlsx(path: Path, title: str):
             name = sheet.get("name") or f"Foglio{index}"
             part = _part_path(targets.get(_attr(sheet, "id"))) or f"xl/worksheets/sheet{index}.xml"
             budget.start_unit()
-            ws = pkg.xml(part)
-            cells = {} if ws is None else _sheet_cells(ws, shared, budget)
+            ws = pkg.raw(part)
+            cells = {} if ws is None else _sheet_cells(ws, shared, shared_cut, budget)
             lines += sheet_lines(name, cells, budget)
             if ws is not None and not budget.unit_truncated:
                 extracted += 1  # un foglio vuoto conta come estratto

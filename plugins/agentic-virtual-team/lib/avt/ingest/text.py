@@ -33,7 +33,9 @@ class BodyBudget:
 
     def __init__(self):
         self.cells = 0
+        self.kept = 0   # caratteri delle celle tenute
         self.chars = 0
+        self._short: dict[int, tuple[str, str]] = {}  # id(valore) → (valore, valore accorciato)
         self.truncated = False      # qualcosa del documento è stato tolto
         self.unit_truncated = False  # qualcosa dell'unità corrente (foglio, pagina) è stato tolto
 
@@ -45,14 +47,26 @@ class BodyBudget:
 
     def cell(self, column: int, value: str) -> str | None:
         """Valore da tenere per una cella non vuota (accorciato a MAX_CELL_CHARS), o None
-        se la cella è oltre i limiti di colonne o di celle."""
+        se la cella è oltre i limiti di colonne, di celle o di caratteri tenuti.
+
+        Lo stesso oggetto stringa (per esempio una stringa condivisa usata da molte celle)
+        si accorcia una volta sola: le celle tengono tutte la stessa copia accorciata.
+        """
         if column > MAX_COLUMNS or self.cells >= MAX_CELLS:
             self.cut()
             return None
-        self.cells += 1
         if len(value) > MAX_CELL_CHARS:
             self.cut()
-            return value[:MAX_CELL_CHARS]
+            cached = self._short.get(id(value))
+            if cached is None or cached[0] is not value:
+                cached = (value, value[:MAX_CELL_CHARS])
+                self._short[id(value)] = cached
+            value = cached[1]
+        if self.kept + len(value) > MAX_BODY_CHARS:
+            self.cut()
+            return None
+        self.cells += 1
+        self.kept += len(value)
         return value
 
     def name(self, value: str) -> str:
