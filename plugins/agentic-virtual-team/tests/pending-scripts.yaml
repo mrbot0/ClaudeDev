@@ -7,9 +7,6 @@ skills/context-pack/scripts/repo-index.py: 1C-2
 skills/context-pack/scripts/pack-build.py: 1C-2
 skills/context-pack/scripts/slice.py: 1C-2
 skills/context-pack/scripts/delta.py: 1C-2
-skills/document-synthesis/scripts/cite-check.py: 1C-2
-skills/document-synthesis/scripts/numbers-check.py: 1C-2
-skills/document-synthesis/scripts/contradiction-candidates.py: 1C-2
 skills/lessons-learned/scripts/lesson.py: 1C-2
 skills/decision-journal/scripts/decisions.py: 1C-2
 skills/decision-journal/scripts/relevance.py: 1C-2

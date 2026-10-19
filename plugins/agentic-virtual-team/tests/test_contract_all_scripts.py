@@ -20,7 +20,10 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/context-intake/scripts/intake.py",
            "skills/document-ingestion/scripts/ingest.py",
            "skills/document-ingestion/scripts/hash.py",
-           "skills/document-ingestion/scripts/completeness.py"]
+           "skills/document-ingestion/scripts/completeness.py",
+           "skills/document-synthesis/scripts/cite-check.py",
+           "skills/document-synthesis/scripts/numbers-check.py",
+           "skills/document-synthesis/scripts/contradiction-candidates.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -48,6 +51,9 @@ READ_ONLY_COMMANDS = {
     "skills/document-ingestion/scripts/ingest.py": ["a.md"],
     "skills/document-ingestion/scripts/hash.py": ["a.md"],
     "skills/document-ingestion/scripts/completeness.py": ["--source", "SRC-0001"],
+    "skills/document-synthesis/scripts/cite-check.py": ["pacchetto.md"],
+    "skills/document-synthesis/scripts/numbers-check.py": ["pacchetto.md"],
+    "skills/document-synthesis/scripts/contradiction-candidates.py": ["--sources", "SRC-0001"],
 }
 
 
