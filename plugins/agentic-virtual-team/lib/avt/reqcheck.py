@@ -1,10 +1,11 @@
 """Controlli sul documento dei requisiti (req-doc.py), ID, versioni (req-diff.py) e lessico (req-lint.py)."""
 
+import math
 import re
 from functools import lru_cache
 from pathlib import Path
 
-from avt import ids, requirements
+from avt import ids, lessons, requirements
 from avt.errors import AvtError
 from avt.paths import area_path
 from avt.requirements import REQUIRED_SECTIONS, Document, norm
@@ -314,4 +315,58 @@ def refs(doc: Document) -> list[Detail]:
             out.append(Detail("UNDEFINED_TERM", "error",
                               f"Il termine «{term}» è in corsivo ma non è nel Glossario",
                               f"{doc.where}:{number}"))
+    return out
+
+
+def _dup_words(req: requirements.Requirement) -> frozenset[str]:
+    """Parole (minuscole, almeno 3 lettere) di titolo + Descrizione + criteri (REQ) o titolo + Misura (NFR)."""
+    if req.kind == "REQ":
+        parts = [req.title, req.field("Descrizione"), *req.item_list("Criteri di accettazione")]
+    else:
+        parts = [req.title, req.field("Misura")]
+    return frozenset(lessons._WORD.findall(" ".join(parts).lower()))  # noqa: SLF001
+
+
+def _similar_pairs(sets: list[frozenset[str]], threshold: float):
+    """(i, j, somiglianza) con i < j e Jaccard >= soglia, senza confrontare tutte le coppie.
+    Filtro per dimensione (Jaccard <= min/max) e per prefisso: due insiemi con Jaccard >= t
+    condividono una parola tra le prime `n - ceil(t·n) + 1` di ciascuno, ordinando le parole
+    dalla più rara; si verificano solo le coppie che condividono una di queste parole."""
+    frequency: dict[str, int] = {}
+    for words in sets:
+        for word in words:
+            frequency[word] = frequency.get(word, 0) + 1
+    order = sorted((i for i, w in enumerate(sets) if w), key=lambda i: (len(sets[i]), i))
+    index: dict[str, list[int]] = {}
+    found = []
+    for i in order:
+        size = len(sets[i])
+        ranked = sorted(sets[i], key=lambda w: (frequency[w], w))
+        prefix = ranked[:size - math.ceil(threshold * size - 1e-9) + 1]
+        candidates: set[int] = set()
+        for word in prefix:
+            for j in index.get(word, ()):
+                if len(sets[j]) >= threshold * size - 1e-9:
+                    candidates.add(j)
+        for j in candidates:
+            similarity = lessons.jaccard(sets[i], sets[j])
+            if similarity >= threshold:
+                found.append((min(i, j), max(i, j), similarity))
+        for word in prefix:
+            index.setdefault(word, []).append(i)
+    return sorted(found)
+
+
+def duplicates(doc: Document, threshold: float) -> list[Detail]:
+    """Coppie di REQ (o di NFR) non `rimossi` con somiglianza di Jaccard >= soglia (H8)."""
+    if not 0 < threshold <= 1:
+        raise AvtError("ARGS_INVALID", f"Soglia {threshold!r} fuori da (0, 1]")
+    out: list[Detail] = []
+    for kind in _PREFIXES:
+        reqs = [r for r in doc.requirements if r.kind == kind and r.active]
+        for i, j, similarity in _similar_pairs([_dup_words(r) for r in reqs], threshold):
+            out.append(Detail("NEAR_DUPLICATE", "error",
+                              f"{reqs[i].id} e {reqs[j].id} sono quasi uguali "
+                              f"(somiglianza {similarity:.2f} ≥ {threshold:g})",
+                              f"{reqs[i].id},{reqs[j].id}"))
     return out

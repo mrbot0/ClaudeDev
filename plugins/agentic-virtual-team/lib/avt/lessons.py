@@ -102,6 +102,12 @@ def _words(meta: dict) -> set[str]:
     return set(_WORD.findall(text))
 
 
+def jaccard(a: set[str], b: set[str]) -> float:
+    """Somiglianza di Jaccard |a∩b| / |a∪b|; 0.0 se entrambi gli insiemi sono vuoti."""
+    union = len(a | b)
+    return len(a & b) / union if union else 0.0
+
+
 def dedupe(root: Path, threshold: float | None) -> list[dict]:
     """Coppie di lezioni attive con somiglianza di Jaccard >= soglia."""
     if threshold is None:
@@ -112,10 +118,9 @@ def dedupe(root: Path, threshold: float | None) -> list[dict]:
     pairs = []
     for i in range(len(metas)):
         for j in range(i + 1, len(metas)):
-            union = words[i] | words[j]
-            if not union:
+            if not (words[i] or words[j]):
                 continue
-            sim = len(words[i] & words[j]) / len(union)
+            sim = jaccard(words[i], words[j])
             if sim >= threshold:
                 pairs.append({"a": metas[i]["id"], "b": metas[j]["id"],
                               "similarity": round(sim, 4)})

@@ -63,6 +63,7 @@ DEFAULT_PARAMETERS: dict[str, object] = {
     **{f"models.weights.{k}": v for k, v in MODEL_WEIGHTS.items()},
     "requirements.ambiguous_lexicon": AMBIGUOUS_LEXICON,
     "requirements.max_questions_per_turn": 7,
+    "requirements.duplicate_threshold": 0.80,
     "context.slice_max_tokens.default": 12000,
     "lessons.similarity_threshold": 0.80,
     "lessons.promotion_min_projects": 2,

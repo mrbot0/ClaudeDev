@@ -505,3 +505,120 @@ PERF_LINES = {"spaced-stars": "* a " * 250_000, "spaced-underscores": "_ a " * 2
 def test_refs_performance_more_lines(name):
     _, took = _timed(lambda: _refs(reqs=[_lreq(PERF_LINES[name])], nfrs=[])[0])
     assert took < 10
+
+
+DUP = "skills/requirements-quality/scripts/req-dup.py"
+_TEN = "esportare ordini cliente file formato csv intervallo date amministratore sistema"
+_REL = ".team-memory/progetto/requisiti/requisiti.md"
+
+
+def _dreq(rid, text=_TEN, title="Esportazione ordini", state="approvato"):
+    return (f"### {rid} — {title}\n- **Descrizione:** {text}\n- **Criteri di accettazione:**\n"
+            f"  - Criterio uno.\n- **Stato:** {state}\n")
+
+
+def _dnfr(rid, measure="tempo risposta elenco ordini 300 ms", state="approvato"):
+    return (f"### {rid} — Tempo ordini\n- **Categoria:** prestazioni\n- **Misura:** {measure}\n"
+            f"- **Come si verifica:** test\n- **Stato:** {state}\n")
+
+
+def _dup(reqs=(), nfrs=(), threshold=0.8):
+    doc = requirements.parse_text(make_requirements(reqs=list(reqs), nfrs=list(nfrs)), "r.md")
+    return reqcheck.duplicates(doc, threshold)
+
+
+def test_dup_pair():
+    other = _TEN.replace("sistema", "portale")
+    found = _dup(reqs=[_dreq("REQ-0001"), _dreq("REQ-0002", other), _dreq("REQ-0003", "altro")])
+    assert [(d.code, d.where) for d in found] == [("NEAR_DUPLICATE", "REQ-0001,REQ-0002")]
+    assert "0.8" in found[0].message
+    # REQ e NFR simili non si confrontano
+    assert _dup(reqs=[_dreq("REQ-0001", title="Tempo ordini", text="tempo risposta elenco ordini 300 ms")],
+                nfrs=[_dnfr("NFR-0001")], threshold=0.5) == []
+    # un REQ rimosso non si confronta
+    assert _dup(reqs=[_dreq("REQ-0001"), _dreq("REQ-0002", state="rimosso")]) == []
+    # due NFR simili si confrontano
+    found = _dup(nfrs=[_dnfr("NFR-0001"), _dnfr("NFR-0002")])
+    assert [d.where for d in found] == ["NFR-0001,NFR-0002"]
+
+
+def test_dup_threshold_validation():
+    for bad in (0, 1.5, -0.1, float("nan")):
+        with pytest.raises(AvtError) as exc:
+            _dup(threshold=bad)
+        assert exc.value.code == "ARGS_INVALID"
+    assert _dup(reqs=[_dreq("REQ-0001"), _dreq("REQ-0002")], threshold=1) != []
+
+
+def test_dup_matches_brute_force():
+    import itertools
+    import random
+    rng = random.Random(7)
+    vocab = [f"parola{chr(97 + i)}{chr(97 + j)}" for i in range(6) for j in range(6)]
+    reqs = [_dreq(f"REQ-{n:04d}", " ".join(rng.sample(vocab, rng.randint(1, 14))), title="Titolo")
+            for n in range(1, 120)]
+    doc = requirements.parse_text(make_requirements(reqs=reqs, nfrs=[]), "r.md")
+    sets = [reqcheck._dup_words(r) for r in doc.requirements]
+    for threshold in (0.3, 0.5, 0.8, 1):
+        expected = [f"{a.id},{b.id}" for (a, x), (b, y) in itertools.combinations(
+            list(zip(doc.requirements, sets)), 2) if x and y
+            and len(x & y) / len(x | y) >= threshold]
+        assert expected or threshold == 1
+        assert [d.where for d in reqcheck.duplicates(doc, threshold)] == expected
+
+
+def test_dup_performance_many_distinct_requirements():
+    import random
+    vocab = [chr(97 + a) + chr(97 + b) + chr(97 + c) + chr(97 + d)
+             for a in range(5) for b in range(5) for c in range(5) for d in range(4)]
+    rng = random.Random(1)
+    reqs = [_dreq(f"REQ-{n:04d}", " ".join(rng.sample(vocab, 12)), title="Titolo")
+            for n in range(1, 3001)]
+    found, took = _timed(lambda: _dup(reqs=reqs))
+    assert found == [] and took < 10
+
+
+def test_dup_performance_shared_vocabulary():
+    # otto parole comuni a tutti più una coda diversa: pochi falsi candidati, nessun O(n^2) di confronti
+    common = " ".join(f"comune{chr(97 + i)}" for i in range(8))
+    reqs = [_dreq(f"REQ-{n:04d}", f"{common} unico{chr(97 + n % 26)}{chr(97 + n // 26 % 26)}"
+                  f"{chr(97 + n // 676)}", title="Titolo") for n in range(1, 3001)]
+    found, took = _timed(lambda: _dup(reqs=reqs, threshold=0.95))
+    assert found == [] and took < 10
+
+
+def test_cli_dup(project_root, run_script):
+    write_requirements(project_root, make_requirements(
+        reqs=[_dreq("REQ-0001"), _dreq("REQ-0002", _TEN.replace("sistema", "portale"))], nfrs=[]))
+    code, out = run_script(DUP, "--root", str(project_root), _REL)
+    assert code == 1 and out["status"] == "fail" and out["threshold"] == 0.8
+    assert [d["where"] for d in out["details"]] == ["REQ-0001,REQ-0002"]
+    code, out = run_script(DUP, "--root", str(project_root), _REL, "--threshold", "0.99")
+    assert code == 0 and out["status"] == "pass"
+    for bad in ("0", "1.5", "abc"):
+        code, out = run_script(DUP, "--root", str(project_root), _REL, "--threshold", bad)
+        assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID", bad
+    code, out = run_script(DUP, "--root", str(project_root), "manca.md")
+    assert code == 1 and out["details"][0]["code"] == "REQUIREMENTS_NOT_FOUND"
+
+
+def test_dup_default_from_parameters(project_root, run_script):
+    def pair(first, second):
+        write_requirements(project_root, make_requirements(
+            reqs=[_dreq("REQ-0001", first, title="T"), _dreq("REQ-0002", second, title="T")],
+            nfrs=[]))
+        return run_script(DUP, "--root", str(project_root), _REL)
+
+    base = [f"base{chr(97 + i)}" for i in range(15)]
+    # con "criterio" e "uno" dei criteri: 17 parole in comune su 20 = 0.85
+    code, out = pair(" ".join(base + ["alfa"]), " ".join(base + ["beta", "gamma"]))
+    assert code == 1 and out["threshold"] == 0.8 and "0.85" in out["details"][0]["message"]
+    # 15 in comune su 20 = 0.75
+    code, out = pair(" ".join(base[:13] + ["alfa"]), " ".join(base[:13] + ["beta", "gamma", "delta", "epsilon"]))
+    assert code == 0, out
+    cal = area_path(project_root, "calibrazione", create=True)
+    (cal / "parametri.yaml").write_text(
+        "profiles:\n  cloud:\n    requirements.duplicate_threshold:\n      value: 0.7\n",
+        encoding="utf-8")
+    code, out = pair(" ".join(base[:13] + ["alfa"]), " ".join(base[:13] + ["beta", "gamma", "delta", "epsilon"]))
+    assert code == 1 and out["threshold"] == 0.7

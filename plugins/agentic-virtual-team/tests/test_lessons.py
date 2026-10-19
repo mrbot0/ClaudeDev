@@ -1,5 +1,7 @@
 import yaml
 
+from avt import lessons
+
 SCRIPT = "skills/lessons-learned/scripts/lesson.py"
 MEMORY = "skills/team-protocol/scripts/memory.py"
 
@@ -117,3 +119,9 @@ def test_query_same_as_memory(project_root, run_script, tmp_path):
     assert code == 0 and code2 == 0
     assert len(a["items"]) == 2 and a["items"] == b["items"]
     assert [i["id"] for i in a["items"]] == ["LES-0001", "LES-0002"]
+
+
+def test_jaccard_public():
+    assert lessons.jaccard({"a"}, {"a", "b"}) == 0.5
+    assert lessons.jaccard(set(), set()) == 0.0
+    assert lessons.jaccard({"a", "b"}, {"a", "b"}) == 1.0
