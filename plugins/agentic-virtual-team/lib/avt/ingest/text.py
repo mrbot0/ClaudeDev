@@ -80,6 +80,7 @@ class BodyBudget:
 def truncated_detail() -> Detail:
     return Detail("TRUNCATED", "warning",
                   f"Contenuto troncato oltre i limiti ({MAX_COLUMNS} colonne, {MAX_CELLS} celle, "
+                  f"{MAX_CELL_CHARS} caratteri per cella, {MAX_NAME_CHARS} per un nome di foglio, "
                   f"{MAX_BODY_CHARS // 2**20} MB di testo): la fonte è incompleta")
 
 
