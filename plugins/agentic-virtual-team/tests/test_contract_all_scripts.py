@@ -43,7 +43,8 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/architecture-design/scripts/trace-matrix.py",
            "skills/requirements-quality/scripts/req-lint.py",
            "skills/architecture-design/scripts/adr.py",
-           "skills/architecture-design/scripts/options-score.py"]
+           "skills/architecture-design/scripts/options-score.py",
+           "skills/api-design/scripts/openapi-lint.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -94,6 +95,7 @@ READ_ONLY_COMMANDS = {
     "skills/requirements-quality/scripts/req-lint.py": ["r.md"],
     "skills/architecture-design/scripts/adr.py": ["list"],
     "skills/architecture-design/scripts/options-score.py": ["--options", "a.yaml", "--weights", "p.yaml"],
+    "skills/api-design/scripts/openapi-lint.py": ["c.yaml"],
 }
 
 

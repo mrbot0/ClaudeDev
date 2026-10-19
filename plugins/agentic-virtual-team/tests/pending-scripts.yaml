@@ -6,7 +6,6 @@ skills/induction-method/scripts/induction-notes-check.py: 1C-4
 skills/requirements-quality/scripts/req-coverage.py: 1C-3
 skills/requirements-quality/scripts/req-refs.py: 1C-3
 skills/requirements-quality/scripts/req-dup.py: 1C-3
-skills/api-design/scripts/openapi-lint.py: 1C-3
 skills/api-design/scripts/api-breaking.py: 1C-3
 skills/api-design/scripts/api-trace.py: 1C-3
 skills/wave-planning/scripts/wave-validate.py: 1C-3

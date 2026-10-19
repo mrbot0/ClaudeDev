@@ -60,3 +60,11 @@ def _summary(root, titles=TITLES, extra="", name="riepilogo-progetto.md"):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("# Riepilogo\n\n" + body + extra, encoding="utf-8")
     return f"docs/{name}"
+
+
+def make_openapi(paths: dict, **extra) -> dict:
+    """Contratto OpenAPI 3.0.3 minimo valido attorno a `paths`; `extra` aggiunge o sostituisce chiavi."""
+    doc = {"openapi": "3.0.3", "info": {"title": "API di prova", "version": "1.0.0"},
+           "paths": paths}
+    doc.update(extra)
+    return doc

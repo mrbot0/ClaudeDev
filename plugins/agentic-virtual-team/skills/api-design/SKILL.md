@@ -81,8 +81,16 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/api-trace.py" --root "${
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `openapi-lint.py <contratto>` | controlla il contratto (adattatore Spectral o regole interne) | `LINT_ERROR`, `LINT_WARNING`, `EXAMPLE_MISSING` |
+| `openapi-lint.py <contratto> [--engine auto\|internal\|spectral]` | controlla il contratto OpenAPI (adattatore Spectral o regole interne) | `LINT_ERROR`, `LINT_WARNING`, `EXAMPLE_MISSING`, `CONTRACT_NOT_FOUND`, `CONTRACT_INVALID`, `CONTRACT_FORMAT_UNSUPPORTED`, `INPUT_TOO_LARGE`, `TOOL_FAILED` |
 | `api-breaking.py <vecchio> <nuovo>` | cerca modifiche incompatibili (adattatore oasdiff) | `BREAKING_CHANGE` (con elenco) |
 | `api-trace.py --contract C --requirements R` | collega gli endpoint ai requisiti | `ENDPOINT_WITHOUT_REQ`, `REQ_WITHOUT_ENDPOINT` (per requisiti con interfaccia) |
+
+### `openapi-lint.py`
+
+- Motori: `auto` (predefinito) usa Spectral se `spectral` e sul `PATH`, altrimenti le regole interne; `internal` le impone; `spectral` senza lo strumento installato da `not_run` (`TOOL_NOT_FOUND`). Il motore usato e nel campo `engine` del risultato. Con Spectral, `severity` 0 diventa `LINT_ERROR`, 1 `LINT_WARNING`, le altre si ignorano; uscita illeggibile o oltre 120 s da `error` `TOOL_FAILED`.
+- Regole interne, `LINT_ERROR`: `openapi` non `3.x`; `info.title` o `info.version` mancanti; `paths` assente; operazione senza `responses`; `operationId` duplicato; parametro di percorso `{x}` non dichiarato `in: path` con `required: true`; `$ref` locale che non si risolve. `LINT_WARNING`: operazione senza `operationId` o senza `summary`/`description`; `$ref` esterno (non si segue mai, nessuna rete). `EXAMPLE_MISSING`: `requestBody` o risposta `2xx` con contenuto senza `example`, `examples` o `example` nello schema.
+- Stato `fail` con almeno un `LINT_ERROR` o `EXAMPLE_MISSING`, altrimenti `pass` (gli avvisi non bloccano). Un contratto AsyncAPI da `not_run` `CONTRACT_FORMAT_UNSUPPORTED`. File oltre 5 MB o oltre 200000 nodi da `fail` `INPUT_TOO_LARGE`.
+- Il conteggio dei nodi vale la dimensione espansa: un alias YAML riusato conta a ogni riferimento. Un contratto legittimo ma molto grande, che riusa molto gli alias, puo superare il tetto: in quel caso si espandono o si riducono gli alias (i `$ref` di OpenAPI non contano come alias YAML e non hanno questo limite).
+- I `$ref` circolari non bloccano il controllo: si seguono con un insieme di riferimenti visitati e una profondita massima.
 
 Un adattatore mancante o uno strumento esterno non installato dà `not_run`. Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-3). Se uno manca o restituisce `not_run`, dichiaralo nel report: il controllo non è eseguito e non vale come successo.
