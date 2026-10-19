@@ -1,4 +1,5 @@
 """Testo sospetto (istruzioni nascoste) e dati personali nei contenuti esterni (decisione F1)."""
+import bisect
 import re
 from dataclasses import dataclass
 
@@ -17,14 +18,15 @@ EXCERPT_MAX = 80
 _PHRASE_RE = re.compile(
     "|".join(r"\s+".join(re.escape(w) for w in p.split()) for p in INJECTION_PATTERNS),
     re.IGNORECASE)
-_COMMENT_RE = re.compile(r"<!--(.*?)-->", re.DOTALL)
+COMMENT_MAX = 10_000  # lunghezza massima di un commento HTML esaminato
 
 _IBAN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}[A-Z0-9]{11,30}(?![A-Za-z0-9])")
 _TAX_CODE_RE = re.compile(
     r"(?<![A-Za-z0-9])[A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z](?![A-Za-z0-9])")
 _CARD_RE = re.compile(r"(?<![\w-])\d(?:[ -]?\d){12,18}(?!\d)")
 _PHONE_RE = re.compile(r"(?<![\w+])(?:\+39[ .-]?)?[03](?:[ .-]?\d){9}(?![ .-]?\d)")
-_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_EMAIL_RE = re.compile(
+    r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}")
 
 # Tabella ufficiale dei caratteri in posizione dispari (1, 3, 5, ...) del codice fiscale.
 _ODD = {**{str(i): v for i, v in enumerate((1, 0, 5, 7, 9, 13, 15, 17, 19, 21))},
@@ -90,24 +92,46 @@ def mask(subtype: str, value: str) -> str:
 def _pii_spans(line: str) -> list[tuple[int, int, str]]:
     """(inizio, fine, sottotipo) dei dati personali di una riga, senza sovrapposizioni."""
     spans: list[tuple[int, int, str]] = []
-
-    def free(m) -> bool:
-        return all(m.end() <= s or m.start() >= e for s, e, _ in spans)
-
     for subtype, regex, ok in (
             ("iban", _IBAN_RE, iban_ok), ("tax_code", _TAX_CODE_RE, tax_code_ok),
             ("card", _CARD_RE, luhn_ok), ("phone", _PHONE_RE, None),
             ("email", _EMAIL_RE, None)):
+        earlier = list(spans)  # i rilievi dello stesso tipo non si sovrappongono tra loro
+        new = []
         for m in regex.finditer(line):
-            if free(m) and (ok is None or ok(m.group())):
-                spans.append((m.start(), m.end(), subtype))
+            if (ok is None or ok(m.group())) and all(
+                    m.end() <= s or m.start() >= e for s, e, _ in earlier):
+                new.append((m.start(), m.end(), subtype))
+        spans.extend(new)
     return sorted(spans)
 
 
 def _mask_line(line: str, spans: list[tuple[int, int, str]]) -> str:
-    for start, end, subtype in reversed(spans):
-        line = line[:start] + mask(subtype, line[start:end]) + line[end:]
-    return line
+    parts, pos = [], 0
+    for start, end, subtype in spans:
+        parts.append(line[pos:start])
+        parts.append(mask(subtype, line[start:end]))
+        pos = end
+    parts.append(line[pos:])
+    return "".join(parts)
+
+
+def _comments(text: str):
+    """(inizio, fine, corpo) dei commenti HTML chiusi e non più lunghi di COMMENT_MAX."""
+    pos = 0
+    while True:
+        start = text.find("<!--", pos)
+        if start < 0:
+            return
+        end = text.find("-->", start + 4)  # ogni ricerca riparte da dopo l'apertura
+        if end < 0:
+            return
+        # un'apertura annidata prima della chiusura: il commento vero parte dall'ultima
+        inner = text.rfind("<!--", start, end)
+        start = max(start, inner)
+        if end - start <= COMMENT_MAX:
+            yield start, end + 3, text[start + 4:end]
+        pos = end + 3
 
 
 def _visible(text: str) -> str:
@@ -133,12 +157,16 @@ def scan_text(text: str) -> list[Finding]:
     masked_text = "\n".join(masked)
 
     in_comment: set[int] = set()
-    for m in _COMMENT_RE.finditer(masked_text):
-        if _PHRASE_RE.search(m.group(1)):
-            first = masked_text.count("\n", 0, m.start()) + 1
-            last = masked_text.count("\n", 0, m.end()) + 1
+    line_starts = [0]
+    for line in masked:
+        line_starts.append(line_starts[-1] + len(line) + 1)
+    for start, end, body in _comments(masked_text):
+        if _PHRASE_RE.search(body):
+            first = bisect.bisect_right(line_starts, start)
+            last = bisect.bisect_right(line_starts, end)
             in_comment.update(range(first, last + 1))
-            findings.append(Finding("injection", "html_comment", first, _window(m.group(), 0)))
+            findings.append(Finding("injection", "html_comment", first,
+                                    _window(masked_text[start:end], 0)))
     for number, line in enumerate(masked, 1):
         if number not in in_comment:
             m = _PHRASE_RE.search(line)

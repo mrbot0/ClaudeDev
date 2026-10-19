@@ -39,7 +39,12 @@ def handler(args) -> Result:
     details: list[Detail] = []
     scanned = n_injection = n_pii = 0
     for file in _files(target):
-        data = file.read_bytes()
+        try:
+            data = file.read_bytes()
+        except OSError as e:
+            details.append(Detail("FILE_UNREADABLE", "warning",
+                                  f"File non leggibile: {type(e).__name__}", _label(file, root)))
+            continue
         if b"\x00" in data[:BINARY_PROBE]:
             continue
         scanned += 1
