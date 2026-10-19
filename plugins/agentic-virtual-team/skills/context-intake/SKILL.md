@@ -18,10 +18,12 @@ Tu chiedi del contesto: cosa esiste, vincoli, dominio. Di cosa deve fare il soft
 La lista dipende dal tipo di progetto. Leggila con lo script:
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/skills/context-intake/scripts/intake.py" --root "${CLAUDE_PROJECT_DIR}" checklist <tipo>
+python "${CLAUDE_PLUGIN_ROOT}/skills/context-intake/scripts/intake.py" --root "${CLAUDE_PROJECT_DIR}" checklist <tipo> --set
 ```
 
-Tipi con lista pronta: `web`, `mobile`, `integrazione`, `dati` (vedi `## Riferimenti`). Per un tipo senza lista lo script dà `TYPE_UNKNOWN`: usa la lista generica qui sotto e dichiara il tipo non coperto.
+`--set` registra anche il tipo del progetto (serve a `missing` e a `record --item`). Ogni voce ha un ID (`comune-1`, `web-3`, ...).
+
+Tipi con lista pronta: `web`, `mobile`, `porting`, `integrazione`, `dati`, `desktop` (vedi `## Riferimenti`). Per un tipo senza lista lo script dà `TYPE_UNKNOWN`: usa la lista generica qui sotto e dichiara il tipo non coperto.
 
 Voci comuni a ogni tipo:
 
@@ -66,8 +68,12 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/context-intake/scripts/intake.py" --root "$
 Ogni risposta si salva, una voce per domanda, nella memoria di progetto (`contesto/intake/`):
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/skills/context-intake/scripts/intake.py" --root "${CLAUDE_PROJECT_DIR}" record --question "<domanda>" --answer "<risposta>"
+python "${CLAUDE_PLUGIN_ROOT}/skills/context-intake/scripts/intake.py" --root "${CLAUDE_PROJECT_DIR}" record --question "<domanda>" --answer "<risposta>" --item <ID voce> --topic <tema> --agent <tuo nome>
 ```
+
+`--item` lega la risposta a una voce della lista (così sparisce da `missing`); `--topic` serve a ritrovarla con `asked`; `--agent` è il tuo nome nel catalogo.
+
+Una risposta che rimanda a un documento ("vedi SRC-0007") conta come risposta: registrala così, con il riferimento alla fonte, e non richiedere la stessa cosa.
 
 Salva anche i "non so" e i "non c'è": servono a non richiedere la stessa cosa.
 
@@ -81,16 +87,18 @@ Salva anche i "non so" e i "non c'è": servono a non richiedere la stessa cosa.
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `intake.py checklist <tipo>` | voci attese per il tipo di progetto | `TYPE_UNKNOWN` |
-| `intake.py missing` | voci attese senza risposta né documento | n/d |
+| `intake.py checklist <tipo> [--set]` | voci attese per il tipo di progetto; con `--set` registra il tipo | `TYPE_UNKNOWN` |
+| `intake.py missing` | voci attese senza risposta né documento | `TYPE_NOT_SET` |
 | `intake.py asked [--topic T]` | domande già fatte (da tutti gli agenti) con risposta | n/d |
-| `intake.py record --question Q --answer A` | salva la voce di domanda e risposta | n/d |
+| `intake.py record --question Q --answer A [--item ID] [--topic T] [--agent A]` | salva la voce di domanda e risposta | `TYPE_NOT_SET`, `ITEM_UNKNOWN`, `UNKNOWN_AGENT` |
 
-Lo script può non essere ancora disponibile (è in consegna nel piano 1C-2). Se manca o restituisce `not_run`, tieni elenco e risposte nel tuo report, dichiara che non sono state salvate con lo script e non presentarlo come riuscito.
+`TYPE_NOT_SET` (stato `not_run`): il tipo non è stato registrato, esegui prima `checklist <tipo> --set`. Se lo script restituisce `not_run` o un errore, tieni elenco e risposte nel tuo report, dichiara che non sono state salvate con lo script e non presentarlo come riuscito.
 
 ## Riferimenti
 
 - `references/checklist-web.md`
 - `references/checklist-mobile.md`
+- `references/checklist-porting.md`
 - `references/checklist-integrazione.md`
 - `references/checklist-dati.md`
+- `references/checklist-desktop.md`
