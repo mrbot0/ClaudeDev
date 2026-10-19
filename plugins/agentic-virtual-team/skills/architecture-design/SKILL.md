@@ -54,7 +54,11 @@ Disegna in Mermaid o Structurizr DSL, in `progetto/architettura/modello.(mmd|dsl
 2. **container**: applicazioni, database, code;
 3. **componenti**: solo dei container che lo richiedono.
 
-Fermati ai componenti: il livello "codice" non si disegna. Poi valida il modello:
+Fermati ai componenti: il livello "codice" non si disegna.
+
+**Requisiti nell'elemento.** Scrivi gli ID (`REQ-0012`, `NFR-0004`) nell'etichetta o nella descrizione dell'elemento che li realizza: sono i requisiti che `trace-matrix.py` collega al componente. In Mermaid: `Container(api, "API", "FastAPI", "Esporta gli ordini REQ-0012")`. In Structurizr: `api = container "API" "Esporta gli ordini REQ-0012" "FastAPI"`. Un ID può stare anche in un tag. Un elemento può citarne più d'uno. Mermaid: elementi `Person`, `System`, `Container`, `Component` (con varianti `Db`, `Queue`, `_Ext`), confini `System_Boundary` e `Container_Boundary` con `{ ... }`, relazioni `Rel(da, a, "etichetta")`. Structurizr: `alias = person|softwareSystem|container|component "nome" ["descrizione" ["tecnologia"]]`, relazioni `a -> b "etichetta"`; i blocchi `views` e `styles` si ignorano.
+
+Poi valida il modello:
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/arch-model-validate.py" --root "${CLAUDE_PROJECT_DIR}" <modello.mmd o .dsl>
@@ -62,7 +66,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/arch-model-vali
 
 ## 6. Tag dei componenti
 
-Assegna a ogni componente i tag che valgono: `pii` (dati personali), `payments` (pagamenti), `security` (sicurezza), `hot_path` (percorso critico per le prestazioni). I tag sono usati da `routing.yaml` per scegliere i revisori e da `model-select.py` per scegliere il modello: un componente con `pii` o `payments` attiva `ComplianceRegulatory`, uno con `security` o `hot_path` porta revisori e modelli più forti.
+Assegna a ogni componente i tag che valgono: `pii` (dati personali), `payments` (pagamenti), `security` (sicurezza), `hot_path` (percorso critico per le prestazioni). In Mermaid i tag si scrivono con `$tags="pii,hot_path"`; in Structurizr con `tags "pii,hot_path"` dentro il blocco dell'elemento (o come quarta stringa di un `container`/`component`). I tag sono usati da `routing.yaml` per scegliere i revisori e da `model-select.py` per scegliere il modello: un componente con `pii` o `payments` attiva `ComplianceRegulatory`, uno con `security` o `hot_path` porta revisori e modelli più forti.
 
 ## 7. ADR
 
@@ -110,7 +114,7 @@ Gli esiti di `ThreatModeling`, `TechnologyAdvisor` e `CloudCostFinOps` arrivano 
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `trace-matrix.py --requirements R --model M` | matrice, requisiti scoperti, componenti orfani | `REQ_UNCOVERED`, `COMPONENT_ORPHAN` |
-| `arch-model-validate.py <modello.mmd o .dsl>` | esito dell'interpretazione e dei riferimenti | `PARSE_ERROR`, `ELEMENT_UNDEFINED` |
+| `arch-model-validate.py <modello.mmd o .dsl>` | esito dell'interpretazione e dei riferimenti | `PARSE_ERROR`, `ELEMENT_UNDEFINED`, `ELEMENT_DUPLICATE`, `MODEL_NOT_FOUND`, `INPUT_TOO_LARGE` |
 | `adr.py new --title T` | crea un ADR | `ADR_NOT_FOUND`, `ADR_ACTIVE_IMMUTABLE` |
 | `adr.py list` | elenca gli ADR | `ADR_NOT_FOUND`, `ADR_ACTIVE_IMMUTABLE` |
 | `adr.py supersede ADR-n --by ADR-m` | sostituisce un ADR con un altro | `ADR_NOT_FOUND`, `ADR_ACTIVE_IMMUTABLE` |

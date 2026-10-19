@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""arch-model-validate.py: validazione del modello C4 (skill architecture-design)."""
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
+
+from avt import archmodel, paths  # noqa: E402
+from avt.result import Result, Status, run_cli  # noqa: E402
+
+TOOL = "arch-model-validate"
+VERSION = "1.0.0"
+
+
+def handler(args) -> Result:
+    root = paths.project_root(args.root)
+    model = archmodel.load(root, args.model)
+    problems = archmodel.check(model)
+    extra = {"format": model.format, "elements": len(model.elements),
+             "relations": len(model.relations)}
+    if problems:
+        return Result(TOOL, VERSION, Status.FAIL, f"{len(problems)} problemi nel modello",
+                      problems, extra=extra)
+    return Result(TOOL, VERSION, Status.PASS,
+                  f"Modello valido: {extra['elements']} elementi, {extra['relations']} relazioni",
+                  [], extra=extra)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="arch-model-validate.py", description=__doc__)
+    parser.add_argument("--root")
+    parser.add_argument("model")
+    return run_cli(TOOL, VERSION, parser, handler)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

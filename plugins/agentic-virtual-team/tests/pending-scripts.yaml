@@ -9,7 +9,6 @@ skills/requirements-quality/scripts/req-coverage.py: 1C-3
 skills/requirements-quality/scripts/req-refs.py: 1C-3
 skills/requirements-quality/scripts/req-dup.py: 1C-3
 skills/architecture-design/scripts/trace-matrix.py: 1C-3
-skills/architecture-design/scripts/arch-model-validate.py: 1C-3
 skills/architecture-design/scripts/adr.py: 1C-3
 skills/architecture-design/scripts/options-score.py: 1C-3
 skills/api-design/scripts/openapi-lint.py: 1C-3
