@@ -20,9 +20,9 @@ Una scheda per alternativa, nella proposta `progetto/architettura/proposta.md`. 
 
 ## Valutazioni per `options-score.py`
 
-Le valutazioni vanno da 1 a 5 per ogni scenario di qualità. Ogni valutazione ha un motivo: senza motivo lo script dà `RATING_WITHOUT_REASON`. I pesi sommano a 1: altrimenti `WEIGHTS_NOT_NORMALIZED`. I pesi derivano dalle priorità dei requisiti collegati agli scenari.
+Due file YAML, entrambi con una mappa alla radice.
 
-Esempio indicativo del contenuto (se lo script indica un formato diverso, segui quello):
+`alternative.yaml`: la chiave `options` è una lista di alternative con `id` (unico), `name` e `ratings`, una mappa `criterio -> {value, reason}`. Il criterio è l'ID del requisito di qualità (per esempio `NFR-0004`). `value` è un intero da 1 a 5 (`true`/`false`, decimali e testo non valgono); `reason` è un testo non vuoto.
 
 ```yaml
 # alternative.yaml
@@ -39,6 +39,8 @@ options:
       NFR-0007: {value: 5, reason: "guasto isolato per servizio"}
 ```
 
+`pesi.yaml`: la chiave `weights` è una mappa `criterio -> peso`. I pesi sono numeri (non booleani) non negativi che sommano a 1 (tolleranza 0,001) e derivano dalle priorità dei requisiti collegati agli scenari.
+
 ```yaml
 # pesi.yaml
 weights:
@@ -46,4 +48,15 @@ weights:
   NFR-0007: 0.4
 ```
 
-Il punteggio è un aiuto alla discussione, non una decisione: la raccomandazione la motivi a parole e l'utente sceglie.
+Il punteggio di un'alternativa è la somma di peso × valore, arrotondata a 3 decimali (nell'esempio A 3,6 e B 3,8). L'uscita contiene `scores` (`id`, `name`, `score`, `contributions` per criterio) in ordine decrescente, a parità per `id`, e `best`: gli `id` col punteggio massimo, più d'uno in caso di parità.
+
+| Codice | Quando | Stato |
+|---|---|---|
+| `WEIGHTS_NOT_NORMALIZED` | pesi che non sommano a 1, negativi o non numerici | `fail` |
+| `RATING_WITHOUT_REASON` | valutazione con `reason` assente o vuota | `fail` |
+| `RATING_INVALID` | `value` non intero tra 1 e 5, o valutazione non nella forma `{value, reason}` | `fail` |
+| `RATING_MISSING` | criterio pesato senza valutazione in un'alternativa | `fail` |
+| `RATING_UNWEIGHTED` | valutazione di un criterio non pesato: non conta nel punteggio | avviso |
+| `INPUT_NOT_FOUND`, `INPUT_INVALID`, `INPUT_TOO_LARGE` | file assente; YAML non valido o struttura sbagliata; file oltre 5 MB o oltre 200.000 nodi | `fail` |
+
+Con un problema `fail` non si calcola nessun punteggio (`scores` vuoto). Il punteggio è un aiuto alla discussione, non una decisione: la raccomandazione la motivi a parole e l'utente sceglie.

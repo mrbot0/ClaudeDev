@@ -123,11 +123,11 @@ Gli esiti di `ThreatModeling`, `TechnologyAdvisor` e `CloudCostFinOps` arrivano 
 | `adr.py new --title T [--requirements ID,ID]` | crea un ADR `proposed` | `ARGS_INVALID` |
 | `adr.py list` | elenca gli ADR in ordine di ID | `ADR_UNREADABLE` (avviso) |
 | `adr.py supersede ADR-n --by ADR-m` | sostituisce un ADR con un altro | `ADR_NOT_FOUND`, `ADR_ACTIVE_IMMUTABLE`, `ADR_ALREADY_SUPERSEDED` |
-| `options-score.py --options alternative.yaml --weights pesi.yaml` | punteggio per alternativa e contributo di ogni criterio | `RATING_WITHOUT_REASON`, `WEIGHTS_NOT_NORMALIZED` |
+| `options-score.py --options alternative.yaml --weights pesi.yaml` | punteggio per alternativa e contributo di ogni criterio | `RATING_WITHOUT_REASON`, `RATING_INVALID`, `RATING_MISSING`, `WEIGHTS_NOT_NORMALIZED`, `RATING_UNWEIGHTED` (avviso), `INPUT_NOT_FOUND`, `INPUT_INVALID`, `INPUT_TOO_LARGE` |
 
 `guardrail-check.py` è della skill `overengineering-guardrails`.
 
-Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-3). Se uno manca o restituisce `not_run`, dichiaralo nel report: il controllo non è eseguito e non vale come successo. Per il confronto pesato fai il calcolo a mano solo se l'utente lo accetta, e dichiaralo.
+Se uno script manca o restituisce `not_run`, dichiaralo nel report: il controllo non è eseguito e non vale come successo. Per il confronto pesato fai il calcolo a mano solo se l'utente lo accetta, e dichiaralo.
 
 ## Riferimenti
 
