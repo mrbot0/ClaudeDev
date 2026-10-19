@@ -14,6 +14,8 @@ from avt.sources import ANCHOR_LINE_RE, anchor_line
 MAX_COLUMNS = 256
 MAX_CELLS = 200_000
 MAX_BODY_CHARS = 20 * 1024 * 1024
+MAX_CELL_CHARS = 32_767  # limite di Excel per una cella
+MAX_NAME_CHARS = 255
 
 _SEPARATORS = {",": "virgola", ";": "punto e virgola", "\t": "tabulazione", "|": "barra verticale"}
 _BLOCK_TAGS = {
@@ -41,18 +43,35 @@ class BodyBudget:
     def cut(self) -> None:
         self.truncated = self.unit_truncated = True
 
-    def accept_cell(self, column: int) -> bool:
+    def cell(self, column: int, value: str) -> str | None:
+        """Valore da tenere per una cella non vuota (accorciato a MAX_CELL_CHARS), o None
+        se la cella è oltre i limiti di colonne o di celle."""
         if column > MAX_COLUMNS or self.cells >= MAX_CELLS:
             self.cut()
-            return False
+            return None
         self.cells += 1
+        if len(value) > MAX_CELL_CHARS:
+            self.cut()
+            return value[:MAX_CELL_CHARS]
+        return value
+
+    def name(self, value: str) -> str:
+        if len(value) > MAX_NAME_CHARS:
+            self.cut()
+            return value[:MAX_NAME_CHARS]
+        return value
+
+    def fits(self, size: int) -> bool:
+        """Ci sono ancora `size` caratteri? (troncamento se no; non li conta)."""
+        if self.chars + size > MAX_BODY_CHARS:
+            self.cut()
+            return False
         return True
 
     def take(self, lines: list[str]) -> bool:
         """Conta le righe nel corpo; False (e troncamento) se superano il limite."""
         size = sum(len(line) + 1 for line in lines)
-        if self.chars + size > MAX_BODY_CHARS:
-            self.cut()
+        if not self.fits(size):
             return False
         self.chars += size
         return True
@@ -140,11 +159,14 @@ def _cell(value: str) -> str:
 def sheet_lines(name: str, cells: dict[tuple[int, int], str], budget: BodyBudget) -> list[str]:
     """`## Foglio <nome>` e una tabella; prima di ogni riga, un'ancora per cella non vuota.
 
-    Le celle arrivano già filtrate da `budget.accept_cell`; le righe oltre il limite di
-    caratteri non si scrivono (troncamento nel budget).
+    Le celle arrivano già filtrate e accorciate da `budget.cell`; la dimensione di ogni riga
+    si calcola dalle lunghezze prima di costruirla, e le righe oltre il limite di caratteri
+    non si scrivono (troncamento nel budget).
     """
+    name = budget.name(name)
     out = [f"## Foglio {one_line(name)}", ""]
-    budget.take(out)
+    if not budget.take(out):
+        return []
     if not cells:
         return out
     rows: dict[int, dict[int, str]] = {}
@@ -157,8 +179,13 @@ def sheet_lines(name: str, cells: dict[tuple[int, int], str], budget: BodyBudget
     if not budget.take(header):
         return out
     out += header
+    anchor_size = len(anchor_line(f"{name}!XFD1048576")) + 1  # per eccesso
     for r in sorted(rows):
         row = rows[r]
+        size = (len(row) * anchor_size + len(str(r)) + 4 + 3 * width
+                + sum(2 * len(v) for v in row.values()))  # "|" diventa "\|"
+        if not budget.fits(size):  # stima per eccesso, prima di costruire la riga
+            break
         block = [anchor_line(f"{name}!{column_letters(c)}{r}") for c in sorted(row)]
         block.append("| " + " | ".join([str(r)] + [_cell(row.get(c, "")) for c in cols]) + " |")
         if not budget.take(block):
@@ -221,8 +248,8 @@ def convert_csv(path: Path, title: str):
     cells = {}
     for r, row in enumerate(csv.reader(io.StringIO(text), delimiter=delimiter), 1):
         for c, value in enumerate(row, 1):
-            if value.strip() and budget.accept_cell(c):
-                cells[(r, c)] = value
+            if value.strip() and (kept := budget.cell(c, value)) is not None:
+                cells[(r, c)] = kept
     lines = title_lines(title) + [
         f"Codifica: {encoding}; separatore: {_SEPARATORS.get(delimiter, delimiter)}", ""]
     lines += sheet_lines(Path(title).stem, cells, budget)

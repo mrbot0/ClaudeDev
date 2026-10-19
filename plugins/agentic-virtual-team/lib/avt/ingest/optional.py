@@ -97,8 +97,9 @@ def convert_xls(path: Path, title: str):
         for r in range(sheet.nrows):
             for c in range(sheet.ncols):
                 value = _xls_value(xlrd, book, sheet.cell(r, c))
-                if value.strip() and budget.accept_cell(c + 1):
-                    cells[(r + 1, c + 1)] = value
+                if value and not value.isspace() and (
+                        kept := budget.cell(c + 1, value)) is not None:
+                    cells[(r + 1, c + 1)] = kept
         lines += sheet_lines(sheet.name, cells, budget)
         extracted += not budget.unit_truncated
     details = [truncated_detail()] if budget.truncated else []

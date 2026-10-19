@@ -12,6 +12,7 @@ import pytest
 import docfactory
 from avt import ingest, sources
 from avt.entries import validate_entry
+from avt.ingest import text as ingest_text
 from avt.paths import area_path
 from avt.result import Status
 
@@ -409,6 +410,57 @@ def test_junction_skipped(project_root, inbox, tmp_path):
     assert report["created"] == ["SRC-0001"]
     assert [Path(s).name for s in report["skipped"]] == ["giunzione"]
     assert "SYMLINK_SKIPPED" in _codes(report)
+
+
+def test_folder_walk_without_is_junction(project_root, inbox, tmp_path, monkeypatch):
+    import pathlib
+    monkeypatch.delattr(pathlib.Path, "is_junction", raising=False)  # Python 3.10 e 3.11
+    (inbox / "vero.md").write_text("Dentro.\n", encoding="utf-8")
+    junction = False
+    try:
+        import _winapi
+        (tmp_path / "altrove").mkdir()
+        (tmp_path / "altrove" / "fuori.md").write_text("Fuori.\n", encoding="utf-8")
+        _winapi.CreateJunction(str(tmp_path / "altrove"), str(inbox / "giunzione"))
+        junction = True
+    except ImportError:
+        pass
+    report = ingest.ingest_paths(project_root, [inbox], None)
+    assert report["created"] == ["SRC-0001"]
+    if junction:
+        assert [Path(s).name for s in report["skipped"]] == ["giunzione"]
+
+
+def _peak(fn):
+    import tracemalloc
+    tracemalloc.start()
+    try:
+        result = fn()
+        return result, tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+def test_huge_shared_string_is_bounded(inbox):
+    book = docfactory.make_xlsx(inbox / "condivisa.xlsx", {"S": [["x"]]})
+    _replace_part(book, "xl/sharedStrings.xml", (
+        '<?xml version="1.0" encoding="UTF-8"?><sst '
+        'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f'<si><t>{"a" * 1024 * 1024}</t></si></sst>').encode())
+    cells = "".join(f'<c r="{ingest_text.column_letters(c)}1" t="s"><v>0</v></c>'
+                    for c in range(1, 257))
+    _replace_part(book, "xl/worksheets/sheet1.xml", _SHEET.format(f'<row r="1">{cells}</row>').encode())
+    conv, peak = _peak(lambda: ingest.convert(book))
+    assert peak < 64 * 1024 * 1024, peak
+    assert "TRUNCATED" in [d.code for d in conv.details]
+    assert conv.pages_extracted < conv.pages_total
+
+
+def test_huge_sheet_name_is_bounded(inbox):
+    book = docfactory.make_xlsx(inbox / "nome.xlsx", {"N" * 1024 * 1024: [[str(i) for i in range(256)]]})
+    conv, peak = _peak(lambda: ingest.convert(book))
+    assert peak < 64 * 1024 * 1024, peak
+    assert "TRUNCATED" in [d.code for d in conv.details] and len(conv.body) < 1024 * 1024
 
 
 def test_large_file_not_loaded(project_root, inbox):

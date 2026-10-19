@@ -205,8 +205,8 @@ def _sheet_cells(ws, shared: list[str], budget: BodyBudget) -> dict[tuple[int, i
                 column += 1
                 r = row_number
             value = _cell_value(c, shared)
-            if value.strip() and budget.accept_cell(column):
-                cells[(r, column)] = value
+            if value and not value.isspace() and (kept := budget.cell(column, value)) is not None:
+                cells[(r, column)] = kept
     return cells
 
 

@@ -6,6 +6,7 @@ archivi ZIP, versioni nuove, scansione del testo sospetto e manifest.
 import hashlib
 import os
 import re
+import stat
 import sys
 import tempfile
 import traceback
@@ -126,7 +127,17 @@ def _label(root: Path, path: Path, resolve: bool = True) -> str:
 
 
 def _is_link(path: Path) -> bool:
-    return path.is_symlink() or path.is_junction()
+    """Collegamento simbolico o giunzione di Windows (Path.is_junction c'è solo da Python 3.12)."""
+    if path.is_symlink():
+        return True
+    is_junction = getattr(path, "is_junction", None)
+    if is_junction is not None:
+        return is_junction()
+    try:
+        attributes = getattr(os.lstat(path), "st_file_attributes", 0)  # solo su Windows
+    except OSError:
+        return False
+    return bool(attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
 
 
 class _Budget:
