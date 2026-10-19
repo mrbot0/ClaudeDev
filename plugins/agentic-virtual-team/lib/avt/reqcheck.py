@@ -268,16 +268,23 @@ def coverage(doc: Document, tags: list[str]) -> tuple[dict, list[Detail]]:
 
 
 _ID_CITATION = re.compile(r"(?<![\w-])(?:REQ|NFR)-\d{1,10}(?!\w)")
-# ogni regex parte da un asterisco o trattino basso non preceduto da altri e finisce alla prima
-# chiusura sulla stessa riga: nessuna nuova scansione a ogni posizione, quindi tempo lineare
-_ITALIC = (re.compile(r"(?<![*\w])\*(?!\*)([^*\n]+?)\*(?![*\w])"),
-           re.compile(r"(?<![_\w])_([^_\n]+?)_(?![_\w])"))
+# Corsivo alla CommonMark: l'apertura è seguita e la chiusura preceduta da un carattere che non è
+# spazio né delimitatore (`2 * 3 * 4` e `x _ y _ z` non sono corsivi). Ogni regex parte solo da un
+# delimitatore non preceduto da altri e si ferma al primo delimitatore uguale sulla riga: tempo lineare.
+_ITALIC = (re.compile(r"(?<![*\w])\*(?![\s*])([^*\n]*?[^\s*])\*(?![*\w])"),
+           re.compile(r"(?<![_\w])_(?![\s_])([^_\n]*?[^\s_])_(?![_\w])"))
+_CODE_SPAN = re.compile(r"`[^`\n]*`")
+
+
+def _no_code(text: str) -> str:
+    """Il testo con i frammenti di codice in linea (`...`) sostituiti da spazi."""
+    return _CODE_SPAN.sub(lambda m: " " * len(m.group()), text)
 
 
 def refs(doc: Document) -> list[Detail]:
     """ID citati e non definiti; termini in corsivo (`*x*`, `_x_`) assenti dal glossario (H7).
-    Gli ID si cercano nel testo fuori dai titoli e dai blocchi di codice, i termini nei campi
-    dei requisiti non `rimossi` e negli `Scenari`."""
+    Gli ID si cercano nel testo fuori dai titoli, dai blocchi di codice e dal codice in linea; i
+    termini nei campi descrittivi dei requisiti non `rimossi` e negli `Scenari`, senza codice in linea."""
     out: list[Detail] = []
     defined = requirements.defined_ids(doc)
     fenced = False
@@ -288,16 +295,16 @@ def refs(doc: Document) -> list[Detail]:
         heading = requirements._HEADING.match(line)
         if fenced or (heading and requirements._LOOKS_LIKE_ID.match(heading.group(2).lstrip("*_` "))):
             continue
-        for cited in dict.fromkeys(m.group() for m in _ID_CITATION.finditer(line)):
+        for cited in dict.fromkeys(m.group() for m in _ID_CITATION.finditer(_no_code(line))):
             if cited not in defined:
                 out.append(Detail("UNDEFINED_ID", "error",
                                   f"{cited} è citato ma il documento non lo definisce",
                                   f"{doc.where}:{number}"))
     glossary = {_squash(term).casefold() for term in doc.glossary}
-    texts = [(n, t) for n, t, _ in _requirement_texts(doc)]
+    texts = [(n, t) for n, t, _ in _requirement_texts(doc, _LINT_FIELDS)]
     for number, text in sorted([*texts, *_scenario_lines(doc)], key=lambda item: item[0]):
         found = sorted((m.start(), _squash(m.group(1))) for regex in _ITALIC
-                       for m in regex.finditer(text))
+                       for m in regex.finditer(_no_code(text)))
         seen: set[str] = set()
         for _, term in found:
             key = term.casefold()

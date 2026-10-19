@@ -458,3 +458,50 @@ def test_refs_performance_emphasis_line(char):
     for line in (char * 1_000_000, ("a " + char) * 300_000, (char + "a ") * 300_000):
         _, took = _timed(lambda: _refs(reqs=[_lreq(line)], nfrs=[])[0])
         assert took < 10
+
+
+def test_refs_inline_code_and_spaced_delimiters_are_not_terms():
+    for text in ("Accetta file `*.py` e `*.js`", "Calcola 2 * 3 * 4", "x _ y _ z",
+                 "Vale a * b * c e a _ b _ c", "Usa `_privato_` e `*glob*`"):
+        assert _refs(reqs=[_lreq(text)], nfrs=[])[0] == [], text
+    found, _ = _refs(reqs=[_lreq("Il *carrello* e `*codice*` e _prezzo_")], nfrs=[])
+    assert ["carrello" in d.message or "prezzo" in d.message for d in found] == [True, True]
+
+
+def test_refs_id_in_inline_code_is_not_a_citation():
+    assert _refs(reqs=[_lreq("Esempio: `REQ-0099` non citato")], nfrs=[])[0] == []
+    assert len(_refs(reqs=[_lreq("Vedi REQ-0099 e `REQ-0098`")], nfrs=[])[0]) == 1
+
+
+def test_refs_terms_only_in_descriptive_fields():
+    extra = "- **Priorità:** *alta*\n- **Interfaccia:** _API_\n"
+    assert _refs(reqs=[_lreq(extra=extra)], nfrs=[])[0] == []
+
+
+def test_refs_removed_requirement_terms_not_checked():
+    removed = ("### REQ-0001 — Vecchio\n- **Descrizione:** Un *fantasma*.\n- **Stato:** rimosso\n")
+    assert _refs(reqs=[removed], nfrs=[])[0] == []
+
+
+def test_coverage_comma_only_tags_means_no_tags():
+    extra, found = _cov(BASE, tags=[""])
+    assert found == [] and extra["required"] == list(BASE)
+
+
+def test_cli_coverage_comma_tags(project_root, run_script):
+    nfrs = [_cnfr(c, f"NFR-{i:04d}") for i, c in enumerate(BASE, 1)]
+    write_requirements(project_root, make_requirements(reqs=[], nfrs=nfrs))
+    code, out = run_script(COVERAGE, "--root", str(project_root),
+                           ".team-memory/progetto/requisiti/requisiti.md", "--tags", ",")
+    assert code == 0 and out["required"] == list(BASE)
+
+
+PERF_LINES = {"spaced-stars": "* a " * 250_000, "spaced-underscores": "_ a " * 250_000,
+              "backticks": "`" * 1_000_000, "open-backticks": "`a " * 300_000,
+              "mixed": "*a _b " * 160_000}
+
+
+@pytest.mark.parametrize("name", list(PERF_LINES))
+def test_refs_performance_more_lines(name):
+    _, took = _timed(lambda: _refs(reqs=[_lreq(PERF_LINES[name])], nfrs=[])[0])
+    assert took < 10
