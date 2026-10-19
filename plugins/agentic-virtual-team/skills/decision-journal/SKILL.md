@@ -21,6 +21,8 @@ Le decisioni sono voci `DEC` (e `RUL`) in `progetto/decisioni/`, registrate dagl
 python "${CLAUDE_PLUGIN_ROOT}/skills/decision-journal/scripts/decisions.py" --root "${CLAUDE_PROJECT_DIR}" collect --since <data>
 ```
 
+Lo script scrive `.team-memory/stato/decisioni-raccolte.json` (`{"since", "collected", "items": [...]}`) con il frontmatter di `DEC`, `RUL`, `APR` con risposta, ADR, `LES` attive e `RSK` creati dalla data in poi (una data senza ora vale da mezzanotte) e restituisce `path` e `count`. Una data non ISO 8601 dà `ARGS_INVALID`. È l'unico comando di questa skill che scrive.
+
 Leggi anche le approvazioni (`APR`), gli ADR, le lezioni principali, i rischi aperti e lo stato del lavoro: servono alle sezioni del riepilogo.
 
 ## 2. Regole di rilevanza
@@ -33,7 +35,7 @@ Una decisione entra nel riepilogo se è vera almeno una di queste condizioni:
 - `supersedes` non è vuoto (è un ripensamento);
 - `areas` contiene almeno 2 aree.
 
-Le altre restano consultabili in bacheca. Applica le regole con lo script (i pesi sono in `decision_journal.*`):
+Le altre restano consultabili in bacheca. `decision_journal.min_impact` (default `medium`) sposta la soglia d'impatto: con `high` basta solo `high`. Sono sempre rilevanti le `APR` con risposta e gli ADR attivi; `LES` e `RSK` passano come contesto, non come decisioni. Applica le regole con lo script: ogni voce rilevante torna con `reasons` (per esempio `impatto high`, `irreversibile`, `approvata dall'utente`, `sostituisce una decisione`, `più aree`, `approvazione con risposta`, `ADR attivo`, `contesto`); l'input può essere anche il file di `collect`. File assente o JSON non valido: `INPUT_INVALID`.
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/decision-journal/scripts/relevance.py" --root "${CLAUDE_PROJECT_DIR}" --input <decisioni.json>
@@ -92,7 +94,11 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/decision-journal/scripts/summary-check.py" 
 ```
 
 - `SECTION_MISSING`: manca una delle 8 sezioni. Scrivila.
-- `BROKEN_LINK`: un collegamento punta a una voce inesistente. Correggilo o toglilo.
+- `SECTION_ORDER`: le 8 sezioni ci sono ma in un altro ordine. Rimettile nell'ordine del punto 3.
+- `BROKEN_LINK`: un collegamento Markdown relativo punta a un file inesistente, oppure un ID citato (`ADR-`, `REQ-`, `NFR-`, `DEC-`, `RUL-`, `LES-`, `GLES-`, `RSK-`, `APR-`) non esiste. Correggilo o toglilo.
+- `SUMMARY_NOT_FOUND`: il file non esiste.
+
+Lo script confronta i titoli `## ` senza maiuscole e ignora il numero davanti e il testo dopo la prima parentesi; non apre gli URL.
 
 Il lavoro è finito solo con `pass`.
 
@@ -100,9 +106,9 @@ Il lavoro è finito solo con `pass`.
 
 | Script | Comando | Cosa fa | Codici |
 |---|---|---|---|
-| `decisions.py` | `collect --since D` | raccoglie le voci strutturate | n/d |
-| `relevance.py` | `--input decisioni.json` | applica le regole di rilevanza | n/d |
-| `summary-check.py` | `docs/riepilogo-progetto.md` | verifica sezioni e collegamenti | `SECTION_MISSING`, `BROKEN_LINK` |
+| `decisions.py` | `collect --since D` | raccoglie le voci strutturate | `ARGS_INVALID` |
+| `relevance.py` | `--input decisioni.json` | applica le regole di rilevanza | `INPUT_INVALID` |
+| `summary-check.py` | `docs/riepilogo-progetto.md` | verifica sezioni e collegamenti | `SECTION_MISSING`, `SECTION_ORDER`, `BROKEN_LINK`, `SUMMARY_NOT_FOUND` |
 | `decision-conflicts.py` | senza argomenti | decisioni sullo stesso argomento con esiti diversi | `CONFLICTING_DECISIONS` (stesso `subject`, esiti diversi, nessun `supersedes`) |
 
-Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-2). Se uno manca o restituisce `not_run`, dichiara nel report che il riepilogo non è stato verificato: non è mai un successo.
+Se uno script restituisce `not_run` o `error`, dichiara nel report che il riepilogo non è stato verificato: non è mai un successo.

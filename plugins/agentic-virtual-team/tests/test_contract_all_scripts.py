@@ -28,7 +28,11 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/context-pack/scripts/pack-build.py",
            "skills/context-pack/scripts/slice.py",
            "skills/context-pack/scripts/delta.py",
-           "skills/lessons-learned/scripts/lesson.py"]
+           "skills/lessons-learned/scripts/lesson.py",
+           "skills/decision-journal/scripts/decisions.py",
+           "skills/decision-journal/scripts/relevance.py",
+           "skills/decision-journal/scripts/summary-check.py",
+           "skills/decision-journal/scripts/decision-conflicts.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -64,11 +68,17 @@ READ_ONLY_COMMANDS = {
     "skills/context-pack/scripts/slice.py": ["--agent", "BackendEngineer"],
     "skills/context-pack/scripts/delta.py": ["1", "2"],
     "skills/lessons-learned/scripts/lesson.py": ["promote-candidates"],
+    "skills/decision-journal/scripts/decisions.py": ["collect", "--since", "2026-10-01"],
+    "skills/decision-journal/scripts/relevance.py": ["--input", "decisioni.json"],
+    "skills/decision-journal/scripts/summary-check.py": ["docs/riepilogo-progetto.md"],
+    "skills/decision-journal/scripts/decision-conflicts.py": [],
 }
 
 
 @pytest.mark.parametrize("script", SCRIPTS)
 def test_no_args_is_json_args_invalid(script, run_script, project_root):
+    if not READ_ONLY_COMMANDS[script]:
+        pytest.skip("script senza argomenti obbligatori")
     code, out = run_script(script)
     assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
     assert set(out) >= {"tool", "version", "status", "summary", "details", "duration_ms"}
