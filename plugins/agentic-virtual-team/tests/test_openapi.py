@@ -209,29 +209,114 @@ SPECTRAL_OUT = json.dumps([
     {"code": "y", "severity": 2, "path": ["info"], "message": "ignorato"}])
 
 
+def _fake_spectral(monkeypatch, output, calls=None):
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/spectral")
+
+    def fake(argv, cwd=None):
+        if calls is not None:
+            calls.append((argv, cwd))
+        return output
+
+    monkeypatch.setattr(openapi, "run_tool", fake)
+
+
 def test_spectral_adapter(project_root, monkeypatch, capsys):
     _put(project_root, "c.yaml", _clean())
-    monkeypatch.setattr(shutil, "which", lambda name: "/bin/spectral")
     calls = []
-    monkeypatch.setattr(openapi, "run_tool", lambda argv: calls.append(argv) or SPECTRAL_OUT)
+    _fake_spectral(monkeypatch, SPECTRAL_OUT, calls)
     code, out = _run_inprocess(monkeypatch, capsys, "--engine", "spectral", "c.yaml")
     assert out["engine"] == "spectral" and code == 1
     assert [(d["code"], d["where"]) for d in out["details"]] == [
         ("LINT_WARNING", "paths./a.get"), ("LINT_ERROR", None)]
-    assert calls[0][0] == "/bin/spectral" and calls[0][1] == "lint" and calls[0][-2:] == ["-f", "json"]
+    argv, cwd = calls[0]
+    assert argv[0] == "/bin/spectral" and argv[1] == "lint" and argv[-2:] == ["-f", "json"]
+    ruleset = Path(argv[argv.index("--ruleset") + 1])
+    assert ruleset.is_absolute() and ruleset.is_file()
+    assert ruleset == PLUGIN_ROOT / "skills/api-design/references/spectral-ruleset.yaml"
+    assert "spectral:oas" in ruleset.read_text(encoding="utf-8")
+    assert cwd and Path(cwd) != project_root and not Path(cwd).exists()  # cartella temporanea
 
-    monkeypatch.setattr(openapi, "run_tool", lambda argv: "non e json")
-    code, out = _run_inprocess(monkeypatch, capsys, "c.yaml")
+    monkeypatch.setattr(openapi, "run_tool", lambda argv, cwd=None: "non e json")
+    code, out = _run_inprocess(monkeypatch, capsys, "--engine", "spectral", "c.yaml")
     assert code == 2 and out["status"] == "error" and out["details"][0]["code"] == "TOOL_FAILED"
 
 
-def test_spectral_warnings_only_pass(project_root, monkeypatch, capsys):
+def test_spectral_warnings_only_pass_and_clean_run(project_root, monkeypatch, capsys):
     _put(project_root, "c.yaml", _clean())
-    monkeypatch.setattr(shutil, "which", lambda name: "/bin/spectral")
-    monkeypatch.setattr(openapi, "run_tool", lambda argv: json.dumps(
+    _fake_spectral(monkeypatch, json.dumps(
         [{"code": "a", "severity": 1, "path": ["info"], "message": "m"}]))
-    code, out = _run_inprocess(monkeypatch, capsys, "c.yaml")
+    code, out = _run_inprocess(monkeypatch, capsys, "--engine", "spectral", "c.yaml")
     assert code == 0 and out["status"] == "pass" and out["engine"] == "spectral"
+    _fake_spectral(monkeypatch, "")  # uscita pulita: nessun rilievo
+    code, out = _run_inprocess(monkeypatch, capsys, "--engine", "spectral", "c.yaml")
+    assert code == 0 and out["details"] == []
+
+
+def test_examples_checked_under_spectral(project_root, monkeypatch, capsys):
+    doc = _clean()
+    doc["paths"]["/ordini/{id}"]["get"]["responses"]["201"] = {
+        "description": "creato", "content": {"application/json": {"schema": {"type": "object"}}}}
+    _put(project_root, "c.yaml", doc)
+    _fake_spectral(monkeypatch, "[]")
+    code, out = _run_inprocess(monkeypatch, capsys, "--engine", "spectral", "c.yaml")
+    assert code == 1 and out["engine"] == "spectral"
+    assert [d["code"] for d in out["details"]] == ["EXAMPLE_MISSING"]
+
+
+def test_default_engine_never_starts_a_tool(project_root, monkeypatch, capsys):
+    _put(project_root, "c.yaml", _clean())
+    calls = []
+    _fake_spectral(monkeypatch, "[]", calls)
+    for extra in ((), ("--engine", "auto")):
+        code, out = _run_inprocess(monkeypatch, capsys, *extra, "c.yaml")
+        assert code == 0 and out["engine"] == "internal"
+    assert calls == []
+
+
+def test_spectral_refuses_external_refs(project_root, monkeypatch, capsys):
+    doc = _clean()
+    doc["paths"]["/ordini/{id}"]["get"]["responses"]["200"]["content"][
+        "application/json"]["schema"] = {"$ref": "other.yaml#/x"}
+    _put(project_root, "c.yaml", doc)
+    calls = []
+    _fake_spectral(monkeypatch, "[]", calls)
+    code, out = _run_inprocess(monkeypatch, capsys, "--engine", "spectral", "c.yaml")
+    assert code == 3 and out["status"] == "not_run"
+    assert out["details"][0]["code"] == "EXTERNAL_REF_PRESENT" and calls == []
+    assert openapi.has_external_refs(doc) and not openapi.has_external_refs(_clean())
+
+
+def test_cmd_launcher_rejects_shell_metacharacters(project_root, monkeypatch, capsys):
+    name = "a&b.yaml"
+    _put(project_root, name, _clean())
+    calls = []
+    _fake_spectral(monkeypatch, "[]", calls)
+    monkeypatch.setattr(shutil, "which", lambda n: "C:/tools/spectral.cmd")
+    code, out = _run_inprocess(monkeypatch, capsys, "--engine", "spectral", name)
+    assert code == 1 and out["details"][0]["code"] == "ARGS_INVALID" and calls == []
+    with pytest.raises(AvtError) as err:
+        openapi.check_argv(["x.bat", "a|b"])
+    assert err.value.code == "ARGS_INVALID" and err.value.status == "fail"
+    openapi.check_argv(["spectral.exe", "a&b"])  # un eseguibile vero non passa da cmd.exe
+
+
+def test_run_tool_passes_cwd_and_accepts_clean_exit(monkeypatch, tmp_path):
+    import subprocess
+    seen = {}
+
+    class Done:
+        returncode, stdout, stderr = 0, "", ""
+
+    def fake(argv, **kw):
+        seen.update(kw)
+        return Done
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    assert openapi.run_tool(["spectral"], cwd=str(tmp_path)) == ""
+    assert seen["cwd"] == str(tmp_path) and seen["shell"] is False and seen["timeout"] == 120
+    with pytest.raises(AvtError) as err:
+        openapi.run_tool(["x.cmd", "a^b"])
+    assert err.value.code == "ARGS_INVALID"
 
 
 def test_spectral_details_rejects_non_list():
@@ -267,6 +352,7 @@ def test_engine_selection(project_root, monkeypatch, capsys):
     assert code == 0 and out["status"] == "pass" and out["engine"] == "internal"
     code, out = _run_inprocess(monkeypatch, capsys, "--engine", "spectral", "c.yaml")
     assert code == 3 and out["status"] == "not_run"
+    assert out["details"][0]["code"] == "TOOL_NOT_FOUND"
     code, out = _run_inprocess(monkeypatch, capsys, "--engine", "internal", "c.yaml")
     assert code == 0 and out["engine"] == "internal"
 
@@ -274,3 +360,44 @@ def test_engine_selection(project_root, monkeypatch, capsys):
 def test_cli_missing_contract(project_root, run_script):
     code, out = run_script(SCRIPT, "assente.yaml")
     assert code == 1 and out["details"][0]["code"] == "CONTRACT_NOT_FOUND"
+
+
+def test_spectral_details_odd_shapes():
+    found = openapi.spectral_details(json.dumps([
+        {"code": "a", "severity": 0, "path": "paths", "message": "stringa"},
+        {"code": "b", "severity": "0", "path": ["x"], "message": "ignorata"},
+        {"code": "c", "severity": 1, "path": ["info", 3]}]))
+    assert [(d.code, d.where) for d in found] == [("LINT_ERROR", None), ("LINT_WARNING", "info.3")]
+    assert found[1].message == " (c)" or found[1].message.endswith("(c)")
+
+
+def test_non_ascii_digit_pointer_is_unresolved():
+    doc = _clean()
+    doc["tags"] = [{"name": "x"}]
+    doc["paths"]["/ordini/{id}"]["get"]["responses"]["200"]["content"][
+        "application/json"]["schema"] = {"$ref": "#/tags/²"}
+    found = openapi.lint_internal(doc)
+    assert _codes(found) == ["LINT_ERROR"] and "non risolto" in found[0].message
+    assert found[0].where.endswith("schema")
+
+
+def test_ref_walk_memory_is_linear(project_root):
+    import tracemalloc
+    text = ("openapi: 3.0.3" + chr(10) + "x: " + "[" * 300 + ", ".join(["[]"] * 190_000)
+            + "]" * 300 + chr(10))
+    _put(project_root, "profondo.yaml", text)
+    doc = openapi.load(project_root, "profondo.yaml")
+    tracemalloc.start()
+    start = time.perf_counter()
+    try:
+        openapi.lint_internal(doc)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 100 * 1024 * 1024 and time.perf_counter() - start < 10
+
+
+def test_operations_follow_document_order():
+    doc = make_openapi({"/z": {"post": {}, "get": {}}, "/a": {"get": {}}})
+    assert [(m, p) for m, p, _ in openapi.operations(doc)] == [
+        ("GET", "/z"), ("POST", "/z"), ("GET", "/a")]

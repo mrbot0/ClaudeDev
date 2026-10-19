@@ -67,7 +67,8 @@ def _lookup(doc, ref: str):
         key = unquote(raw).replace("~1", "/").replace("~0", "~")
         if isinstance(node, dict) and key in node:
             node = node[key]
-        elif isinstance(node, list) and key.isdigit() and int(key) < len(node):
+        elif (isinstance(node, list) and key.isascii() and key.isdigit()
+              and int(key) < len(node)):
             node = node[int(key)]
         else:
             return False, None
@@ -106,28 +107,40 @@ def _iter_operations(doc: dict):
 
 
 def operations(doc: dict) -> list[tuple[str, str, dict]]:
-    """`(METHOD, path, operazione)` in ordine di percorso e di metodo."""
+    """`(METHOD, path, operazione)` in ordine del documento, poi ordine di METHODS."""
     return [(m, str(p), op) for m, p, _item, op in _iter_operations(doc)]
 
 
-def _refs(doc: dict):
-    """Ogni `$ref` stringa del documento con la sua posizione; visita iterativa, un oggetto una volta."""
-    seen = {id(doc)}
-    stack = [(doc, ())]
+def _walk_refs(doc: dict):
+    """Ogni `$ref` stringa con l'`id` del contenitore che lo ospita; visita iterativa, un oggetto una volta.
+
+    Per ogni contenitore si tiene solo il puntatore al padre (`id -> (id del padre, chiave)`): il
+    percorso si costruisce a richiesta, cosi la memoria resta lineare anche con annidamenti profondi.
+    I contenitori vuoti non si registrano."""
+    parents: dict[int, tuple[int, object] | None] = {id(doc): None}
+    stack = [doc]
     while stack:
-        node, where = stack.pop()
-        if isinstance(node, dict):
-            items = list(node.items())
-        elif isinstance(node, list):
-            items = list(enumerate(node))
-        else:
-            continue
-        for key, value in items:
+        node = stack.pop()
+        items = node.items() if isinstance(node, dict) else enumerate(node)
+        for key, value in list(items):
             if key == "$ref" and isinstance(value, str):
-                yield value, where
-            elif isinstance(value, (dict, list)) and id(value) not in seen:
-                seen.add(id(value))
-                stack.append((value, where + (key,)))
+                yield value, id(node), parents
+            elif isinstance(value, (dict, list)) and value and id(value) not in parents:
+                parents[id(value)] = (id(node), key)
+                stack.append(value)
+
+
+def _where(node_id: int, parents) -> str | None:
+    keys = []
+    while parents[node_id] is not None:
+        node_id, key = parents[node_id]
+        keys.append(str(key))
+    return ".".join(reversed(keys)) or None
+
+
+def has_external_refs(doc: dict) -> bool:
+    """Vero se il documento contiene un `$ref` non locale (che non inizia con `#`)."""
+    return any(not ref.startswith("#") for ref, _id, _parents in _walk_refs(doc))
 
 
 def _declared_path_params(doc, item, op) -> set[str]:
@@ -163,6 +176,26 @@ def _missing_examples(doc, content, where: str) -> list[Detail]:
             for media, body in content.items() if not _has_example(doc, body)]
 
 
+def example_details(doc: dict) -> list[Detail]:
+    """`EXAMPLE_MISSING` per ogni contenuto di `requestBody` o risposta 2xx senza esempio (ogni motore)."""
+    details: list[Detail] = []
+    for method, key, _item, op in _iter_operations(doc):
+        where = f"paths.{key}.{method.lower()}"
+        body = resolve(doc, op.get("requestBody"))
+        if isinstance(body, dict):
+            details.extend(_missing_examples(doc, body.get("content"), f"{where}.requestBody"))
+        responses = resolve(doc, op.get("responses"))
+        if not isinstance(responses, dict):
+            continue
+        for code, raw in responses.items():
+            if _SUCCESS.match(str(code)):
+                response = resolve(doc, raw)
+                if isinstance(response, dict):
+                    details.extend(_missing_examples(doc, response.get("content"),
+                                                     f"{where}.responses.{code}"))
+    return details
+
+
 def lint_internal(doc: dict) -> list[Detail]:
     """Regole interne di H13; nessuna rete, nessuna ricorsione."""
     details: list[Detail] = []
@@ -177,8 +210,8 @@ def lint_internal(doc: dict) -> list[Detail]:
     if not isinstance(doc.get("paths"), dict):
         details.append(Detail("LINT_ERROR", "error", "Manca la sezione 'paths'", "paths"))
 
-    for ref, where in _refs(doc):
-        place = ".".join(str(p) for p in where) or None
+    for ref, node_id, parents in _walk_refs(doc):
+        place = _where(node_id, parents)
         if not ref.startswith("#"):
             details.append(Detail("LINT_WARNING", "warning",
                                   f"$ref esterno non seguito: {ref}", place))
@@ -209,30 +242,39 @@ def lint_internal(doc: dict) -> list[Detail]:
                 details.append(Detail("LINT_ERROR", "error",
                                       f"Parametro di percorso {{{name}}} non dichiarato "
                                       "con in: path e required: true", where))
-        body = resolve(doc, op.get("requestBody"))
-        if isinstance(body, dict):
-            details.extend(_missing_examples(doc, body.get("content"), f"{where}.requestBody"))
-        for code, raw in responses.items():
-            if _SUCCESS.match(str(code)):
-                response = resolve(doc, raw)
-                if isinstance(response, dict):
-                    details.extend(_missing_examples(doc, response.get("content"),
-                                                     f"{where}.responses.{code}"))
+    details.extend(example_details(doc))
     return details
 
 
-def run_tool(argv: list[str]) -> str:
-    """Unico punto che lancia un processo. Tempo scaduto o uscita inutilizzabile -> `TOOL_FAILED`."""
+_CMD_META = "&|<>^%"
+
+
+def check_argv(argv: list[str]) -> None:
+    """Un lanciatore `.cmd`/`.bat` passa da cmd.exe, che interpreta `& | < > ^ %`: argomenti con
+    questi caratteri si rifiutano (`ARGS_INVALID`)."""
+    if str(argv[0]).lower().endswith((".cmd", ".bat")):
+        for arg in argv[1:]:
+            if any(ch in str(arg) for ch in _CMD_META):
+                raise AvtError("ARGS_INVALID",
+                               f"Argomento non ammesso per {Path(argv[0]).name}: {arg}",
+                               status="fail")
+
+
+def run_tool(argv: list[str], cwd: str | None = None) -> str:
+    """Unico punto che lancia un processo (`cwd` facoltativo). Uscita 0 senza testo = nessun rilievo
+    (stringa vuota); uscita 0 o 1 con testo si restituisce; altro o tempo scaduto -> `TOOL_FAILED`."""
+    check_argv(argv)
     try:
         proc = subprocess.run(argv, shell=False, timeout=TOOL_TIMEOUT, capture_output=True,
-                              text=True, encoding="utf-8", errors="replace")
+                              text=True, encoding="utf-8", errors="replace", cwd=cwd)
     except subprocess.TimeoutExpired as exc:
         raise AvtError("TOOL_FAILED", f"{Path(argv[0]).name} oltre {TOOL_TIMEOUT} s: interrotto",
                        status="error") from exc
     except OSError as exc:
         raise AvtError("TOOL_FAILED", f"{Path(argv[0]).name} non avviabile: {exc}",
                        status="error") from exc
-    if proc.returncode not in (0, 1) or not proc.stdout.strip():
+    clean = proc.returncode == 0 and not proc.stdout.strip()
+    if not clean and (proc.returncode not in (0, 1) or not proc.stdout.strip()):
         raise AvtError("TOOL_FAILED",
                        f"{Path(argv[0]).name} uscito con {proc.returncode}: "
                        f"{(proc.stderr or '').strip()[:200] or 'nessun risultato'}", status="error")
@@ -241,6 +283,8 @@ def run_tool(argv: list[str]) -> str:
 
 def spectral_details(json_text: str) -> list[Detail]:
     """Converte l'uscita JSON di `spectral lint -f json`: severity 0 errore, 1 avviso, altre ignorate."""
+    if not json_text.strip():
+        return []
     try:
         items = json.loads(json_text)
     except (ValueError, RecursionError) as exc:

@@ -3,6 +3,7 @@
 import argparse
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
@@ -15,19 +16,34 @@ TOOL = "openapi-lint"
 VERSION = "1.0.0"
 
 
+RULESET = Path(__file__).resolve().parents[1] / "references" / "spectral-ruleset.yaml"
+
+
+def _spectral(root, doc, spectral, contract):
+    """Spectral solo su richiesta esplicita, in un ambiente ristretto: regole spedite col plugin
+    (`--ruleset`), cartella di lavoro temporanea (nessun `.spectral.yaml` del progetto), mai `$ref`
+    non locali (nessuna rete, nessun altro file)."""
+    if not spectral:
+        raise AvtError("TOOL_NOT_FOUND", "spectral non e installato: controllo non eseguito",
+                       status="not_run")
+    if openapi.has_external_refs(doc):
+        raise AvtError("EXTERNAL_REF_PRESENT",
+                       "Il contratto ha $ref non locali: spectral non viene avviato",
+                       status="not_run")
+    argv = [spectral, "lint", str(openapi.contract_path(root, contract).resolve()),
+            "--ruleset", str(RULESET), "-f", "json"]
+    openapi.check_argv(argv)
+    with tempfile.TemporaryDirectory() as work:
+        text = openapi.run_tool(argv, cwd=work)
+    return openapi.spectral_details(text) + openapi.example_details(doc)
+
+
 def handler(args) -> Result:
     root = paths.project_root(args.root)
     doc = openapi.load(root, args.contract)
-    spectral = shutil.which("spectral")
-    engine = args.engine
-    if engine == "auto":
-        engine = "spectral" if spectral else "internal"
-    elif engine == "spectral" and not spectral:
-        raise AvtError("TOOL_NOT_FOUND", "spectral non e installato: controllo non eseguito",
-                       status="not_run")
+    engine = "spectral" if args.engine == "spectral" else "internal"
     if engine == "spectral":
-        argv = [spectral, "lint", str(openapi.contract_path(root, args.contract)), "-f", "json"]
-        details = openapi.spectral_details(openapi.run_tool(argv))
+        details = _spectral(root, doc, shutil.which("spectral"), args.contract)
     else:
         details = openapi.lint_internal(doc)
     blocking = [d for d in details if d.severity == "error"]
