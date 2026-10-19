@@ -38,6 +38,7 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/team-evaluation/scripts/attribute-escapes.py",
            "skills/requirements-elicitation/scripts/req-doc.py",
            "skills/requirements-elicitation/scripts/req-id.py",
+           "skills/requirements-elicitation/scripts/req-diff.py",
            "skills/architecture-design/scripts/arch-model-validate.py"]
 
 READ_ONLY_COMMANDS = {
@@ -83,6 +84,7 @@ READ_ONLY_COMMANDS = {
     "skills/team-evaluation/scripts/attribute-escapes.py": ["--defects", "d.json"],
     "skills/requirements-elicitation/scripts/req-doc.py": ["validate", "r.md"],
     "skills/requirements-elicitation/scripts/req-id.py": ["next", "BAD"],
+    "skills/requirements-elicitation/scripts/req-diff.py": ["r1.md", "r2.md"],
     "skills/architecture-design/scripts/arch-model-validate.py": ["modello.mmd"],
 }
 

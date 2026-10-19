@@ -101,3 +101,68 @@ def test_journal_accepts_handwritten_heading_variants(project_root, run_script):
     code, out = run_script(SUMMARY, "--root", str(project_root), rel)
     broken = [d for d in out["details"] if d["code"] == "BROKEN_LINK"]
     assert len(broken) == 1 and "REQ-0099" in broken[0]["message"]
+
+
+DIFF = "skills/requirements-elicitation/scripts/req-diff.py"
+
+
+def _req(rid, title="Esporta", criteria=("Criterio uno.",), state="approvato"):
+    items = "".join(f"  - {c}\n" for c in criteria)
+    return (f"### {rid} — {title}\n- **Descrizione:** Testo.\n"
+            f"- **Criteri di accettazione:**\n{items}- **Stato:** {state}\n")
+
+
+def _nfr(measure="≤ 300 ms", state="approvato"):
+    return (f"### NFR-0001 — Tempo\n- **Categoria:** prestazioni\n- **Misura:** {measure}\n"
+            f"- **Come si verifica:** test\n- **Stato:** {state}\n")
+
+
+def _diff(old, new):
+    return reqcheck.diff(requirements.parse_text(old, "a.md"), requirements.parse_text(new, "b.md"))
+
+
+def test_diff_added_removed_modified():
+    old = make_requirements(reqs=[_req("REQ-0001"), _req("REQ-0002")], nfrs=[_nfr()])
+    new = make_requirements(reqs=[_req("REQ-0001", criteria=("Criterio uno.", "Criterio due.")),
+                                  _req("REQ-0003")], nfrs=[_nfr("≤ 500 ms")])
+    assert _diff(old, new) == {
+        "added": ["REQ-0003"], "removed": ["REQ-0002"],
+        "modified": [{"id": "NFR-0001", "fields": ["Misura"]},
+                     {"id": "REQ-0001", "fields": ["Criteri di accettazione"]}]}
+
+
+def test_diff_status_rimosso_counts_as_removed():
+    old = make_requirements(reqs=[_req("REQ-0001"), _req("REQ-0002")], nfrs=[])
+    new = make_requirements(reqs=[_req("REQ-0001"), _req("REQ-0002", state="rimosso")], nfrs=[])
+    assert _diff(old, new) == {"added": [], "removed": ["REQ-0002"], "modified": []}
+
+
+def test_diff_title_change():
+    old = make_requirements(reqs=[_req("REQ-0001")], nfrs=[])
+    new = make_requirements(reqs=[_req("REQ-0001", title="Altro titolo")], nfrs=[])
+    assert _diff(old, new)["modified"] == [{"id": "REQ-0001", "fields": ["titolo"]}]
+
+
+def test_diff_whitespace_only_is_not_a_change():
+    old = make_requirements(reqs=[_req("REQ-0001")], nfrs=[])
+    new = old.replace("Testo.", "Testo.   ").replace("Esporta", "Esporta ")
+    assert _diff(old, new) == {"added": [], "removed": [], "modified": []}
+
+
+def test_resolve_version(project_root):
+    base = area_path(project_root, "requisiti")
+    assert reqcheck.resolve_version(project_root, "3") == str(base / "versioni" / "v3.md")
+    assert reqcheck.resolve_version(project_root, "corrente") == str(base / "requisiti.md")
+    assert reqcheck.resolve_version(project_root, "docs/x.md") == "docs/x.md"
+
+
+def test_cli_versions(project_root, run_script):
+    write_requirements(project_root, make_requirements(reqs=[_req("REQ-0001")], nfrs=[]),
+                       "versioni/v1.md")
+    write_requirements(project_root, make_requirements(
+        reqs=[_req("REQ-0001"), _req("REQ-0002")], nfrs=[]))
+    code, out = run_script(DIFF, "--root", str(project_root), "1", "corrente")
+    assert code == 0 and out["status"] == "pass"
+    assert out["added"] == ["REQ-0002"] and out["removed"] == [] and out["modified"] == []
+    code, out = run_script(DIFF, "--root", str(project_root), "1", "7")
+    assert code == 1 and out["details"][0]["code"] == "REQUIREMENTS_NOT_FOUND"

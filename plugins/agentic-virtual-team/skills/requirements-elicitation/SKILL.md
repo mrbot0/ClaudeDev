@@ -83,18 +83,18 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-elicitation/scripts/req-id.py"
 ```
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-elicitation/scripts/req-diff.py" --root "${CLAUDE_PROJECT_DIR}" <vN> <vN+1>
+python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-elicitation/scripts/req-diff.py" --root "${CLAUDE_PROJECT_DIR}" <A> <B>
 ```
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `req-doc.py validate <requisiti.md>` | esito con elenco dei problemi del documento | `SECTION_MISSING`, `SECTION_ORDER`, `ID_DUPLICATE`, `ID_FORMAT`, `NO_ACCEPTANCE_CRITERIA`, `NFR_NOT_MEASURABLE`, `NFR_NO_VERIFICATION` |
 | `req-id.py next REQ\|NFR` | nuovo ID; scrive il contatore e lo porta oltre gli ID scritti a mano in `requisiti.md`, quindi non collide mai | `ARGS_INVALID` |
-| `req-diff.py <vN> <vN+1>` | requisiti aggiunti, modificati, rimossi | n/d |
+| `req-diff.py <A> <B>` | requisiti aggiunti, modificati (con i campi cambiati), rimossi; un requisito passato a `rimosso` conta come rimosso. Ogni argomento è `N` (`versioni/vN.md`), `corrente` (`requisiti.md`) o un percorso | `REQUIREMENTS_NOT_FOUND` |
 
 `req-doc.py validate` richiede tutte le sezioni nell'ordine del modello, ID univoci e nel formato, ogni `REQ` con almeno un criterio di accettazione, ogni `NFR` con `Misura` che contiene un numero e un'unità e con `Come si verifica`.
 
-Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-3). Se uno manca o restituisce `not_run`, dichiaralo nel report: il documento non è validato e non è mai un successo.
+Se uno script manca o restituisce `not_run`, dichiaralo nel report: il documento non è validato e non è mai un successo.
 
 ## Riferimenti
 

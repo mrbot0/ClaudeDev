@@ -1,4 +1,4 @@
-"""Controlli sul documento dei requisiti (req-doc.py) e numerazione degli ID (req-id.py)."""
+"""Controlli sul documento dei requisiti (req-doc.py), ID (req-id.py) e confronto di versioni (req-diff.py)."""
 
 import re
 from pathlib import Path
@@ -67,3 +67,55 @@ def next_requirement_id(root: Path, prefix: str) -> str:
         return max((int(r.id[4:]) for r in doc.requirements if r.kind == prefix), default=0)
 
     return ids.next_id(prefix, root, handwritten_max)
+
+
+def resolve_version(root: Path, arg: str) -> str:
+    """Argomento di req-diff: `N` (versioni/vN.md), `corrente` (requisiti.md) o un percorso."""
+    base = area_path(root, "requisiti")
+    if re.fullmatch(r"[0-9]+", arg):
+        return str(base / "versioni" / f"v{int(arg)}.md")
+    if arg == "corrente":
+        return str(base / "requisiti.md")
+    return arg
+
+
+def _squash(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _field_state(req: requirements.Requirement):
+    """Per ogni etichetta (senza maiuscole) il testo compresso e le voci compresse."""
+    labels: dict[str, str] = {}
+    for label in (*req.fields, *req.items):
+        labels.setdefault(label.casefold(), label)
+    return {key: (_squash(req.field(label)), tuple(_squash(i) for i in req.item_list(label)))
+            for key, label in labels.items()}, labels
+
+
+def _changed(old: requirements.Requirement, new: requirements.Requirement) -> list[str]:
+    changed = ["titolo"] if _squash(old.title) != _squash(new.title) else []
+    (old_state, old_labels), (new_state, new_labels) = _field_state(old), _field_state(new)
+    empty = ("", ())
+    for key in dict.fromkeys((*new_state, *old_state)):
+        if old_state.get(key, empty) != new_state.get(key, empty):
+            changed.append(new_labels.get(key) or old_labels[key])
+    return changed
+
+
+def diff(old: Document, new: Document) -> dict:
+    """Requisiti attivi aggiunti, tolti (assenti o passati a `rimosso`) o con campi cambiati."""
+    def active(doc: Document) -> dict[str, requirements.Requirement]:
+        found: dict[str, requirements.Requirement] = {}
+        for req in doc.requirements:
+            if req.active:
+                found.setdefault(req.id, req)
+        return found
+
+    before, after = active(old), active(new)
+    modified = []
+    for req_id in sorted(before.keys() & after.keys()):
+        fields = _changed(before[req_id], after[req_id])
+        if fields:
+            modified.append({"id": req_id, "fields": fields})
+    return {"added": sorted(after.keys() - before.keys()),
+            "removed": sorted(before.keys() - after.keys()), "modified": modified}
