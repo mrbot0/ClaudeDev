@@ -3,6 +3,8 @@
 `convert` sceglie il convertitore per estensione; `ingest_paths` gestisce il lotto: impronte,
 archivi ZIP, versioni nuove, scansione del testo sospetto e manifest.
 """
+import hashlib
+import os
 import re
 import sys
 import tempfile
@@ -23,6 +25,7 @@ AUTHOR = "DocumentIngestion"
 ZIP_MAX_FILES = 200
 ZIP_MAX_BYTES = 100 * 1024 * 1024
 ZIP_MAX_DEPTH = 2
+MAX_FILE_BYTES = 50 * 1024 * 1024  # un file singolo (non archivio) oltre questa soglia non si legge
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 _CHUNK = 1024 * 1024
 _SUFFIX = re.compile(r"\.[A-Za-z0-9]{1,10}\Z")
@@ -74,6 +77,17 @@ def _converters() -> dict:
     }
 
 
+def format_of(name: str) -> str:
+    """Valore di `format` per un nome di file (estensione se il formato non è noto)."""
+    ext = Path(name).suffix.lower()
+    if ext in IMAGE_EXTENSIONS:
+        return "image"
+    if ext == ".zip":
+        return "zip"
+    fmt, _ = _converters().get(ext, (None, None))
+    return fmt or ext.lstrip(".") or "sconosciuto"
+
+
 def convert(path: Path, name: str | None = None) -> Converted:
     """Converte un file (scelta per estensione); `name` è il titolo, di default il nome del file.
 
@@ -103,28 +117,16 @@ def convert(path: Path, name: str | None = None) -> Converted:
 
 # --- lotto ----------------------------------------------------------------------------------
 
-def _label(root: Path, path: Path) -> str:
+def _label(root: Path, path: Path, resolve: bool = True) -> str:
+    path = path.resolve() if resolve else Path(os.path.abspath(path))
     try:
-        return path.resolve().relative_to(root).as_posix()
+        return path.relative_to(root).as_posix()
     except ValueError:
-        return path.resolve().as_posix()
+        return path.as_posix()
 
 
-def _expand(root: Path, paths: list[Path]) -> list[Path]:
-    memory = team_memory(root).resolve()
-    found: dict[str, Path] = {}
-    for raw in paths:
-        path = Path(raw)
-        if not path.is_absolute():
-            path = root / path
-        if not path.exists():
-            raise AvtError("PATH_NOT_FOUND", f"Il percorso non esiste: {raw}", "fail")
-        files = sorted(p for p in path.rglob("*") if p.is_file()) if path.is_dir() else [path]
-        for file in files:
-            resolved = file.resolve()
-            if not resolved.is_relative_to(memory):
-                found.setdefault(resolved.as_posix(), resolved)
-    return [found[k] for k in sorted(found)]
+def _is_link(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
 
 
 class _Budget:
@@ -141,24 +143,77 @@ class _Batch:
         self.root = root
         self.report = {"created": [], "skipped": [], "unreadable": [], "superseded": [],
                        "remaining": [], "details": []}
+        # impronte delle fonti attive: il manifest si legge una volta per lotto e si
+        # ricontrolla sotto lock solo quando si scrive
+        self.active = {e.get("sha256") for e in sources.load_manifest(root)["sources"]
+                       if e.get("status") == "active"}
 
     def detail(self, code: str, severity: str, message: str, where: str | None) -> None:
         self.report["details"].append(Detail(code, severity, message, where))
 
-    def already_read(self, sha: str, manifest: dict | None = None) -> bool:
-        data = manifest if manifest is not None else sources.load_manifest(self.root)
-        return any(e.get("sha256") == sha and e.get("status") == "active"
-                   for e in data["sources"])
+    def skip_link(self, path: Path) -> None:
+        label = _label(self.root, path, resolve=False)
+        self.detail("SYMLINK_SKIPPED", "warning", "Collegamento simbolico non seguito", label)
+        self.report["skipped"].append(label)
+
+    def expand(self, paths: list[Path]) -> list[Path]:
+        """File da leggere, in ordine di percorso; nelle cartelle i collegamenti non si seguono."""
+        memory = team_memory(self.root).resolve()
+        found: dict[str, Path] = {}
+        for raw in paths:
+            path = Path(raw)
+            if not path.is_absolute():
+                path = self.root / path
+            if not path.exists():
+                raise AvtError("PATH_NOT_FOUND", f"Il percorso non esiste: {raw}", "fail")
+            files = self._walk(path) if path.is_dir() else [path.resolve()]
+            for file in files:
+                if not file.is_relative_to(memory):
+                    found.setdefault(file.as_posix(), file)
+        return [found[k] for k in sorted(found)]
+
+    def _walk(self, folder: Path) -> list[Path]:
+        base = folder.resolve()
+        out = []
+        for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
+            here = Path(dirpath)
+            for name in sorted(dirnames):
+                if _is_link(here / name):
+                    self.skip_link(here / name)
+            dirnames[:] = sorted(n for n in dirnames if not _is_link(here / n))
+            for name in sorted(filenames):
+                path = here / name
+                if _is_link(path):
+                    self.skip_link(path)
+                    continue
+                resolved = path.resolve()
+                if not resolved.is_relative_to(base):  # uscita dalla cartella per altre vie
+                    self.skip_link(path)
+                elif resolved.is_file():
+                    out.append(resolved)
+        return out
 
     # un file (anche estratto da un archivio): True se è diventato una fonte
     def file(self, path: Path, label: str, name: str, depth: int, budget: _Budget | None) -> bool:
-        sha = sources.sha256_file(path)
-        if self.already_read(sha):
+        try:
+            sha = sources.sha256_file(path)
+            size = path.stat().st_size
+        except OSError as exc:
+            # impronta del percorso, marcata "path:", al posto di quella del contenuto
+            sha = "path:" + hashlib.sha256(label.encode("utf-8")).hexdigest()
+            conv = _unreadable(format_of(name), name, "FILE_DAMAGED", "file non leggibile",
+                               f"File non leggibile ({type(exc).__name__})")
+            return self.create(conv, label, name, sha, member=depth > 0)
+        if sha in self.active:
             self.report["skipped"].append(label)
             return False
         if Path(name).suffix.lower() == ".zip":
             return self.archive(path, label, name, depth, sha, budget or _Budget())
-        conv = convert(path, name)
+        if size > MAX_FILE_BYTES:
+            conv = _unreadable(format_of(name), name, "FILE_TOO_LARGE", "file troppo grande",
+                               f"File oltre {MAX_FILE_BYTES // 2**20} MB: non letto")
+        else:
+            conv = convert(path, name)
         return self.create(conv, label, name, sha, member=depth > 0)
 
     def archive(self, path: Path, label: str, name: str, depth: int, sha: str,
@@ -257,30 +312,46 @@ class _Batch:
             "pii_found": any(f.kind == "pii" for f in findings + hidden),
             "injection_flags": flags, "unreadable_reason": conv.unreadable_reason,
         }
-        with sources.manifest_transaction(self.root) as manifest:
-            if self.already_read(sha, manifest):  # letto nel frattempo da un'altra istanza
-                self.report["skipped"].append(label)
-                return False
-            src_id = next_id("SRC", self.root)
-            meta["id"] = src_id
-            old = [e for e in manifest["sources"] if e.get("status") != "superseded" and (
-                (e.get("status") == "active" and e.get("original_name") == name)
-                or e.get("sha256") == sha)]
-            if old:
-                meta["supersedes"] = [e["id"] for e in old]
-            problems = validate_entry(meta, self.root)
-            if problems:
-                raise AvtError("SCHEMA_INVALID", "; ".join(d.message for d in problems))
-            path = area_path(self.root, "fonti", create=True) / f"{src_id}.md"
-            write_entry(path, meta, body)
-            for entry in old:
-                self._supersede(entry, src_id)
-            manifest["sources"].append({
-                "id": src_id, "original_name": name, "sha256": sha, "format": meta["format"],
-                "read_at": meta["created"], "status": status,
-                "completeness": {"pages_total": conv.pages_total,
-                                 "pages_extracted": conv.pages_extracted, "empty_ratio": None},
-            })
+        path = None
+        try:
+            with sources.manifest_transaction(self.root) as manifest:
+                if any(e.get("sha256") == sha and e.get("status") == "active"
+                       for e in manifest["sources"]):  # letto nel frattempo da un'altra istanza
+                    self.report["skipped"].append(label)
+                    return False
+                src_id = next_id("SRC", self.root)
+                meta["id"] = src_id
+                # una versione nuova sostituisce la fonte attiva con lo stesso percorso
+                # originale (regola S4) e le letture non attive dello stesso contenuto
+                old = [e for e in manifest["sources"] if e.get("status") != "superseded" and (
+                    (e.get("status") == "active" and e.get("original_path") == label)
+                    or e.get("sha256") == sha)]
+                if old:
+                    meta["supersedes"] = [e["id"] for e in old]
+                problems = validate_entry(meta, self.root)
+                if problems:
+                    raise AvtError("SCHEMA_INVALID", "; ".join(d.message for d in problems))
+                path = area_path(self.root, "fonti", create=True) / f"{src_id}.md"
+                write_entry(path, meta, body)
+                for entry in old:
+                    entry["status"] = "superseded"
+                    self.active.discard(entry.get("sha256"))
+                manifest["sources"].append({
+                    "id": src_id, "original_name": name, "original_path": label, "sha256": sha,
+                    "format": meta["format"], "read_at": meta["created"], "status": status,
+                    "completeness": {"pages_total": conv.pages_total,
+                                     "pages_extracted": conv.pages_extracted,
+                                     "empty_ratio": None},
+                })
+        except BaseException:
+            if path is not None:  # manifest non scritto: niente fonte orfana
+                path.unlink(missing_ok=True)
+            raise
+        # dopo il manifest: il frontmatter delle fonti sostituite (una rotta non ferma il lotto)
+        for entry in old:
+            self._supersede(entry, src_id)
+        if status == "active":
+            self.active.add(sha)
         self.report["created"].append(src_id)
         if status == "unreadable":
             self.report["unreadable"].append({"path": label, "reason": conv.unreadable_reason})
@@ -290,14 +361,20 @@ class _Batch:
         return True
 
     def _supersede(self, entry: dict, new_id: str) -> None:
-        entry["status"] = "superseded"
+        self.report["superseded"].append(entry.get("id"))
         old_path = sources.source_path(self.root, entry.get("id"))
-        if old_path is not None and old_path.is_file():
+        if old_path is None or not old_path.is_file():
+            return
+        try:
             meta, body = read_entry(old_path)
             meta.update(status="superseded", superseded_by=new_id,
                         updated=clock.iso(clock.now()))
             write_entry(old_path, meta, body)
-        self.report["superseded"].append(entry.get("id"))
+        except (AvtError, OSError) as exc:
+            self.detail("STATE_CORRUPT", "warning",
+                        f"Fonte sostituita ({entry.get('id')}) non aggiornabile: "
+                        f"{getattr(exc, 'code', type(exc).__name__)}; il manifest è aggiornato",
+                        _label(self.root, old_path))
 
     def _findings(self, path: Path, body: str, findings, moved, hidden, label: str) -> None:
         """Un Detail per rilievo, con il testo già mascherato (mai un dato personale intero)."""
@@ -353,19 +430,29 @@ def ingest_paths(root: Path, paths: list[Path], group_size: int | None) -> dict:
     """
     root = Path(root).resolve()
     batch = _Batch(root)
-    files = _expand(root, paths)
+    files = batch.expand(paths)
     done = 0
     for index, path in enumerate(files):
         if group_size is not None and done >= group_size:
             batch.report["remaining"] = [_label(root, p) for p in files[index:]]
             break
-        if batch.file(path, _label(root, path), path.name, 0, None):
-            done += 1
+        label = _label(root, path)
+        try:
+            if batch.file(path, label, path.name, 0, None):
+                done += 1
+        except Exception as exc:  # noqa: BLE001 - guasto di stato: il lotto continua e lo dichiara
+            traceback.print_exc(file=sys.stderr)
+            batch.detail("INGEST_ERROR", "error",
+                         f"Fonte non scritta ({getattr(exc, 'code', type(exc).__name__)}): "
+                         "le fonti già create restano valide", label)
     return batch.report
 
 
 def overall_status(report: dict) -> Status:
-    """`not_run` se nessuna fonte è stata convertita per librerie mancanti, altrimenti `pass`."""
+    """`error` se una fonte non si è potuta scrivere; `not_run` se nessuna fonte è stata
+    convertita per librerie mancanti; altrimenti `pass`."""
+    if any(d.code == "INGEST_ERROR" for d in report["details"]):
+        return Status.ERROR
     missing = sum(1 for d in report["details"] if d.code == "LIB_MISSING")
     if report["created"] and missing >= len(report["created"]):
         return Status.NOT_RUN

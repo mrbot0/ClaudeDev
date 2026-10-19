@@ -1,4 +1,5 @@
 """Corpo Markdown delle fonti (paragrafi, fogli) e formati di testo: md, txt, csv, html, eml."""
+import codecs
 import csv
 import io
 from email import policy
@@ -9,6 +10,11 @@ from pathlib import Path
 from avt.result import Detail
 from avt.sources import ANCHOR_LINE_RE, anchor_line
 
+# Limiti del corpo di una fonte: oltre, la fonte è troncata (TRUNCATED) e risulta incompleta.
+MAX_COLUMNS = 256
+MAX_CELLS = 200_000
+MAX_BODY_CHARS = 20 * 1024 * 1024
+
 _SEPARATORS = {",": "virgola", ";": "punto e virgola", "\t": "tabulazione", "|": "barra verticale"}
 _BLOCK_TAGS = {
     "address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "fieldset",
@@ -16,6 +22,46 @@ _BLOCK_TAGS = {
     "hr", "li", "main", "nav", "ol", "p", "pre", "section", "table", "td", "th", "tr", "ul",
 }
 _HIDDEN_TAGS = {"script", "style"}
+
+
+# --- limiti ---------------------------------------------------------------------------------
+
+class BodyBudget:
+    """Celle e caratteri ancora disponibili per il corpo di un documento."""
+
+    def __init__(self):
+        self.cells = 0
+        self.chars = 0
+        self.truncated = False      # qualcosa del documento è stato tolto
+        self.unit_truncated = False  # qualcosa dell'unità corrente (foglio, pagina) è stato tolto
+
+    def start_unit(self) -> None:
+        self.unit_truncated = False
+
+    def cut(self) -> None:
+        self.truncated = self.unit_truncated = True
+
+    def accept_cell(self, column: int) -> bool:
+        if column > MAX_COLUMNS or self.cells >= MAX_CELLS:
+            self.cut()
+            return False
+        self.cells += 1
+        return True
+
+    def take(self, lines: list[str]) -> bool:
+        """Conta le righe nel corpo; False (e troncamento) se superano il limite."""
+        size = sum(len(line) + 1 for line in lines)
+        if self.chars + size > MAX_BODY_CHARS:
+            self.cut()
+            return False
+        self.chars += size
+        return True
+
+
+def truncated_detail() -> Detail:
+    return Detail("TRUNCATED", "warning",
+                  f"Contenuto troncato oltre i limiti ({MAX_COLUMNS} colonne, {MAX_CELLS} celle, "
+                  f"{MAX_BODY_CHARS // 2**20} MB di testo): la fonte è incompleta")
 
 
 # --- corpo Markdown -------------------------------------------------------------------------
@@ -33,16 +79,29 @@ def title_lines(title: str) -> list[str]:
     return [f"# {one_line(title)}", ""]
 
 
-def paragraphs_body(title: str, paragraphs: list[str]) -> str:
-    """Titolo e un'ancora `par<N>` per ogni paragrafo non vuoto."""
+def paragraphs_body(title: str, paragraphs: list[str]) -> tuple[str, bool]:
+    """(corpo, troncato): titolo e un'ancora `par<N>` per ogni paragrafo non vuoto."""
+    budget = BodyBudget()
     out = title_lines(title)
     n = 0
     for para in paragraphs:
         if not para.strip():
             continue
+        block = [anchor_line(f"par{n + 1}"), *(safe_line(l) for l in para.split("\n")), ""]
+        if not budget.take(block):
+            break
         n += 1
-        out += [anchor_line(f"par{n}"), *(safe_line(l) for l in para.split("\n")), ""]
-    return "\n".join(out) + "\n"
+        out += block
+    return "\n".join(out) + "\n", budget.truncated
+
+
+def paragraph_source(fmt: str, title: str, paragraphs: list[str],
+                     details: list[Detail] | None = None, hidden_text: str = ""):
+    """Fonte di un documento senza pagine: una sola unità, incompleta se troncata."""
+    from avt.ingest import Converted
+    body, cut = paragraphs_body(title, paragraphs)
+    details = list(details or []) + ([truncated_detail()] if cut else [])
+    return Converted(fmt, 1, 0 if cut else 1, body, details=details, hidden_text=hidden_text)
 
 
 def split_paragraphs(text: str) -> list[str]:
@@ -78,9 +137,14 @@ def _cell(value: str) -> str:
     return one_line(value).replace("|", "\\|")
 
 
-def sheet_lines(name: str, cells: dict[tuple[int, int], str]) -> list[str]:
-    """`## Foglio <nome>` e una tabella; prima di ogni riga, un'ancora per cella non vuota."""
+def sheet_lines(name: str, cells: dict[tuple[int, int], str], budget: BodyBudget) -> list[str]:
+    """`## Foglio <nome>` e una tabella; prima di ogni riga, un'ancora per cella non vuota.
+
+    Le celle arrivano già filtrate da `budget.accept_cell`; le righe oltre il limite di
+    caratteri non si scrivono (troncamento nel budget).
+    """
     out = [f"## Foglio {one_line(name)}", ""]
+    budget.take(out)
     if not cells:
         return out
     rows: dict[int, dict[int, str]] = {}
@@ -88,12 +152,18 @@ def sheet_lines(name: str, cells: dict[tuple[int, int], str]) -> list[str]:
         rows.setdefault(r, {})[c] = value
     width = max(c for _, c in cells)
     cols = range(1, width + 1)
-    out.append("| Riga | " + " | ".join(column_letters(c) for c in cols) + " |")
-    out.append("|---" * (width + 1) + "|")
+    header = ["| Riga | " + " | ".join(column_letters(c) for c in cols) + " |",
+              "|---" * (width + 1) + "|"]
+    if not budget.take(header):
+        return out
+    out += header
     for r in sorted(rows):
         row = rows[r]
-        out += [anchor_line(f"{name}!{column_letters(c)}{r}") for c in sorted(row)]
-        out.append("| " + " | ".join([str(r)] + [_cell(row.get(c, "")) for c in cols]) + " |")
+        block = [anchor_line(f"{name}!{column_letters(c)}{r}") for c in sorted(row)]
+        block.append("| " + " | ".join([str(r)] + [_cell(row.get(c, "")) for c in cols]) + " |")
+        if not budget.take(block):
+            break
+        out += block
     out.append("")
     return out
 
@@ -105,14 +175,21 @@ def number_text(value: float) -> str:
 # --- codifica -------------------------------------------------------------------------------
 
 def decode(data: bytes) -> tuple[str, str, bool]:
-    """(testo, codifica, indovinata): UTF-8, altrimenti cp1252 (o Latin-1)."""
-    try:
-        text, encoding, guessed = data.decode("utf-8-sig"), "utf-8", False
-    except UnicodeDecodeError:
+    """(testo, codifica, indovinata): BOM (UTF-8, UTF-16), UTF-8, altrimenti cp1252 o Latin-1."""
+    text = None
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         try:
-            text, encoding, guessed = data.decode("cp1252"), "cp1252", True
+            text, encoding, guessed = data.decode("utf-16"), "utf-16", False
         except UnicodeDecodeError:
-            text, encoding, guessed = data.decode("latin-1"), "latin-1", True
+            text = None
+    if text is None:
+        try:
+            text, encoding, guessed = data.decode("utf-8-sig"), "utf-8", False
+        except UnicodeDecodeError:
+            try:
+                text, encoding, guessed = data.decode("cp1252"), "cp1252", True
+            except UnicodeDecodeError:
+                text, encoding, guessed = data.decode("latin-1"), "latin-1", True
     return text.replace("\r\n", "\n").replace("\r", "\n"), encoding, guessed
 
 
@@ -129,9 +206,8 @@ def _read_text(path: Path) -> tuple[str, str, list[Detail]]:
 # --- formati --------------------------------------------------------------------------------
 
 def convert_plain(path: Path, title: str, fmt: str):
-    from avt.ingest import Converted
     text, _, details = _read_text(path)
-    return Converted(fmt, 1, 1, paragraphs_body(title, split_paragraphs(text)), details=details)
+    return paragraph_source(fmt, title, split_paragraphs(text), details)
 
 
 def convert_csv(path: Path, title: str):
@@ -141,15 +217,19 @@ def convert_csv(path: Path, title: str):
         delimiter = csv.Sniffer().sniff(text[:65536], delimiters="".join(_SEPARATORS)).delimiter
     except csv.Error:
         delimiter = ","
+    budget = BodyBudget()
     cells = {}
     for r, row in enumerate(csv.reader(io.StringIO(text), delimiter=delimiter), 1):
         for c, value in enumerate(row, 1):
-            if value.strip():
+            if value.strip() and budget.accept_cell(c):
                 cells[(r, c)] = value
     lines = title_lines(title) + [
         f"Codifica: {encoding}; separatore: {_SEPARATORS.get(delimiter, delimiter)}", ""]
-    lines += sheet_lines(Path(title).stem, cells)
-    return Converted("csv", 1, 1, "\n".join(lines) + "\n", details=details)
+    lines += sheet_lines(Path(title).stem, cells, budget)
+    if budget.truncated:
+        details.append(truncated_detail())
+    return Converted("csv", 1, 0 if budget.truncated else 1, "\n".join(lines) + "\n",
+                     details=details)
 
 
 class _VisibleText(HTMLParser):
@@ -198,11 +278,9 @@ def html_text(markup: str) -> tuple[list[str], str]:
 
 
 def convert_html(path: Path, title: str):
-    from avt.ingest import Converted
     text, _, details = _read_text(path)
     paras, hidden = html_text(text)
-    return Converted("html", 1, 1, paragraphs_body(title, paras), details=details,
-                     hidden_text=hidden)
+    return paragraph_source("html", title, paras, details, hidden)
 
 
 def mail_body(head: list[str], content: str, is_html: bool,
@@ -220,7 +298,6 @@ def mail_body(head: list[str], content: str, is_html: bool,
 
 
 def convert_eml(path: Path, title: str):
-    from avt.ingest import Converted
     msg = BytesParser(policy=policy.default).parsebytes(Path(path).read_bytes())
     head = [f"{label}: {one_line(msg.get(key, '') or '')}" for label, key in (
         ("Da", "From"), ("A", "To"), ("Data", "Date"), ("Oggetto", "Subject"))]
@@ -234,4 +311,4 @@ def convert_eml(path: Path, title: str):
             content = decode(part.get_payload(decode=True) or b"")[0]
     names = [a.get_filename() or "(senza nome)" for a in msg.iter_attachments()]
     paras, hidden = mail_body(head, content, is_html, names)
-    return Converted("eml", 1, 1, paragraphs_body(title, paras), hidden_text=hidden)
+    return paragraph_source("eml", title, paras, hidden_text=hidden)

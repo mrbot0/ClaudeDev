@@ -5,8 +5,8 @@ diventa una fonte `unreadable` con `LIB_MISSING`, mai un errore dello script.
 """
 from pathlib import Path
 
-from avt.ingest.text import (decode, mail_body, number_text, paragraphs_body, safe_line,
-                             sheet_lines, title_lines)
+from avt.ingest.text import (BodyBudget, decode, mail_body, number_text, paragraph_source,
+                             safe_line, sheet_lines, title_lines, truncated_detail)
 from avt.sources import anchor_line
 
 PACKAGES = {"pypdf": "pypdf", "xlrd": "xlrd", "extract_msg": "extract-msg"}
@@ -41,15 +41,22 @@ def convert_pdf(path: Path, title: str):
             raise _protected()
     lines = title_lines(title)
     vision = []
+    budget = BodyBudget()
     pages = reader.pages
+    extracted = 0
     for number, page in enumerate(pages, 1):
         text = (page.extract_text() or "").replace("\r\n", "\n").replace("\r", "\n")
+        block = [anchor_line(f"p{number}"), f"## Pagina {number}", "",
+                 *(safe_line(l) for l in text.split("\n") if l.strip()), ""]
+        if not budget.take(block):
+            break
         if not text.strip():
             vision.append(number)  # pagina senza testo: da leggere con la visione
-        lines += [anchor_line(f"p{number}"), f"## Pagina {number}", "",
-                  *(safe_line(l) for l in text.split("\n") if l.strip()), ""]
-    return Converted("pdf", len(pages), len(pages), "\n".join(lines) + "\n",
-                     vision_pages=vision)
+        lines += block
+        extracted += 1
+    details = [truncated_detail()] if budget.truncated else []
+    return Converted("pdf", len(pages), extracted, "\n".join(lines) + "\n",
+                     vision_pages=vision, details=details)
 
 
 def _xls_value(xlrd, book, cell) -> str:
@@ -82,19 +89,23 @@ def convert_xls(path: Path, title: str):
             raise _protected() from None
         raise
     lines = title_lines(title)
+    budget = BodyBudget()
+    extracted = 0
     for sheet in book.sheets():
+        budget.start_unit()
         cells = {}
         for r in range(sheet.nrows):
             for c in range(sheet.ncols):
                 value = _xls_value(xlrd, book, sheet.cell(r, c))
-                if value.strip():
+                if value.strip() and budget.accept_cell(c + 1):
                     cells[(r + 1, c + 1)] = value
-        lines += sheet_lines(sheet.name, cells)
-    return Converted("xls", book.nsheets, book.nsheets, "\n".join(lines) + "\n")
+        lines += sheet_lines(sheet.name, cells, budget)
+        extracted += not budget.unit_truncated
+    details = [truncated_detail()] if budget.truncated else []
+    return Converted("xls", book.nsheets, extracted, "\n".join(lines) + "\n", details=details)
 
 
 def convert_msg(path: Path, title: str):
-    from avt.ingest import Converted
     try:
         import extract_msg
     except ImportError:
@@ -112,4 +123,4 @@ def convert_msg(path: Path, title: str):
     finally:
         msg.close()
     paras, hidden = mail_body(head, content, is_html, names)
-    return Converted("msg", 1, 1, paragraphs_body(title, paras), hidden_text=hidden)
+    return paragraph_source("msg", title, paras, hidden_text=hidden)

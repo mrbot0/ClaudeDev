@@ -33,6 +33,8 @@ Converti, non riassumi e non interpreti: la sintesi è di `DocumentSynthesis`. I
 | `.zip` | estratto in una cartella temporanea; ogni file letto diventa una fonte `zip-member` | | nessuna |
 | altro | `FORMAT_UNSUPPORTED`: fonte `unreadable`, il lotto continua | | |
 
+Limiti di lettura: un file singolo oltre 50 MB diventa `unreadable` ("file troppo grande", `FILE_TOO_LARGE`) senza essere letto; un documento Office oltre 100 MB di XML estratto è `unreadable` ("documento troppo grande", `FILE_TOO_LARGE`); una parte XML con DTD o dichiarazioni di entità è `unreadable` ("documento con DTD o entità non ammesse", `UNSAFE_XML`). Il corpo di una fonte si ferma a 256 colonne, 200 000 celle e 20 MB di testo: oltre, `TRUNCATED` e la pagina o il foglio troncato non conta come estratto (la completezza lo segnala). Un file che non si riesce ad aprire (per esempio bloccato da un altro programma) diventa `unreadable` ("file non leggibile", `FILE_DAMAGED`) e il lotto continua. Testo con BOM UTF-16 si legge come UTF-16.
+
 Librerie facoltative: `pypdf>=4`, `xlrd>=2`, `extract-msg>=0.48`, elencate in `requirements.txt` della skill. Se una manca, il file diventa una fonte `unreadable` con motivo "libreria mancante: <nome>" e `LIB_MISSING` indica il pacchetto: riportalo nel report, non fingere di aver letto il file e proponi all'utente di installarle (non installarle da solo):
 
 ```
@@ -55,7 +57,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/document-ingestion/scripts/hash.py" --root 
 python "${CLAUDE_PLUGIN_ROOT}/skills/document-ingestion/scripts/ingest.py" --root "${CLAUDE_PROJECT_DIR}" <file o cartella> --group-size <N>
 ```
 
-Lo script converte, in ordine di percorso, i file non ancora letti (impronta SHA-256 assente dal manifest o presente solo con stato diverso da `active`); con `--group-size N` si ferma dopo N file convertiti (un archivio conta uno) e restituisce gli altri in `remaining`: per il gruppo successivo rilancia lo stesso comando (i file già letti si saltano) oppure dai a ogni istanza un file di `remaining`. Restituisce `created` (fonti create, anche `unreadable`), `skipped` (già letti o membri d'archivio non letti), `unreadable` (`path` e `reason`), `superseded` e `remaining`. Un file con lo stesso nome di una fonte attiva ma contenuto diverso crea una fonte nuova e la vecchia diventa `superseded`. Stato `pass` se ogni file è diventato una fonte, `not_run` se nessuno è stato convertito perché mancano librerie.
+Lo script converte, in ordine di percorso, i file non ancora letti (impronta SHA-256 assente dal manifest o presente solo con stato diverso da `active`); con `--group-size N` si ferma dopo N file convertiti (un archivio conta uno) e restituisce gli altri in `remaining`: per il gruppo successivo rilancia lo stesso comando (i file già letti si saltano) oppure dai a ogni istanza un file di `remaining`. Restituisce `created` (fonti create, anche `unreadable`), `skipped` (già letti o membri d'archivio non letti), `unreadable` (`path` e `reason`), `superseded` e `remaining`. Un file con lo stesso percorso originale di una fonte attiva ma contenuto diverso crea una fonte nuova e la vecchia diventa `superseded` (due file con lo stesso nome in cartelle diverse restano due fonti attive). Nelle cartelle i collegamenti simbolici non si seguono: finiscono in `skipped` con `SYMLINK_SKIPPED`. Stato `pass` se ogni file è diventato una fonte, `not_run` se nessuno è stato convertito perché mancano librerie, `error` (`INGEST_ERROR`) se una fonte non si è potuta scrivere: le fonti già create restano valide e sono in `created`. Una fonte sostituita il cui file non si riesce ad aggiornare dà `STATE_CORRUPT` (avviso): il manifest è comunque aggiornato.
 
 3. Controlla la completezza di ogni fonte:
 
@@ -118,7 +120,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/untrusted-content/scripts/injection-scan.py
 
 | Script | Comando | Cosa fa | Codici |
 |---|---|---|---|
-| `ingest.py` | `<file o cartella> [--group-size N]` | fonti create, file saltati, illeggibili, sostituiti e rimanenti | `FORMAT_UNSUPPORTED`, `LIB_MISSING` (indica la libreria), `PASSWORD_PROTECTED`, `ARCHIVE_LIMIT`, `FILE_DAMAGED`, `ENCODING_GUESSED`, `INJECTION_SUSPECT`, `PII_FOUND`, `PATH_NOT_FOUND` |
+| `ingest.py` | `<file o cartella> [--group-size N]` | fonti create, file saltati, illeggibili, sostituiti e rimanenti | `FORMAT_UNSUPPORTED`, `LIB_MISSING` (indica la libreria), `PASSWORD_PROTECTED`, `ARCHIVE_LIMIT`, `FILE_DAMAGED`, `FILE_TOO_LARGE`, `UNSAFE_XML`, `TRUNCATED`, `ENCODING_GUESSED`, `SYMLINK_SKIPPED`, `INJECTION_SUSPECT`, `PII_FOUND`, `STATE_CORRUPT`, `INGEST_ERROR`, `PATH_NOT_FOUND` |
 | `hash.py` | `<file...>` | impronte e file già letti | n/d |
 | `completeness.py` | `--source SRC-n` | pagine/fogli estratti, quota di pagine vuote, pagine per OCR o visione | `INCOMPLETE` |
 
