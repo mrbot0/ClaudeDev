@@ -63,3 +63,39 @@ def test_first_source_wins(project_root, tmp_path):
         json.dumps({"mcpServers": {"s": {"command": "due"}}}), encoding="utf-8")
     servers = mcp.load_servers(project_root, home)
     assert servers["s"]["command"] == "uno" and servers["s"]["origin"].endswith(".mcp.json")
+
+
+def test_network_project_keys_are_not_resolved(project_root, tmp_path, monkeypatch):
+    from pathlib import Path
+    from avt import mcp
+    home, _ = _env(tmp_path)
+    (home / ".claude.json").write_text(json.dumps({"projects": {
+        r"\\host\share\progetto": {"mcpServers": {"rete": {"command": "x"}}},
+        "//host/share/altro": {"mcpServers": {"rete2": {"command": "x"}}},
+        str(project_root): {"mcpServers": {"proj": {"command": "y"}}}}}), encoding="utf-8")
+    real = Path.resolve
+
+    def guard(self, *args, **kwargs):
+        assert not str(self).startswith(("\\\\", "//")), f"resolve su {self}"
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", guard)
+    servers = mcp.load_servers(project_root, home)
+    assert set(servers) == {"proj"}
+
+
+def test_plugin_root_is_substituted_in_command(project_root, tmp_path, run_script):
+    import os
+    home, env = _env(tmp_path)
+    plug = home / ".claude" / "plugins" / "cache" / "p" / "1.0"
+    (plug / "bin").mkdir(parents=True)
+    name = "srv.cmd" if sys.platform == "win32" else "srv"
+    exe = plug / "bin" / name
+    exe.write_text("@echo off\n" if sys.platform == "win32" else "#!/bin/sh\n", encoding="utf-8")
+    os.chmod(exe, 0o755)
+    (plug / ".mcp.json").write_text(json.dumps({"mcpServers": {
+        "locale": {"command": "${CLAUDE_PLUGIN_ROOT}/bin/" + name},
+        "assente": {"command": "${CLAUDE_PLUGIN_ROOT}/bin/manca"}}}), encoding="utf-8")
+    code, out = run_script(SCRIPT, "--root", str(project_root), "check",
+                           "--servers", "locale,assente", env=env)
+    assert out["servers"] == {"locale": "configured", "assente": "unavailable"}

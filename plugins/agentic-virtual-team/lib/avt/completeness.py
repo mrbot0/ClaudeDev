@@ -57,8 +57,13 @@ def _covered(label: str, marks) -> bool:
     return False
 
 
-def _count(value) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+def _count(meta: dict, field: str, src_id: str) -> int:
+    """Contatore intero >= 0 del frontmatter; altrimenti la fonte è corrotta (R16: `error`)."""
+    value = meta.get(field)
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise AvtError("STATE_CORRUPT",
+                       f"{src_id}: {field} mancante o non valido ({value!r})")
+    return value
 
 
 def check(root: Path, src_id: str) -> tuple[dict, list[Detail]]:
@@ -72,8 +77,8 @@ def check(root: Path, src_id: str) -> tuple[dict, list[Detail]]:
     empty = [label for label, text in sections if _is_empty(text)]
     needs = [label for label in empty if not _covered(label, ocr) and not _covered(label, vision)]
     stats = {
-        "pages_total": _count(meta.get("pages_total")),
-        "pages_extracted": _count(meta.get("pages_extracted")),
+        "pages_total": _count(meta, "pages_total", src_id),
+        "pages_extracted": _count(meta, "pages_extracted", src_id),
         "empty_ratio": round(len(empty) / len(sections), 4) if sections else 0.0,
         "needs_ocr_or_vision": needs,
     }

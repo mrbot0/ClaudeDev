@@ -121,3 +121,19 @@ def test_source_not_found(project_root, run_script):
     assert code == 1 and out["status"] == "fail"
     assert out["details"][0]["code"] == "SOURCE_NOT_FOUND"
     assert json.dumps(out)
+
+
+@pytest.mark.parametrize("fields", [{"pages_total": "3"}, {"pages_extracted": True},
+                                    {"pages_total": None}, {"pages_extracted": -1}],
+                         ids=["string", "bool", "missing", "negative"])
+def test_corrupt_page_counts_are_state_corrupt(project_root, run_script, fields):
+    src = area_path(project_root, "fonti")
+    src.mkdir(parents=True)
+    meta = {"pages_total": 1, "pages_extracted": 1, **fields}
+    head = "".join(f"{k}: {json.dumps(v)}\n" for k, v in meta.items() if v is not None)
+    (src / "SRC-0001.md").write_text(
+        "---\nid: SRC-0001\nstatus: active\n" + head + "---\n"
+        '<a id="p1"></a>\n## Pagina 1\n\n' + LONG + "\n", encoding="utf-8")
+    code, out = run_script(COMPLETENESS, "--root", str(project_root), "--source", "SRC-0001")
+    assert code == 2 and out["status"] == "error"
+    assert out["details"][0]["code"] == "STATE_CORRUPT"

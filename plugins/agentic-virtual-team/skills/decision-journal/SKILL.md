@@ -21,7 +21,7 @@ Le decisioni sono voci `DEC` (e `RUL`) in `progetto/decisioni/`, registrate dagl
 python "${CLAUDE_PLUGIN_ROOT}/skills/decision-journal/scripts/decisions.py" --root "${CLAUDE_PROJECT_DIR}" collect --since <data>
 ```
 
-Lo script scrive `.team-memory/stato/decisioni-raccolte.json` (`{"since", "collected", "items": [...]}`) con il frontmatter di `DEC`, `RUL`, `APR` con risposta, ADR, `LES` attive e `RSK` creati dalla data in poi (una data senza ora vale da mezzanotte) e restituisce `path` e `count`. Una data non ISO 8601 dà `ARGS_INVALID`. È l'unico comando di questa skill che scrive.
+Lo script scrive `.team-memory/stato/decisioni-raccolte.json` (`{"since", "collected", "items": [...]}`) con il frontmatter di `DEC`, `RUL`, `APR` con risposta, ADR, `LES` attive e `RSK` creati dalla data in poi (una data senza ora vale da mezzanotte; una voce con `created` mancante, senza fuso orario o illeggibile resta fuori) e restituisce `path` e `count`. Una data non ISO 8601 dà `ARGS_INVALID`. È l'unico comando di questa skill che scrive.
 
 Leggi anche le approvazioni (`APR`), gli ADR, le lezioni principali, i rischi aperti e lo stato del lavoro: servono alle sezioni del riepilogo.
 

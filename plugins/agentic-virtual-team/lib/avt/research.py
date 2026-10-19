@@ -91,6 +91,10 @@ class AlreadyInSources(AvtError):
 
 
 def _research_path(root: Path, rs_id: str) -> Path:
+    """Percorso della ricerca; l'ID deve essere `RS-nnnn` (nessun percorso fuori da ricerche/)."""
+    m = ID_PATTERN.fullmatch(rs_id or "")
+    if not m or m.group(1) != "RS":
+        raise AvtError("ARGS_INVALID", f"--id non è un ID di ricerca (RS-nnnn): {rs_id!r}")
     return area_path(root, "ricerche") / f"{rs_id}.json"
 
 
@@ -115,13 +119,13 @@ def open_research(root: Path, question: str, reason: str, decision_ref: str) -> 
 
 
 def close_research(root: Path, rs_id: str, sources: list[str], answer_file: Path) -> dict:
+    path = _research_path(root, rs_id)
     sources = [s.strip() for s in sources if s and s.strip()]
     if not sources:
         raise AvtError("NO_SOURCES", "Indicare almeno una fonte (URL).", "fail")
     for url in sources:
         if not url.startswith(("http://", "https://")):
             raise AvtError("ARGS_INVALID", f"Fonte non valida (serve http:// o https://): {url}")
-    path = _research_path(root, rs_id)
     if not path.is_file():
         raise AvtError("RESEARCH_NOT_FOUND", f"Ricerca inesistente: {rs_id}", "fail")
     try:

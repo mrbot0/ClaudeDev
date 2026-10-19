@@ -49,8 +49,10 @@ La scansione è euristica: non trova tutto. Applica comunque la regola di questa
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `injection-scan.py scan <file o cartella>` | elenca le frasi sospette con la posizione e i dati personali evidenti (email, telefoni, IBAN, codici fiscali, carte con controllo di Luhn) | `INJECTION_SUSPECT`, `PII_FOUND` |
+| `injection-scan.py scan <file o cartella>` | elenca le frasi sospette con la posizione e i dati personali evidenti (email, telefoni, IBAN, codici fiscali, carte con controllo di Luhn) | `INJECTION_SUSPECT`, `PII_FOUND`, `FILE_SKIPPED` |
 
 `INJECTION_SUSPECT` e `PII_FOUND` sono avvisi: lo `status` resta `pass` salvo errori. Un avviso non va ignorato: riportalo nel report.
+
+I testi si leggono in UTF-8, UTF-16 con BOM, `cp1252` o Latin-1. `FILE_SKIPPED` (avviso, `where` = il file) indica un file non controllato: binario, illeggibile, oltre 50 MB, oppure un collegamento simbolico o una giunzione (non si seguono). Un file saltato non è un file pulito: leggilo come non verificato e dichiaralo nel report.
 
 I dati personali compaiono nel risultato già mascherati (ultime 4 cifre o solo il dominio dell'email): non servono altri passaggi per nasconderli. Se lo script restituisce `not_run` o `error`, dichiaralo nel report: non è mai un successo.

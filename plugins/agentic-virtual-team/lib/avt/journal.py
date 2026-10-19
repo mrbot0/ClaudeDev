@@ -49,7 +49,7 @@ def _local_tz():
 
 
 def _as_datetime(value) -> datetime | None:
-    """Data/ora di una voce o di `--since`; una data senza ora vale mezzanotte nel fuso di now()."""
+    """Data/ora di `--since`; una data senza ora vale mezzanotte nel fuso di now()."""
     tz = _local_tz()
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=tz)
@@ -64,6 +64,19 @@ def _as_datetime(value) -> datetime | None:
         except ValueError:
             return None
         return dt if dt.tzinfo else dt.replace(tzinfo=tz)
+    return None
+
+
+def _created(value) -> datetime | None:
+    """`created` di una voce: data e ora con fuso (via clock.parse_iso); se manca, è senza fuso
+    o è illeggibile la voce si esclude."""
+    if isinstance(value, datetime):
+        return value if value.tzinfo is not None and value.utcoffset() is not None else None
+    if isinstance(value, str):
+        try:
+            return clock.parse_iso(value)
+        except AvtError:
+            return None
     return None
 
 
@@ -96,7 +109,7 @@ def collect(root: Path, since: str) -> Path:
     items = []
     for area, types in sources:
         for meta in _entries(root, area, types):
-            created = _as_datetime(meta.get("created"))
+            created = _created(meta.get("created"))
             if created is not None and created >= start and _wanted(meta):
                 items.append((created, str(meta.get("id")), _json_safe(meta)))
     items.sort(key=lambda t: (t[0], t[1]))

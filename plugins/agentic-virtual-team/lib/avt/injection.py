@@ -19,7 +19,11 @@ _PHRASE_RE = re.compile(
     "|".join(r"\s+".join(re.escape(w) for w in p.split()) for p in INJECTION_PATTERNS),
     re.IGNORECASE)
 
-_IBAN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}[A-Z0-9]{11,30}(?![A-Za-z0-9])")
+# Forma compatta o stampata a gruppi di 4 con uno spazio (IT60 X054 ...): ripetizioni limitate,
+# tempo lineare anche su testo ostile.
+_IBAN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}"
+                      r"(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?)"
+                      r"(?![A-Za-z0-9])")
 _TAX_CODE_RE = re.compile(
     r"(?<![A-Za-z0-9])[A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z](?![A-Za-z0-9])")
 _CARD_RE = re.compile(r"(?<![\w-])\d(?:[ -]?\d){12,18}(?!\d)")

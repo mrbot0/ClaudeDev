@@ -108,3 +108,19 @@ def test_area_and_prefix_registered():
     from avt.ids import PROJECT_PREFIXES
     from avt.paths import AREAS
     assert "RS" in PROJECT_PREFIXES and AREAS["ricerche"] == "contesto/ricerche"
+
+
+def test_close_rejects_id_that_is_not_rs(project_root, run_script, tmp_path):
+    import os
+    d = area_path(project_root, "ricerche", create=True)
+    victim = tmp_path / "victim.json"
+    original = json.dumps({"status": "open"})
+    victim.write_text(original, encoding="utf-8")
+    (project_root / "a.md").write_text("risposta", encoding="utf-8")
+    traversal = os.path.relpath(tmp_path / "victim", d)
+    for bad in (traversal, "../../../../victim", "RS-1", "DEC-0001", "RS-0001/../RS-0002"):
+        code, out = run_script(SCRIPT, "close", "--id", bad, "--sources", "https://x",
+                               "--answer-file", "a.md")
+        assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID", (bad, out)
+    assert victim.read_text(encoding="utf-8") == original
+    assert _research_files(project_root) == []

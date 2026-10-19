@@ -39,7 +39,14 @@ def _servers_in(data, strict_path: Path | None = None) -> dict:
     return {k: v for k, v in block.items() if isinstance(v, dict)}
 
 
+def _is_network(path) -> bool:
+    return str(path).startswith(("\\", "//"))  # UNC, //host/share o radice senza unità
+
+
 def _norm(path) -> str:
+    """Percorso confrontabile; quelli di rete (UNC) non si risolvono: niente accessi alla rete."""
+    if _is_network(path):
+        return os.path.normcase(os.path.normpath(str(path)))
     try:
         return os.path.normcase(str(Path(path).resolve()))
     except OSError:
@@ -63,9 +70,10 @@ def load_servers(root: Path, home: Path) -> dict[str, dict]:
     Il primo trovato vince; ogni configurazione porta `origin`."""
     found: dict[str, dict] = {}
 
-    def add(servers: dict, origin: Path) -> None:
+    def add(servers: dict, origin: Path, plugin_root: Path | None = None) -> None:
         for name, cfg in servers.items():
-            found.setdefault(name, {**cfg, "origin": str(origin)})
+            extra = {"plugin_root": str(plugin_root)} if plugin_root is not None else {}
+            found.setdefault(name, {**cfg, "origin": str(origin), **extra})
 
     project_file = Path(root) / ".mcp.json"
     if project_file.is_file():
@@ -87,7 +95,7 @@ def load_servers(root: Path, home: Path) -> dict[str, dict]:
         if isinstance(block, dict):
             add({k: v for k, v in block.items() if isinstance(v, dict)}, user_file)
     for plugin_file in _plugin_files(Path(home)):
-        add(_servers_in(_load_json(plugin_file, False)), plugin_file)
+        add(_servers_in(_load_json(plugin_file, False)), plugin_file, plugin_file.parent)
     return found
 
 
@@ -110,6 +118,8 @@ def check(root: Path, home: Path, names: list[str]) -> list[Detail]:
                                   "autorizzazione non verificate, si provano con una chiamata.", name))
             continue
         command = cfg.get("command")
+        if isinstance(command, str) and cfg.get("plugin_root"):  # come fa Claude Code per i plugin
+            command = command.replace("${CLAUDE_PLUGIN_ROOT}", cfg["plugin_root"])
         if not isinstance(command, str) or not command.strip() or not shutil.which(command):
             details.append(Detail("MCP_UNAVAILABLE", "error",
                                   f"Server {name}: comando non trovato ({command!r}).", name))

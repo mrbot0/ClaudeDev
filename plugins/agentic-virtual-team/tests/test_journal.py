@@ -95,7 +95,20 @@ def test_collect_yaml_date_created(project_root, run_script):
     path.write_text(path.read_text(encoding="utf-8").replace(
         "created: '2026-10-16T09:00:00+02:00'", "created: 2026-10-16"), encoding="utf-8")
     code, out = run_script(COLLECT, "--root", str(project_root), "collect", "--since", "2026-10-15")
+    assert code == 0 and out["count"] == 0  # una data senza ora né fuso non è un orario valido
+
+
+def test_collect_excludes_created_without_timezone_or_unreadable(project_root, run_script):
+    _dec(project_root, 1, created="2026-10-16T09:00:00")  # senza fuso
+    _dec(project_root, 2, created="non una data")
+    _dec(project_root, 3)
+    path = area_path(project_root, "decisioni") / "DEC-0004.md"
+    _dec(project_root, 4)
+    path.write_text(path.read_text(encoding="utf-8").replace(
+        "created: '2026-10-16T09:00:00+02:00'\n", ""), encoding="utf-8")  # mancante
+    code, out = run_script(COLLECT, "--root", str(project_root), "collect", "--since", "2026-10-15")
     assert code == 0 and out["count"] == 1
+    assert [i["id"] for i in _collected(project_root)["items"]] == ["DEC-0003"]
 
 
 def _relevance(run_script, root, items, tmp_name="in.json"):
