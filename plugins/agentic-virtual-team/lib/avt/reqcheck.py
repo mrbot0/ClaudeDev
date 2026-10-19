@@ -131,21 +131,31 @@ _COMPARISON = re.compile(
     r"[≤≥<>=]|(?<!\w)(?:entro|al massimo|almeno|meno di|più di|within|at most|at least"
     r"|less than|more than)(?!\w)", re.I)
 _NUMBER = re.compile(r"(?<!\w)\d+(?:[.,]\d+)?")
+# ogni ramo è ancorato a sinistra (nessuna nuova scansione a ogni posizione) e le cifre sono limitate
 _NOT_A_NUMBER = re.compile(
-    r"[A-Z]+-\d+|\d{1,2}/\d{1,2}/\d{2,4}|\d{4}-\d{2}-\d{2}(?:T[\d:.+Z-]*)?|\d+°")
+    r"(?<![\w-])[A-Z]{1,10}-\d{1,10}|(?<!\d)\d{1,2}/\d{1,2}/\d{2,4}"
+    r"|(?<!\d)\d{4}-\d{2}-\d{2}(?:T[\d:.+Z-]{0,40})?|(?<!\w)\d{1,10}°")
 _ANNOTATION = re.compile(r"\s*\([^)]*\)\s*$")
 _QUOTE = 80
+_LISTED_NUMBERS = 10
+_CODES = (("TBD_FOUND", "Segnaposto"), ("WEAK_VERB", "Verbo debole"),
+          ("AMBIGUOUS_TERM", "Termine ambiguo"))
+
+
+def _alternation(words) -> str:
+    parts = [r"\s+".join(re.escape(w) for w in word.split())
+             for word in sorted(set(words), key=len, reverse=True)]
+    return "|".join(parts)
 
 
 @lru_cache(maxsize=32)
-def _word_regex(words: tuple[str, ...]) -> re.Pattern | None:
-    """Un'unica alternazione, senza maiuscole, con confini di parola validi anche per
-    lettere accentate e per voci che finiscono con un segno (`ecc.`, `e/o`, `???`)."""
-    if not words:
-        return None
-    parts = [r"\s+".join(re.escape(w) for w in word.split())
-             for word in sorted(set(words), key=len, reverse=True)]
-    return re.compile(r"(?<!\w)(?:" + "|".join(parts) + r")(?!\w)", re.I)
+def _word_regex(lexicon_words: tuple[str, ...]) -> re.Pattern:
+    """Una sola alternazione con un gruppo per codice, in ordine TBD, WEAK, AMBIGUOUS: il
+    motore sceglie un solo codice per parola, in tempo lineare. Senza maiuscole, con confini
+    validi anche per lettere accentate e per voci come `ecc.`, `e/o`, `???`."""
+    groups = [("tbd", TBD_MARKERS), ("weak", WEAK_VERBS), ("amb", lexicon_words)]
+    body = "|".join(f"(?P<{name}>{_alternation(words)})" for name, words in groups if words)
+    return re.compile(r"(?<!\w)(?:" + body + r")(?!\w)", re.I)
 
 
 def _lexicon_words(lexicon: list[str]) -> tuple[str, ...]:
@@ -163,43 +173,32 @@ def _lexicon_words(lexicon: list[str]) -> tuple[str, ...]:
 
 
 def _quote(text: str) -> str:
-    text = " ".join(text.split())
+    text = " ".join(text[:4 * _QUOTE].split())
     return text if len(text) <= _QUOTE else text[:_QUOTE - 1] + "…"
 
 
 def _checked_lines(doc: Document):
     """(riga, testo, è la Misura) delle parti da controllare: i campi `Descrizione`,
     `Criteri di accettazione`, `Misura`, `Come si verifica` dei requisiti non `rimossi`
-    e il testo di `Scenari`."""
-    heads = sorted({r.line for r in doc.requirements} | {n for _, n in doc.sections})
+    (dai dati del parser: riga di ogni campo e di ogni voce) e il testo di `Scenari`."""
     for req in doc.requirements:
         if not req.active:
             continue
-        end = next((n for n in heads if n > req.line), len(doc.lines) + 1)
-        label: str | None = None
-        fenced = False
-        for number in range(req.line + 1, end):
-            line = doc.lines[number - 1]
-            if requirements._FENCE.match(line):
-                fenced = not fenced
-                continue
-            if fenced or requirements._HEADING.match(line):
-                continue
-            field = requirements._FIELD.match(line)
-            if field:
-                label, text = field.group(1).strip().casefold(), field.group(2)
-            elif label is None or not line.strip():
-                continue
-            elif not line[0].isspace():
-                label = None
-                continue
-            else:
-                item = requirements._ITEM.match(line)
-                text = item.group(1) if item else line
-            if label in _LINT_FIELDS:
-                yield number, text, label == "misura"
+        for label, value in req.fields.items():
+            key = label.casefold()
+            if key in _LINT_FIELDS and value.strip():
+                yield req.field_lines.get(label, req.line), value, key == "misura"
+        for label, entries in req.items.items():
+            key = label.casefold()
+            if key in _LINT_FIELDS:
+                lines = req.item_lines.get(label, [])
+                for index, entry in enumerate(entries):
+                    yield (lines[index] if index < len(lines) else req.line), entry, key == "misura"
+    fenced = False
     for number, line in requirements.section_text(doc, "Scenari"):
-        if line.strip() and not requirements._HEADING.match(line):
+        if requirements._FENCE.match(line):
+            fenced = not fenced
+        elif line.strip() and not fenced and not requirements._HEADING.match(line):
             yield number, line, False
 
 
@@ -210,28 +209,21 @@ def _numbers_without_unit(text: str) -> list[str]:
 
 def lint(doc: Document, lexicon: list[str]) -> list[Detail]:
     """Segnaposto, verbi deboli, parole ambigue e numeri senza unità (H5); una parola, un codice."""
-    classes = [("TBD_FOUND", "Segnaposto", _word_regex(TBD_MARKERS)),
-               ("WEAK_VERB", "Verbo debole", _word_regex(WEAK_VERBS)),
-               ("AMBIGUOUS_TERM", "Termine ambiguo", _word_regex(_lexicon_words(lexicon)))]
+    regex = _word_regex(_lexicon_words(lexicon))
     out: list[Detail] = []
     for number, text, is_measure in _checked_lines(doc):
-        where, taken, seen = f"{doc.where}:{number}", [], set()
-        for code, label, regex in classes:
-            if regex is None:
+        where, seen = f"{doc.where}:{number}", set()
+        for match in regex.finditer(text):
+            code, label = _CODES[("tbd", "weak", "amb").index(match.lastgroup)]
+            key = (code, match.group().casefold())
+            if key in seen:
                 continue
-            for match in regex.finditer(text):
-                span = match.span()
-                if any(span[0] < b and a < span[1] for a, b in taken):
-                    continue
-                taken.append(span)
-                key = (code, match.group().casefold())
-                if key in seen:
-                    continue
-                seen.add(key)
-                out.append(Detail(code, "error", f"{label} «{match.group()}»: {_quote(text)}", where))
+            seen.add(key)
+            out.append(Detail(code, "error", f"{label} «{match.group()}»: {_quote(text)}", where))
         if is_measure or _COMPARISON.search(text):
             bare = _numbers_without_unit(text)
             if bare:
+                listed = ", ".join(bare[:_LISTED_NUMBERS]) + (", …" if len(bare) > _LISTED_NUMBERS else "")
                 out.append(Detail("NUMBER_WITHOUT_UNIT", "error",
-                                  f"Numero senza unità ({', '.join(bare)}): {_quote(text)}", where))
+                                  f"Numero senza unità ({listed}): {_quote(text)}", where))
     return out

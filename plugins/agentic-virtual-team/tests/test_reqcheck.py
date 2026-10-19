@@ -275,3 +275,44 @@ def test_cli_lint(project_root, run_script):
     assert code == 1 and out["status"] == "fail"
     code, out = run_script(LINT, "--root", str(project_root), "manca.md")
     assert code == 1 and out["details"][0]["code"] == "REQUIREMENTS_NOT_FOUND"
+
+
+def _timed(func):
+    import time
+    start = time.perf_counter()
+    result = func()
+    return result, time.perf_counter() - start
+
+
+def test_lint_performance_lexicon_line():
+    line = "veloce " * 150_000
+    found, took = _timed(lambda: _lint(reqs=[_lreq(line)], nfrs=[])[0])
+    assert [d.code for d in found] == ["AMBIGUOUS_TERM"] and took < 10
+
+
+@pytest.mark.parametrize("char", ["A", "1"])
+def test_lint_performance_comparison_line(char):
+    found, took = _timed(lambda: _lint(reqs=[_lreq("entro " + char * 200_000)], nfrs=[])[0])
+    assert took < 10 and all(d.code == "NUMBER_WITHOUT_UNIT" for d in found)
+
+
+def test_lint_performance_many_requirements():
+    reqs = [_lreq("Esporta entro 5").replace("REQ-0001", f"REQ-{i:04d}") for i in range(1, 10_000)]
+    nfrs = [_lnfr("entro 5").replace("NFR-0001", f"NFR-{i:04d}") for i in range(1, 10_000)]
+    found, took = _timed(lambda: _lint(reqs=reqs, nfrs=nfrs)[0])
+    assert len(found) == 19_998 and took < 10
+
+
+def test_lint_fields_under_malformed_heading_not_attributed():
+    bad = "### REQ-1 — x\n- **Descrizione:** veloce\n"
+    other = "### Altro titolo\n- **Descrizione:** veloce\n"
+    assert _lint(reqs=[_lreq(), bad, other], nfrs=[])[0] == []
+
+
+def test_lint_fenced_scenari_skipped_and_one_numbers_finding():
+    body = "```\nveloce entro 5\n```\n"
+    assert _lint(reqs=[], nfrs=[], bodies={"Scenari": body})[0] == []
+    found, _ = _lint(reqs=[], nfrs=[_lnfr("entro 5 e 7 e 9")])
+    assert [d.code for d in found] == ["NUMBER_WITHOUT_UNIT"]
+    found, _ = _lint(reqs=[], nfrs=[_lnfr("5, 7, 9")])
+    assert len(found) == 1 and "5, 7, 9" in found[0].message

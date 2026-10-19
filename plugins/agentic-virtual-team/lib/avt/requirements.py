@@ -38,6 +38,8 @@ class Requirement:
     fields: dict[str, str]
     items: dict[str, list[str]]
     line: int
+    field_lines: dict[str, int] = field(default_factory=dict)
+    item_lines: dict[str, list[int]] = field(default_factory=dict)
 
     def field(self, label: str) -> str:
         """Valore del campo, senza badare alle maiuscole nell'etichetta (vuoto se manca)."""
@@ -123,7 +125,7 @@ def parse_text(text: str, where: str) -> Document:
             table_row = _glossary_line(doc, line, table_row)
         if req is None:
             continue
-        label = _requirement_line(req, line, label)
+        label = _requirement_line(req, line, label, number)
     return doc
 
 
@@ -154,11 +156,13 @@ def _heading(doc: Document, text: str, section: str | None, number: int,
     return req
 
 
-def _requirement_line(req: Requirement, line: str, label: str | None) -> str | None:
+def _requirement_line(req: Requirement, line: str, label: str | None,
+                      number: int) -> str | None:
     match = _FIELD.match(line)
     if match:
         label = match.group(1).strip()
         req.fields[label] = match.group(2).strip()
+        req.field_lines[label] = number
         return label
     if label is None or not line.strip():
         return label
@@ -167,6 +171,7 @@ def _requirement_line(req: Requirement, line: str, label: str | None) -> str | N
     item = _ITEM.match(line)
     if item:
         req.items.setdefault(label, []).append(item.group(1).strip())
+        req.item_lines.setdefault(label, []).append(number)
     else:
         req.fields[label] = (req.fields[label] + " " + line.strip()).strip()
     return label
