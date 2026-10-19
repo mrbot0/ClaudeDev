@@ -111,19 +111,19 @@ def operations(doc: dict) -> list[tuple[str, str, dict]]:
     return [(m, str(p), op) for m, p, _item, op in _iter_operations(doc)]
 
 
-def _walk_refs(doc: dict):
+def _walk_refs(doc: dict, strict: bool = False):
     """Ogni `$ref` stringa con l'`id` del contenitore che lo ospita; visita iterativa, un oggetto una volta.
 
     Per ogni contenitore si tiene solo il puntatore al padre (`id -> (id del padre, chiave)`): il
     percorso si costruisce a richiesta, cosi la memoria resta lineare anche con annidamenti profondi.
-    I contenitori vuoti non si registrano."""
+    I contenitori vuoti non si registrano. Con `strict` si restituisce anche un `$ref` non stringa."""
     parents: dict[int, tuple[int, object] | None] = {id(doc): None}
     stack = [doc]
     while stack:
         node = stack.pop()
         items = node.items() if isinstance(node, dict) else enumerate(node)
         for key, value in list(items):
-            if key == "$ref" and isinstance(value, str):
+            if key == "$ref" and (strict or isinstance(value, str)):
                 yield value, id(node), parents
             elif isinstance(value, (dict, list)) and value and id(value) not in parents:
                 parents[id(value)] = (id(node), key)
@@ -139,8 +139,22 @@ def _where(node_id: int, parents) -> str | None:
 
 
 def has_external_refs(doc: dict) -> bool:
-    """Vero se il documento contiene un `$ref` non locale (che non inizia con `#`)."""
-    return any(not ref.startswith("#") for ref, _id, _parents in _walk_refs(doc))
+    """Vero se il documento contiene un `$ref` non locale (che non inizia con `#`) o non stringa."""
+    return any(not isinstance(ref, str) or not ref.startswith("#")
+               for ref, _id, _parents in _walk_refs(doc, strict=True))
+
+
+def write_canonical(doc: dict, directory, name: str) -> Path:
+    """Scrive il documento gia validato come JSON canonico in `directory`: gli strumenti esterni leggono
+    questa copia e mai il file dell'utente (nessuna differenza tra parser, nessuna modifica a meta)."""
+    try:
+        text = json.dumps(doc, ensure_ascii=False, default=str)
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise AvtError("CONTRACT_INVALID", f"Contratto non convertibile in JSON: {exc}",
+                       status="fail") from exc
+    target = Path(directory) / name
+    target.write_text(text, encoding="utf-8", newline="\n")
+    return target
 
 
 def _declared_path_params(doc, item, op) -> set[str]:
@@ -310,8 +324,19 @@ def spectral_details(json_text: str) -> list[Detail]:
     return details
 
 
-def _params(doc, item, op) -> dict[tuple, dict]:
-    """Parametri efficaci di un'operazione: `(name, in)` -> parametro; quelli dell'operazione prevalgono."""
+def _template_names(path: str) -> list[str]:
+    return _PATH_PARAM.findall(path)
+
+
+def _normalized(path: str) -> str:
+    """Percorso con i nomi dei parametri `{x}` ridotti a `{}`: `/a/{id}` e `/a/{userId}` coincidono."""
+    return _PATH_PARAM.sub("{}", path)
+
+
+def _params(doc, item, op, path: str) -> dict[tuple, dict]:
+    """Parametri efficaci di un'operazione: chiave -> parametro; quelli dell'operazione prevalgono.
+    Un parametro di percorso si identifica per posizione nel modello, cosi un rinomino non conta."""
+    names = _template_names(path)
     found: dict[tuple, dict] = {}
     for source in (item.get("parameters"), op.get("parameters")):
         if not isinstance(source, list):
@@ -319,7 +344,10 @@ def _params(doc, item, op) -> dict[tuple, dict]:
         for raw in source:
             param = resolve(doc, raw)
             if isinstance(param, dict) and isinstance(param.get("name"), str):
-                found[(param["name"], str(param.get("in")))] = param
+                where = str(param.get("in"))
+                ident = names.index(param["name"]) if where == "path" and param["name"] in names \
+                    else param["name"]
+                found[(ident, where)] = param
     return found
 
 
@@ -350,83 +378,130 @@ def _props(schema) -> dict:
     return props if isinstance(props, dict) else {}
 
 
+def _flatten(doc, node):
+    """`(tipo, proprieta, obbligatorie)` di uno schema con i membri di `allOf` uniti (iterativo, ogni
+    nodo una volta). `oneOf`/`anyOf` non si confrontano."""
+    kind, props, required = None, {}, set()
+    stack, seen = [node], set()
+    while stack:
+        current = resolve(doc, stack.pop())
+        if not isinstance(current, dict) or id(current) in seen:
+            continue
+        seen.add(id(current))
+        kind = kind or _type_of(current)
+        for name, value in _props(current).items():
+            props.setdefault(name, value)
+        required |= _required(current)
+        members = current.get("allOf")
+        if isinstance(members, list):
+            stack.extend(reversed(members))
+    return kind, props, required
+
+
 def _dotted(place: str, name: str) -> str:
     return f"{place}.{name}" if place else name
 
 
-def _compare_schemas(old_doc, new_doc, old, new, request: bool, emit) -> None:
-    """Confronta due schemi senza ricorsione: pila esplicita, ogni coppia di nodi risolti una volta
-    (un `$ref` usato da mille proprieta si confronta una volta; i cicli terminano)."""
+def _ref_of(node, inherited):
+    ref = node.get("$ref") if isinstance(node, dict) else None
+    return ref if isinstance(ref, str) else inherited
+
+
+def _compare_schemas(old_doc, new_doc, old, new, request: bool, budget: dict) -> list[tuple]:
+    """Confronta due schemi senza ricorsione (pila esplicita, ogni coppia di nodi risolti una volta
+    per chiamata) e con un budget di passi condiviso da tutta l'analisi. Restituisce `(regola, dettaglio)`."""
+    found: list[tuple] = []
     seen: set = set()
-    stack = [(old, new, "")]
-    steps = 0
+    stack = [(old, new, "", _ref_of(old, None))]
     while stack:
-        old_node, new_node, place = stack.pop()
-        old_node, new_node = resolve(old_doc, old_node), resolve(new_doc, new_node)
+        old_raw, new_raw, place, origin = stack.pop()
+        old_node, new_node = resolve(old_doc, old_raw), resolve(new_doc, new_raw)
         if not isinstance(old_node, dict) or not isinstance(new_node, dict):
             continue
         key = (id(old_node), id(new_node))
         if key in seen:
             continue
         seen.add(key)
-        steps += 1
-        if steps > MAX_NODES:
+        budget["steps"] += 1
+        if budget["steps"] > MAX_NODES:
             raise AvtError("INPUT_TOO_LARGE",
-                           f"Il confronto degli schemi supera {MAX_NODES} nodi", status="fail")
-        old_type, new_type = _type_of(old_node), _type_of(new_node)
+                           f"Il confronto degli schemi supera {MAX_NODES} passi", status="fail")
+        origin = _ref_of(old_raw, origin)
+        suffix = f" (schema {origin})" if origin else ""
+        old_type, old_props, old_req = _flatten(old_doc, old_node)
+        new_type, new_props, new_req = _flatten(new_doc, new_node)
         if old_type and new_type and old_type != new_type:
-            emit("TYPE_CHANGED", f"{place or '(radice)'}: {old_type} -> {new_type}")
+            found.append(("TYPE_CHANGED", f"{place or '(radice)'}: {old_type} -> {new_type}{suffix}"))
             continue
-        old_props, new_props = _props(old_node), _props(new_node)
         if request:
-            for name in sorted(_required(new_node) - _required(old_node)):
-                emit("REQUEST_PROPERTY_REQUIRED_ADDED", f"{_dotted(place, name)} e ora obbligatoria")
+            for name in sorted(new_req - old_req):
+                found.append(("REQUEST_PROPERTY_REQUIRED_ADDED",
+                              f"{_dotted(place, name)} e ora obbligatoria{suffix}"))
         else:
             for name in old_props:
                 if name not in new_props:
-                    emit("RESPONSE_PROPERTY_REMOVED",
-                         f"{_dotted(place, name)} non e piu nella risposta")
+                    found.append(("RESPONSE_PROPERTY_REMOVED",
+                                  f"{_dotted(place, name)} non e piu nella risposta{suffix}"))
         for name in reversed(list(old_props)):
             if name in new_props:
-                stack.append((old_props[name], new_props[name], _dotted(place, name)))
-        if "items" in old_node and "items" in new_node:
-            stack.append((old_node["items"], new_node["items"], f"{place}[]"))
+                stack.append((old_props[name], new_props[name], _dotted(place, name), origin))
+        if isinstance(old_node.get("items"), (dict, list)) and "items" in new_node:
+            stack.append((old_node["items"], new_node["items"], f"{place}[]", origin))
+    return found
 
 
 def breaking_internal(old: dict, new: dict) -> list[dict]:
-    """Modifiche incompatibili tra due contratti (H14): `{"rule", "method", "path", "detail"}`."""
+    """Modifiche incompatibili tra due contratti (H14): `{"rule", "method", "path", "detail"}`.
+
+    Il confronto di una coppia di schemi radice si calcola una volta e si ripete per ogni operazione
+    che la usa; i passi di confronto hanno un solo budget (`MAX_NODES`) per tutta l'analisi."""
     changes: list[dict] = []
     marks: set = set()
-    new_ops = {(m, str(p)): (item, op) for m, p, item, op in _iter_operations(new)}
-    new_paths = ({str(p) for p in new["paths"]} if isinstance(new.get("paths"), dict) else set())
+    budget = {"steps": 0}
+    memo: dict = {}
+    new_ops = {(m, _normalized(str(p))): (str(p), item, op)
+               for m, p, item, op in _iter_operations(new)}
+    new_paths = ({_normalized(str(p)) for p in new["paths"]}
+                 if isinstance(new.get("paths"), dict) else set())
 
-    for method, key, old_item, old_op in _iter_operations(old):
-        key = str(key)
+    def compare(old_schema, new_schema, request):
+        a, b = resolve(old, old_schema), resolve(new, new_schema)
+        key = (id(a), id(b), request, _ref_of(old_schema, None))
+        if key not in memo:
+            memo[key] = _compare_schemas(old, new, old_schema, new_schema, request, budget)
+        return memo[key]
 
-        def emit(rule, detail, _m=method, _k=key):
-            mark = (rule, _m, _k, detail)
+    for method, old_key, old_item, old_op in _iter_operations(old):
+        old_key = str(old_key)
+        norm = _normalized(old_key)
+        key = old_key
+
+        def emit(rule, detail, _m=method, _k=lambda: key):
+            mark = (rule, _m, _k(), detail)
             if mark not in marks:
                 marks.add(mark)
-                changes.append({"rule": rule, "method": _m, "path": _k, "detail": detail})
+                changes.append({"rule": rule, "method": _m, "path": _k(), "detail": detail})
 
-        if (method, key) not in new_ops:
-            if key not in new_paths:
-                emit("PATH_REMOVED", f"il percorso {key} non esiste piu")
+        if (method, norm) not in new_ops:
+            if norm not in new_paths:
+                emit("PATH_REMOVED", f"il percorso {old_key} non esiste piu")
             else:
-                emit("OPERATION_REMOVED", f"{method} {key} non esiste piu")
+                emit("OPERATION_REMOVED", f"{method} {old_key} non esiste piu")
             continue
-        new_item, new_op = new_ops[(method, key)]
+        key, new_item, new_op = new_ops[(method, norm)]
 
-        old_params, new_params = _params(old, old_item, old_op), _params(new, new_item, new_op)
+        old_params = _params(old, old_item, old_op, old_key)
+        new_params = _params(new, new_item, new_op, key)
         for pkey, param in new_params.items():
             before = old_params.get(pkey)
             if param.get("required") is True and (before is None or before.get("required") is not True):
-                emit("PARAM_REQUIRED_ADDED", f"il parametro {pkey[0]} ({pkey[1]}) e ora obbligatorio")
+                emit("PARAM_REQUIRED_ADDED",
+                     f"il parametro {param['name']} ({pkey[1]}) e ora obbligatorio")
             if before is not None:
                 a = _type_of(resolve(old, before.get("schema")))
                 b = _type_of(resolve(new, param.get("schema")))
                 if a and b and a != b:
-                    emit("TYPE_CHANGED", f"il parametro {pkey[0]} passa da {a} a {b}")
+                    emit("TYPE_CHANGED", f"il parametro {param['name']} passa da {a} a {b}")
 
         old_body = resolve(old, old_op.get("requestBody"))
         new_body = resolve(new, new_op.get("requestBody"))
@@ -438,8 +513,8 @@ def breaking_internal(old: dict, new: dict) -> list[dict]:
                 new_media = _media_schemas(new, new_body.get("content"))
                 for media, schema in _media_schemas(old, old_body.get("content")).items():
                     if media in new_media:
-                        _compare_schemas(old, new, schema, new_media[media], True,
-                                         lambda r, d, _e=emit, _x=media: _e(r, f"{_x} {d}"))
+                        for rule, detail in compare(schema, new_media[media], True):
+                            emit(rule, f"{media} {detail}")
 
         old_resp = resolve(old, old_op.get("responses"))
         new_resp = resolve(new, new_op.get("responses"))
@@ -460,8 +535,8 @@ def breaking_internal(old: dict, new: dict) -> list[dict]:
             new_media = _media_schemas(new, after.get("content"))
             for media, schema in _media_schemas(old, before.get("content")).items():
                 if media in new_media:
-                    _compare_schemas(old, new, schema, new_media[media], False,
-                                     lambda r, d, _e=emit, _c=code: _e(r, f"{_c} {d}"))
+                    for rule, detail in compare(schema, new_media[media], False):
+                        emit(rule, f"{code} {detail}")
     return changes
 
 

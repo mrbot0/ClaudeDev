@@ -19,7 +19,7 @@ VERSION = "1.0.0"
 RULESET = Path(__file__).resolve().parents[1] / "references" / "spectral-ruleset.yaml"
 
 
-def _spectral(root, doc, spectral, contract):
+def _spectral(doc, spectral):
     """Spectral solo su richiesta esplicita, in un ambiente ristretto: regole spedite col plugin
     (`--ruleset`), cartella di lavoro temporanea (nessun `.spectral.yaml` del progetto), mai `$ref`
     non locali (nessuna rete, nessun altro file)."""
@@ -30,10 +30,11 @@ def _spectral(root, doc, spectral, contract):
         raise AvtError("EXTERNAL_REF_PRESENT",
                        "Il contratto ha $ref non locali: spectral non viene avviato",
                        status="not_run")
-    argv = [spectral, "lint", str(openapi.contract_path(root, contract).resolve()),
-            "--ruleset", str(RULESET), "-f", "json"]
-    openapi.check_argv(argv)
     with tempfile.TemporaryDirectory() as work:
+        # Spectral legge solo la copia JSON del documento gia validato, mai il file dell'utente
+        copy = openapi.write_canonical(doc, work, "contract.json")
+        argv = [spectral, "lint", str(copy), "--ruleset", str(RULESET), "-f", "json"]
+        openapi.check_argv(argv)
         text = openapi.run_tool(argv, cwd=work)
     return openapi.spectral_details(text) + openapi.example_details(doc)
 
@@ -43,7 +44,7 @@ def handler(args) -> Result:
     doc = openapi.load(root, args.contract)
     engine = "spectral" if args.engine == "spectral" else "internal"
     if engine == "spectral":
-        details = _spectral(root, doc, shutil.which("spectral"), args.contract)
+        details = _spectral(doc, shutil.which("spectral"))
     else:
         details = openapi.lint_internal(doc)
     blocking = [d for d in details if d.severity == "error"]

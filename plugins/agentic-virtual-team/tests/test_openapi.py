@@ -235,6 +235,7 @@ def test_spectral_adapter(project_root, monkeypatch, capsys):
     assert ruleset == PLUGIN_ROOT / "skills/api-design/references/spectral-ruleset.yaml"
     assert "spectral:oas" in ruleset.read_text(encoding="utf-8")
     assert cwd and Path(cwd) != project_root and not Path(cwd).exists()  # cartella temporanea
+    assert Path(argv[2]).parent == Path(cwd) and Path(argv[2]).name == "contract.json"
 
     monkeypatch.setattr(openapi, "run_tool", lambda argv, cwd=None: "non e json")
     code, out = _run_inprocess(monkeypatch, capsys, "--engine", "spectral", "c.yaml")
@@ -293,7 +294,8 @@ def test_cmd_launcher_rejects_shell_metacharacters(project_root, monkeypatch, ca
     _fake_spectral(monkeypatch, "[]", calls)
     monkeypatch.setattr(shutil, "which", lambda n: "C:/tools/spectral.cmd")
     code, out = _run_inprocess(monkeypatch, capsys, "--engine", "spectral", name)
-    assert code == 1 and out["details"][0]["code"] == "ARGS_INVALID" and calls == []
+    # il file dell'utente non arriva mai allo strumento: il nome con `&` non e nell'argv
+    assert code == 0 and len(calls) == 1 and not any("&" in a for a in calls[0][0][1:])
     with pytest.raises(AvtError) as err:
         openapi.check_argv(["x.bat", "a|b"])
     assert err.value.code == "ARGS_INVALID" and err.value.status == "fail"
@@ -599,6 +601,8 @@ def test_oasdiff_adapter(project_root, monkeypatch, capsys):
     argv, cwd = calls[0]
     assert argv[:2] == ["/bin/oasdiff", "breaking"] and argv[-2:] == ["-f", "json"]
     assert Path(argv[2]).is_absolute() and cwd and Path(cwd) != project_root
+    assert Path(argv[2]).parent == Path(cwd) and Path(argv[3]).parent == Path(cwd)
+    assert [Path(argv[2]).name, Path(argv[3]).name] == ["old.json", "new.json"]
     assert not Path(cwd).exists()  # cartella temporanea
     _fake_oasdiff(monkeypatch, "")  # nessuna modifica
     code, out = _run_breaking(monkeypatch, capsys, "--engine", "oasdiff", "v1.yaml", "v2.yaml")
@@ -641,3 +645,127 @@ def test_breaking_missing_contract(project_root, run_script):
     _put(project_root, "v1.yaml", _old())
     code, out = run_script(BREAKING, "--root", str(project_root), "v1.yaml", "nope.yaml")
     assert code == 1 and out["details"][0]["code"] == "CONTRACT_NOT_FOUND"
+
+
+# ---- fix round 1 ----
+
+def _capture_run_tool(monkeypatch, output):
+    """Sostituisce run_tool: registra argv, cwd e il contenuto dei file .json passati."""
+    seen = []
+
+    def fake(argv, cwd=None):
+        files = {a: Path(a).read_text(encoding="utf-8") for a in argv if a.endswith(".json")}
+        seen.append((argv, cwd, files))
+        return output
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/tool")
+    monkeypatch.setattr(openapi, "run_tool", fake)
+    return seen
+
+
+def test_tools_run_on_canonical_copies(project_root, monkeypatch, capsys):
+    _put(project_root, "v1.yaml", _old())
+    _put(project_root, "v2.yaml", _old())
+    seen = _capture_run_tool(monkeypatch, "[]")
+    _run_breaking(monkeypatch, capsys, "--engine", "oasdiff", "v1.yaml", "v2.yaml")
+    argv, cwd, files = seen[0]
+    originals = {str(project_root / "v1.yaml"), str(project_root / "v2.yaml"), "v1.yaml", "v2.yaml"}
+    assert not originals & set(argv)
+    for arg in argv[2:4]:
+        assert Path(arg).parent == Path(cwd) and arg.endswith(".json")
+    expected = json.dumps(openapi.load(project_root, "v1.yaml"), ensure_ascii=False)
+    assert files[argv[2]] == expected and files[argv[3]] == expected
+
+    _put(project_root, "c.yaml", _clean())
+    seen.clear()
+    _run_inprocess(monkeypatch, capsys, "--engine", "spectral", "c.yaml")
+    argv, cwd, files = seen[0]
+    assert str(project_root / "c.yaml") not in argv and "c.yaml" not in argv
+    assert Path(argv[2]).parent == Path(cwd) and argv[2].endswith(".json")
+    assert files[argv[2]] == json.dumps(openapi.load(project_root, "c.yaml"), ensure_ascii=False)
+
+
+def test_non_string_ref_counts_as_external(project_root, monkeypatch, capsys):
+    for bad in ("2024-01-01", "{a: 1}", "5"):
+        doc = "\n".join(["openapi: 3.0.3", "info: {title: t, version: '1'}", "paths:",
+                         "  /a:", "    get:", "      responses:", "        '200':",
+                         f"          $ref: {bad}", ""])
+        _put(project_root, "e.yaml", doc)
+        assert openapi.has_external_refs(openapi.load(project_root, "e.yaml"))
+        calls = _capture_run_tool(monkeypatch, "[]")
+        code, out = _run_inprocess(monkeypatch, capsys, "--engine", "spectral", "e.yaml")
+        assert code == 3 and out["details"][0]["code"] == "EXTERNAL_REF_PRESENT"
+        code, out = _run_breaking(monkeypatch, capsys, "--engine", "oasdiff", "e.yaml", "e.yaml")
+        assert code == 3 and out["details"][0]["code"] == "EXTERNAL_REF_PRESENT"
+        assert calls == []
+
+
+def test_shared_schema_across_operations_is_memoised():
+    def build(extra):
+        props = {f"p{i}": {"type": "string"} for i in range(5000)}
+        props.update(extra)
+        paths = {f"/o{i}": {"get": {"responses": {"200": {"description": "ok", "content": {
+            "application/json": {"schema": {"$ref": "#/components/schemas/Big"}}}}}}}
+                 for i in range(1000)}
+        return make_openapi(paths, components={"schemas": {"Big": {
+            "type": "object", "properties": props}}})
+    old, new = build({"gone": {"type": "string"}}), build({})
+    start = time.perf_counter()
+    changes = openapi.breaking_internal(old, new)
+    assert time.perf_counter() - start < 3
+    assert len(changes) == 1000 and {c["rule"] for c in changes} == {"RESPONSE_PROPERTY_REMOVED"}
+    assert len({c["path"] for c in changes}) == 1000
+
+
+def test_comparison_budget_is_run_wide(monkeypatch):
+    monkeypatch.setattr(openapi, "MAX_NODES", 50)
+
+    def build(n):
+        paths = {f"/o{i}": {"get": {"responses": {"200": {"description": "ok", "content": {
+            "application/json": {"schema": {"type": "object", "properties": {
+                "a": {"type": "string"}, "b": {"type": "string"}}}}}}}}} for i in range(n)}
+        return make_openapi(paths)
+    with pytest.raises(AvtError) as err:
+        openapi.breaking_internal(build(40), build(40))
+    assert err.value.code == "INPUT_TOO_LARGE"
+
+
+def test_allof_members_are_walked():
+    def doc(members):
+        return make_openapi({"/a": {"get": {"responses": {"200": {"description": "ok", "content": {
+            "application/json": {"schema": {"allOf": members}}}}}}}})
+    base = {"type": "object", "properties": {"id": {"type": "string"}}}
+    extra = {"type": "object", "properties": {"total": {"type": "integer"}}}
+    changes = openapi.breaking_internal(doc([base, extra]), doc([base, {"type": "object"}]))
+    assert [c["rule"] for c in changes] == ["RESPONSE_PROPERTY_REMOVED"]
+    assert "total" in changes[0]["detail"]
+    req = {"type": "object", "required": ["x"], "properties": {"x": {"type": "string"}}}
+
+    def body(members):
+        return make_openapi({"/a": {"post": {"requestBody": {"content": {"application/json": {
+            "schema": {"allOf": members}}}}, "responses": {"200": {"description": "ok"}}}}})
+    changes = openapi.breaking_internal(body([base]), body([base, req]))
+    assert [c["rule"] for c in changes] == ["REQUEST_PROPERTY_REQUIRED_ADDED"]
+
+
+def test_renamed_path_parameter_is_not_a_removal():
+    def doc(name):
+        return make_openapi({f"/a/{{{name}}}": {"get": {
+            "parameters": [{"name": name, "in": "path", "required": True,
+                            "schema": {"type": "string"}}],
+            "responses": {"200": {"description": "ok"}}}}})
+    assert openapi.breaking_internal(doc("id"), doc("userId")) == []
+    other = make_openapi({"/a/{id}/b": {"get": {"responses": {"200": {"description": "ok"}}}}})
+    changes = openapi.breaking_internal(doc("id"), other)
+    assert [c["rule"] for c in changes] == ["PATH_REMOVED"]
+
+
+def test_detail_names_the_ref_target():
+    def doc(props):
+        return make_openapi(
+            {"/a": {"get": {"responses": {"200": {"description": "ok", "content": {
+                "application/json": {"schema": {"type": "object", "properties": {
+                    "x": {"$ref": "#/components/schemas/Ordine"}}}}}}}}}},
+            components={"schemas": {"Ordine": {"type": "object", "properties": props}}})
+    changes = openapi.breaking_internal(doc({"total": {"type": "integer"}}), doc({}))
+    assert "#/components/schemas/Ordine" in changes[0]["detail"]

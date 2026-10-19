@@ -16,7 +16,7 @@ TOOL = "api-breaking"
 VERSION = "1.0.0"
 
 
-def _oasdiff(root, old_doc, new_doc, old_arg, new_arg, oasdiff):
+def _oasdiff(old_doc, new_doc, oasdiff):
     """oasdiff solo su richiesta esplicita, in una cartella temporanea e mai con `$ref` non locali."""
     if not oasdiff:
         raise AvtError("TOOL_NOT_FOUND", "oasdiff non e installato: controllo non eseguito",
@@ -25,10 +25,12 @@ def _oasdiff(root, old_doc, new_doc, old_arg, new_arg, oasdiff):
         raise AvtError("EXTERNAL_REF_PRESENT",
                        "Un contratto ha $ref non locali: oasdiff non viene avviato",
                        status="not_run")
-    argv = [oasdiff, "breaking", str(openapi.contract_path(root, old_arg).resolve()),
-            str(openapi.contract_path(root, new_arg).resolve()), "-f", "json"]
-    openapi.check_argv(argv)
     with tempfile.TemporaryDirectory() as work:
+        # lo strumento legge solo copie JSON dei documenti gia validati, mai i file dell'utente
+        old_copy = openapi.write_canonical(old_doc, work, "old.json")
+        new_copy = openapi.write_canonical(new_doc, work, "new.json")
+        argv = [oasdiff, "breaking", str(old_copy), str(new_copy), "-f", "json"]
+        openapi.check_argv(argv)
         text = openapi.run_tool(argv, cwd=work)
     return openapi.oasdiff_changes(text)
 
@@ -39,7 +41,7 @@ def handler(args) -> Result:
     new_doc = openapi.load(root, args.new)
     engine = "oasdiff" if args.engine == "oasdiff" else "internal"
     if engine == "oasdiff":
-        changes = _oasdiff(root, old_doc, new_doc, args.old, args.new, shutil.which("oasdiff"))
+        changes = _oasdiff(old_doc, new_doc, shutil.which("oasdiff"))
     else:
         changes = openapi.breaking_internal(old_doc, new_doc)
     if not changes:
