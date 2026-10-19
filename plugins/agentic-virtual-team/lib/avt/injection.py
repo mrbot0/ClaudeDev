@@ -18,7 +18,6 @@ EXCERPT_MAX = 80
 _PHRASE_RE = re.compile(
     "|".join(r"\s+".join(re.escape(w) for w in p.split()) for p in INJECTION_PATTERNS),
     re.IGNORECASE)
-COMMENT_MAX = 10_000  # lunghezza massima di un commento HTML esaminato
 
 _IBAN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}[A-Z0-9]{11,30}(?![A-Za-z0-9])")
 _TAX_CODE_RE = re.compile(
@@ -89,6 +88,27 @@ def mask(subtype: str, value: str) -> str:
     return value
 
 
+def _email_fallback(line: str, spans: list[tuple[int, int, str]]) -> None:
+    """Segna come email i token con una chiocciola che la regex rigorosa non ha riconosciuto
+    (parti troppo lunghe): così non compaiono mai in chiaro. Lineare nella lunghezza della riga."""
+    starts = [s for s, _, _ in spans]
+    extra = []
+    for m in re.finditer(r"\S+", line):
+        token = m.group()
+        at = token.find("@")
+        if at <= 0 or at >= len(token) - 1:
+            continue
+        i = bisect.bisect_right(starts, m.start()) - 1
+        if i >= 0 and spans[i][1] > m.start():
+            continue
+        j = i + 1
+        if j < len(spans) and spans[j][0] < m.end():
+            continue
+        extra.append((m.start(), m.end(), "email"))
+    spans.extend(extra)
+    spans.sort()
+
+
 def _pii_spans(line: str) -> list[tuple[int, int, str]]:
     """(inizio, fine, sottotipo) dei dati personali di una riga, senza sovrapposizioni."""
     spans: list[tuple[int, int, str]] = []
@@ -103,7 +123,9 @@ def _pii_spans(line: str) -> list[tuple[int, int, str]]:
                     m.end() <= s or m.start() >= e for s, e, _ in earlier):
                 new.append((m.start(), m.end(), subtype))
         spans.extend(new)
-    return sorted(spans)
+    spans.sort()
+    _email_fallback(line, spans)
+    return spans
 
 
 def _mask_line(line: str, spans: list[tuple[int, int, str]]) -> str:
@@ -117,20 +139,16 @@ def _mask_line(line: str, spans: list[tuple[int, int, str]]) -> str:
 
 
 def _comments(text: str):
-    """(inizio, fine, corpo) dei commenti HTML chiusi e non più lunghi di COMMENT_MAX."""
+    """(inizio, fine, corpo) di ogni commento HTML: dalla prima apertura alla prima chiusura."""
     pos = 0
     while True:
         start = text.find("<!--", pos)
         if start < 0:
             return
-        end = text.find("-->", start + 4)  # ogni ricerca riparte da dopo l'apertura
+        end = text.find("-->", start + 4)
         if end < 0:
             return
-        # un'apertura annidata prima della chiusura: il commento vero parte dall'ultima
-        inner = text.rfind("<!--", start, end)
-        start = max(start, inner)
-        if end - start <= COMMENT_MAX:
-            yield start, end + 3, text[start + 4:end]
+        yield start, end + 3, text[start + 4:end]
         pos = end + 3
 
 
