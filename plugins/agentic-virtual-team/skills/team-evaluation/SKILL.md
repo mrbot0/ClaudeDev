@@ -33,11 +33,28 @@ I dati vengono dai registri delle wave, dallo scheduler, dalle voci `MSEL`, dai 
 python "${CLAUDE_PLUGIN_ROOT}/skills/team-evaluation/scripts/metrics.py" --root "${CLAUDE_PROJECT_DIR}" --wave <W> --flow <F>
 ```
 
-I due filtri sono facoltativi. Senza filtri copre tutto il periodo disponibile. Riporta nel report i valori che ricevi, con il periodo e il numero di osservazioni: pochi dati non fanno una tendenza, dillo.
+I due filtri sono facoltativi. Senza filtri copre tutto il periodo disponibile. `--flow F` richiede che `stato/flusso.json` sia del flusso `F` (altrimenti `fail` con `FLOW_MISMATCH`) e conta solo gli eventi dalla sua registrazione. Riporta nel report i valori che ricevi, con il periodo e il numero di osservazioni: pochi dati non fanno una tendenza, dillo.
+
+Uscita: `by_agent`, `by_model` e `tasks` (task con evento `start` nel periodo). L'agente e il modello di un task vengono dal suo primo evento `start`. Per ogni agente e modello:
+
+| Chiave | Come è calcolata |
+|---|---|
+| `tasks` | task iniziati |
+| `first_pass` | task con `complete` e nessun `fix-round` / task con `complete` |
+| `avg_fix_rounds` | eventi `fix-round` / task iniziati |
+| `escalation_rate` | task con almeno un `escalate` / task iniziati |
+| `duration_s` | media, sui task completati, dei secondi tra il primo `start` e il primo `complete` |
+| `tokens`, `tokens_per_task` | token di `budget.json` (stesso periodo) e token / task iniziati |
+| `escaped` | difetti di `stato/difetti-attribuiti.json` attribuiti all'agente (tra i `reviewers`, o campo `agent`) o, per modello, al modello del task dello sviluppatore |
+| `findings`, `false_positive_rate` | solo per agente: rilievi del revisore e (rilievi `rejected` + `parked` con "errore del revisore" nella `resolution`) / rilievi del revisore |
+
+Denominatore zero: `first_pass`, `avg_fix_rounds`, `escalation_rate`, `duration_s` e `tokens_per_task` valgono `null` (nessun dato, non zero); `false_positive_rate` vale `0.0` se il revisore non ha rilievi. Un `null` significa "non misurabile": non trattarlo come 0.
+
+`NO_ESCAPE_DATA` (`warning`): manca `stato/difetti-attribuiti.json`, quindi `escaped` vale 0 senza che il dato sia stato misurato. Il file è una lista di attribuzioni nella forma dell'uscita di `attribute-escapes.py` (`[{"defect", "task", "developer", "reviewers"}]`, oppure `{"attributions": [...]}`); lo scrive il manager o l'agente a mano. Un file non leggibile dà `fail` con `INPUT_INVALID`. `MSEL_NOT_FOUND` (`warning`): un `start` cita una scelta del modello che non esiste.
 
 ## Attribuire i difetti sfuggiti
 
-Un difetto sfuggito va attribuito all'agente che avrebbe dovuto vederlo, incrociando tipo di file, tabella dei revisori e revisioni effettuate. Parti da un file con i difetti:
+Un difetto sfuggito va attribuito all'agente che avrebbe dovuto vederlo, incrociando tipo di file, tabella dei revisori e revisioni effettuate. Parti da un file JSON con i difetti, una lista di `{"id", "description", "found_in", "files": [...]}` (`files` sono percorsi relativi alla radice del progetto). File assente o JSON non valido: `fail` con `INPUT_INVALID`. Per ogni difetto lo script prende il task più recente nei registri il cui `start` ha tra i `files=` uno dei file del difetto (lo sviluppatore) e applica la tabella dei revisori a quei file. Uscita: `attributions: [{"defect", "task", "developer", "reviewers"}]`.
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/team-evaluation/scripts/attribute-escapes.py" --root "${CLAUDE_PROJECT_DIR}" --defects <difetti.json>
@@ -69,7 +86,7 @@ Non hai lo strumento `Write`: scrivi solo tramite gli script. Il report finale l
 
 | Script | Comando | Cosa fa | Codici |
 |---|---|---|---|
-| `metrics.py` | `[--wave W] [--flow F]` | calcola le metriche dai registri e dallo scheduler | n/d |
-| `attribute-escapes.py` | `--defects F` | attribuisce i difetti sfuggiti | `UNATTRIBUTED` (difetto senza agente responsabile chiaro) |
+| `metrics.py` | `[--wave W] [--flow F]` | calcola le metriche dai registri, dai rilievi e dal budget | `NO_ESCAPE_DATA`, `FLOW_MISMATCH`, `INPUT_INVALID`, `MSEL_NOT_FOUND` |
+| `attribute-escapes.py` | `--defects F` | attribuisce i difetti sfuggiti | `UNATTRIBUTED` (difetto senza agente responsabile chiaro), `INPUT_INVALID` |
 
-Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-2). Se uno manca o restituisce `not_run`, dichiara nel report quali metriche non sono state calcolate: non è mai un successo.
+Se uno script restituisce `not_run`, dichiara nel report quali metriche non sono state calcolate: non è mai un successo.
