@@ -14,6 +14,7 @@ AREAS: dict[str, str] = {
     "fonti": "contesto/fonti",
     "pacchetti": "contesto/pacchetti",
     "intake": "contesto/intake",
+    "ricerche": "contesto/ricerche",
     "stato": "stato",
     "approvazioni": "stato/approvazioni",
     "modelli": "stato/modelli",

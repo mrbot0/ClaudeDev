@@ -40,7 +40,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/web-research-policy/scripts/research-log.py
 ```
 
 - `REASON_MISSING`: la ricerca non parte. Scrivi il motivo.
-- `ALREADY_IN_SOURCES`: la risposta c'è già nelle fonti normalizzate o nel pacchetto di contesto. Leggi il punto indicato e non cercare.
+- `ALREADY_IN_SOURCES`: lo script prende le parole significative della domanda (almeno 4 lettere, al massimo le 6 più lunghe, senza parole comuni) e le cerca in ogni paragrafo delle fonti attive e dei pacchetti di contesto. Se un paragrafo le contiene tutte, la risposta c'è già: leggi il punto indicato in `where` (`file:riga`) e non cercare. La ricerca non viene registrata.
+- `ARGS_INVALID`: `--decision-ref` deve essere un ID (per esempio `DEC-0004`, `REQ-0012`); non serve che esista già. Ogni fonte di `close` deve iniziare con `http://` o `https://`.
 - `NO_SOURCES` (in `close`): indica almeno una fonte.
 
 ## Script
@@ -48,6 +49,6 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/web-research-policy/scripts/research-log.py
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `research-log.py open --question Q --reason R --decision-ref ID` | apre la ricerca e assegna l'ID `RS-n` | `REASON_MISSING`, `ALREADY_IN_SOURCES` |
-| `research-log.py close --id RS-n --sources url1,url2 --answer-file F` | chiude la ricerca con fonti e risposta | `NO_SOURCES` |
+| `research-log.py close --id RS-n --sources url1,url2 --answer-file F` | chiude la ricerca con fonti e risposta | `NO_SOURCES`, `RESEARCH_NOT_FOUND`, `ALREADY_CLOSED` |
 
-Lo script può non essere ancora disponibile (è in consegna nel piano 1C-2). Se manca o restituisce `not_run`, annota nel report domanda, motivo e fonti e dichiara che il registro non è stato scritto: non è mai un successo.
+Se lo script manca o restituisce `not_run`, annota nel report domanda, motivo e fonti e dichiara che il registro non è stato scritto: non è mai un successo.

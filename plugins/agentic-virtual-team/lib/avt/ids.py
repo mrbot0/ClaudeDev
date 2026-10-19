@@ -10,7 +10,7 @@ from avt.paths import area_path
 
 PROJECT_PREFIXES = {
     "REQ", "NFR", "ADR", "DEC", "RUL", "LES", "SRC", "CTX", "RSK", "FND",
-    "BRD", "APR", "CAL", "MSEL", "MSG", "PT", "BLIM", "BPAG", "BPRC", "BRUN",
+    "BRD", "APR", "CAL", "MSEL", "MSG", "PT", "BLIM", "BPAG", "BPRC", "BRUN", "RS",
 }
 GENERAL_PREFIXES = {"GLES", "KNW", "BPR"}
 ID_PATTERN = re.compile(r"([A-Z]+)-(\d{4,})\Z")

@@ -49,8 +49,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/mcp-usage/scripts/mcp-health.py" --root "${
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `mcp-health.py check --servers s1,s2` | verifica che i server richiesti rispondano | `MCP_UNAVAILABLE` (per server), `MCP_AUTH_REQUIRED` (l'utente deve autorizzare con `/mcp`) |
+| `mcp-health.py check --servers s1,s2` | verifica la **configurazione** dei server richiesti, senza collegarsi (legge `.mcp.json` del progetto, `~/.claude.json` e i `.mcp.json` dei plugin) | `MCP_UNAVAILABLE` (per server non configurato o con comando introvabile), `MCP_NOT_VERIFIED` (avviso: server `http` o `sse`, connessione non verificata) |
 
-Con `MCP_UNAVAILABLE` applica la regola 5. Con `MCP_AUTH_REQUIRED` fermati e chiedi all'utente di autorizzare con `/mcp`.
+L'esito `pass` significa solo che nessun server è `MCP_UNAVAILABLE`: lo script non parla con i server. Con `MCP_UNAVAILABLE` applica la regola 5. Con `MCP_NOT_VERIFIED` la prima chiamata al server è la verifica vera. `MCP_AUTH_REQUIRED` non lo emette lo script: lo dichiari tu nel report quando una chiamata al server fallisce per autorizzazione; allora fermati e chiedi all'utente di autorizzare con `/mcp`.
 
-Lo script può non essere ancora disponibile (è in consegna nel piano 1C-2). Se manca o restituisce `not_run`, dichiara nel report che i server non sono stati verificati: non è mai un successo.
+Se lo script manca o restituisce `not_run`, dichiara nel report che i server non sono stati verificati: non è mai un successo.
