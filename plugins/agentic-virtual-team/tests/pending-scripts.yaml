@@ -1,5 +1,4 @@
 # Script citati dalle skill del nucleo e realizzati nei piani 1C-2, 1C-3, 1C-4: togliere la riga quando lo script esiste
-skills/untrusted-content/scripts/injection-scan.py: 1C-2
 skills/web-research-policy/scripts/research-log.py: 1C-2
 skills/mcp-usage/scripts/mcp-health.py: 1C-2
 skills/dev-tracking/scripts/plan-drift.py: 1C-4
