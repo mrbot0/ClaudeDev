@@ -144,16 +144,34 @@ def has_external_refs(doc: dict) -> bool:
                for ref, _id, _parents in _walk_refs(doc, strict=True))
 
 
+MAX_CANONICAL_BYTES = 4 * MAX_INPUT_BYTES
+
+
 def write_canonical(doc: dict, directory, name: str) -> Path:
     """Scrive il documento gia validato come JSON canonico in `directory`: gli strumenti esterni leggono
-    questa copia e mai il file dell'utente (nessuna differenza tra parser, nessuna modifica a meta)."""
+    questa copia e mai il file dell'utente (nessuna differenza tra parser, nessuna modifica a meta).
+    La serializzazione e a flusso con un tetto di byte (`MAX_CANONICAL_BYTES`): gli alias YAML
+    espandono il documento; oltre il tetto `fail` `INPUT_TOO_LARGE` e il file parziale si cancella."""
+    target = Path(directory) / name
+    total = 0
     try:
-        text = json.dumps(doc, ensure_ascii=False, default=str)
+        with open(target, "wb") as handle:
+            for chunk in json.JSONEncoder(ensure_ascii=False, default=str).iterencode(doc):
+                data = chunk.encode("utf-8")
+                total += len(data)
+                if total > MAX_CANONICAL_BYTES:
+                    raise AvtError("INPUT_TOO_LARGE",
+                                   f"La copia canonica supera {MAX_CANONICAL_BYTES} byte "
+                                   "(alias a cascata?): lo strumento non viene avviato",
+                                   status="fail")
+                handle.write(data)
     except (TypeError, ValueError, RecursionError) as exc:
+        target.unlink(missing_ok=True)
         raise AvtError("CONTRACT_INVALID", f"Contratto non convertibile in JSON: {exc}",
                        status="fail") from exc
-    target = Path(directory) / name
-    target.write_text(text, encoding="utf-8", newline="\n")
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
     return target
 
 
@@ -378,28 +396,48 @@ def _props(schema) -> dict:
     return props if isinstance(props, dict) else {}
 
 
-def _flatten(doc, node):
-    """`(tipo, proprieta, obbligatorie)` di uno schema con i membri di `allOf` uniti (iterativo, ogni
-    nodo una volta). `oneOf`/`anyOf` non si confrontano."""
-    kind, props, required = None, {}, set()
+def _charge(budget: dict, amount: int = 1) -> None:
+    """Un solo budget di passi per tutta l'analisi (confronti e unioni `allOf`)."""
+    budget["steps"] += amount
+    if budget["steps"] > MAX_NODES:
+        raise AvtError("INPUT_TOO_LARGE",
+                       f"Il confronto degli schemi supera {MAX_NODES} passi", status="fail")
+
+
+def _flatten(doc, node, budget: dict, cache: dict):
+    """`(tipo, {nome: [definizioni]}, obbligatorie, [items])` di uno schema con i membri di `allOf`
+    uniti (iterativo, ogni nodo una volta, risultato in cache, ogni membro nuovo addebitato al budget).
+    `oneOf`/`anyOf` non si confrontano."""
+    hit = cache.get(id(node))
+    if hit is not None:
+        return hit
+    kind, props, required, items = None, {}, set(), []
     stack, seen = [node], set()
     while stack:
         current = resolve(doc, stack.pop())
         if not isinstance(current, dict) or id(current) in seen:
             continue
         seen.add(id(current))
+        _charge(budget)
         kind = kind or _type_of(current)
         for name, value in _props(current).items():
-            props.setdefault(name, value)
+            props.setdefault(name, []).append(value)
         required |= _required(current)
+        if isinstance(current.get("items"), (dict, list)):
+            items.append(current["items"])
         members = current.get("allOf")
         if isinstance(members, list):
             stack.extend(reversed(members))
-    return kind, props, required
+    cache[id(node)] = (kind, props, required, items)
+    return cache[id(node)]
 
 
-def _dotted(place: str, name: str) -> str:
-    return f"{place}.{name}" if place else name
+def _render(segs) -> str:
+    """Percorso di uno schema da segmenti `("p", nome)` / `("i",)`."""
+    out = ""
+    for seg in segs:
+        out = f"{out}[]" if seg[0] == "i" else (f"{out}.{seg[1]}" if out else seg[1])
+    return out
 
 
 def _ref_of(node, inherited):
@@ -407,47 +445,86 @@ def _ref_of(node, inherited):
     return ref if isinstance(ref, str) else inherited
 
 
-def _compare_schemas(old_doc, new_doc, old, new, request: bool, budget: dict) -> list[tuple]:
-    """Confronta due schemi senza ricorsione (pila esplicita, ogni coppia di nodi risolti una volta
-    per chiamata) e con un budget di passi condiviso da tutta l'analisi. Restituisce `(regola, dettaglio)`."""
-    found: list[tuple] = []
-    seen: set = set()
-    stack = [(old, new, "", _ref_of(old, None))]
-    while stack:
-        old_raw, new_raw, place, origin = stack.pop()
-        old_node, new_node = resolve(old_doc, old_raw), resolve(new_doc, new_raw)
-        if not isinstance(old_node, dict) or not isinstance(new_node, dict):
-            continue
-        key = (id(old_node), id(new_node))
-        if key in seen:
-            continue
-        seen.add(key)
-        budget["steps"] += 1
-        if budget["steps"] > MAX_NODES:
-            raise AvtError("INPUT_TOO_LARGE",
-                           f"Il confronto degli schemi supera {MAX_NODES} passi", status="fail")
-        origin = _ref_of(old_raw, origin)
+def _compare_pair(old_doc, new_doc, old_raw, new_raw, request: bool, budget: dict,
+                  memo: dict, flat: dict) -> list[tuple]:
+    """Risultato del confronto di una coppia di schemi: `(regola, segmenti, coda, suffisso)` con
+    percorsi relativi alla coppia. Visita iterativa in post-ordine; ogni coppia risolta si calcola una
+    volta per tutta l'analisi (`memo`) e si ripete sotto il prefisso di chi la usa. Una coppia gia in
+    corso (ciclo) non si rientra: i suoi rilievi compaiono una volta, dal primo percorso."""
+    def open_frame(o_raw, n_raw, origin):
+        o, n = resolve(old_doc, o_raw), resolve(new_doc, n_raw)
+        if not isinstance(o, dict) or not isinstance(n, dict):
+            return None
+        origin = _ref_of(o_raw, origin)
+        return (id(o), id(n), request, origin), o, n, origin
+
+    root = open_frame(old_raw, new_raw, None)
+    if root is None:
+        return []
+    if root[0] in memo:
+        return memo[root[0]]
+    active: set = set()
+    stack = []
+
+    def expand(frame):
+        key, o, n, origin = frame
+        _charge(budget)
         suffix = f" (schema {origin})" if origin else ""
-        old_type, old_props, old_req = _flatten(old_doc, old_node)
-        new_type, new_props, new_req = _flatten(new_doc, new_node)
-        if old_type and new_type and old_type != new_type:
-            found.append(("TYPE_CHANGED", f"{place or '(radice)'}: {old_type} -> {new_type}{suffix}"))
-            continue
-        if request:
-            for name in sorted(new_req - old_req):
-                found.append(("REQUEST_PROPERTY_REQUIRED_ADDED",
-                              f"{_dotted(place, name)} e ora obbligatoria{suffix}"))
+        o_type, o_props, o_req, o_items = _flatten(old_doc, o, budget, flat)
+        n_type, n_props, n_req, n_items = _flatten(new_doc, n, budget, flat)
+        own, children = [], []
+        if o_type and n_type and o_type != n_type:
+            own.append(("TYPE_CHANGED", (), f"{o_type} -> {n_type}", suffix))
         else:
-            for name in old_props:
-                if name not in new_props:
-                    found.append(("RESPONSE_PROPERTY_REMOVED",
-                                  f"{_dotted(place, name)} non e piu nella risposta{suffix}"))
-        for name in reversed(list(old_props)):
-            if name in new_props:
-                stack.append((old_props[name], new_props[name], _dotted(place, name), origin))
-        if isinstance(old_node.get("items"), (dict, list)) and "items" in new_node:
-            stack.append((old_node["items"], new_node["items"], f"{place}[]", origin))
-    return found
+            if request:
+                for name in sorted(n_req - o_req):
+                    own.append(("REQUEST_PROPERTY_REQUIRED_ADDED", (("p", name),), "", suffix))
+            else:
+                for name in o_props:
+                    if name not in n_props:
+                        own.append(("RESPONSE_PROPERTY_REMOVED", (("p", name),), "", suffix))
+            for name, o_defs in o_props.items():
+                for od in o_defs:
+                    for nd in n_props.get(name, ()):
+                        children.append((("p", name), od, nd))
+            for od in o_items:
+                for nd in n_items:
+                    children.append((("i",), od, nd))
+        active.add(key)
+        stack.append([key, origin, own, children, 0])
+
+    expand(root)
+    while stack:
+        top = stack[-1]
+        key, origin, own, children, idx = top
+        if idx < len(children):
+            top[4] += 1
+            seg, o_raw, n_raw = children[idx]
+            frame = open_frame(o_raw, n_raw, origin)
+            if frame is None or frame[0] in active or frame[0] in memo:
+                continue
+            expand(frame)
+            continue
+        stack.pop()
+        active.discard(key)
+        found = list(own)
+        for seg, o_raw, n_raw in children:
+            frame = open_frame(o_raw, n_raw, origin)
+            if frame is not None and frame[0] in memo:
+                found.extend((rule, (seg,) + segs, tail, suf) for rule, segs, tail, suf in memo[frame[0]])
+        memo[key] = found
+    return memo[root[0]]
+
+
+def _breaking_details(found, rule_prefix: str):
+    for rule, segs, tail, suffix in found:
+        place = _render(segs)
+        if rule == "TYPE_CHANGED":
+            yield rule, f"{rule_prefix} {place or '(radice)'}: {tail}{suffix}"
+        elif rule == "REQUEST_PROPERTY_REQUIRED_ADDED":
+            yield rule, f"{rule_prefix} {place} e ora obbligatoria{suffix}"
+        else:
+            yield rule, f"{rule_prefix} {place} non e piu nella risposta{suffix}"
 
 
 def breaking_internal(old: dict, new: dict) -> list[dict]:
@@ -459,17 +536,16 @@ def breaking_internal(old: dict, new: dict) -> list[dict]:
     marks: set = set()
     budget = {"steps": 0}
     memo: dict = {}
-    new_ops = {(m, _normalized(str(p))): (str(p), item, op)
-               for m, p, item, op in _iter_operations(new)}
+    flat: dict = {}
+    new_ops: dict = {}
+    for m, p, item, op in _iter_operations(new):
+        new_ops.setdefault((m, _normalized(str(p))), []).append((str(p), item, op))
     new_paths = ({_normalized(str(p)) for p in new["paths"]}
                  if isinstance(new.get("paths"), dict) else set())
 
-    def compare(old_schema, new_schema, request):
-        a, b = resolve(old, old_schema), resolve(new, new_schema)
-        key = (id(a), id(b), request, _ref_of(old_schema, None))
-        if key not in memo:
-            memo[key] = _compare_schemas(old, new, old_schema, new_schema, request, budget)
-        return memo[key]
+    def compare(old_schema, new_schema, request, prefix):
+        found = _compare_pair(old, new, old_schema, new_schema, request, budget, memo, flat)
+        return _breaking_details(found, prefix)
 
     for method, old_key, old_item, old_op in _iter_operations(old):
         old_key = str(old_key)
@@ -488,7 +564,8 @@ def breaking_internal(old: dict, new: dict) -> list[dict]:
             else:
                 emit("OPERATION_REMOVED", f"{method} {old_key} non esiste piu")
             continue
-        key, new_item, new_op = new_ops[(method, norm)]
+        candidates = new_ops[(method, norm)]
+        key, new_item, new_op = next((c for c in candidates if c[0] == old_key), candidates[0])
 
         old_params = _params(old, old_item, old_op, old_key)
         new_params = _params(new, new_item, new_op, key)
@@ -513,8 +590,8 @@ def breaking_internal(old: dict, new: dict) -> list[dict]:
                 new_media = _media_schemas(new, new_body.get("content"))
                 for media, schema in _media_schemas(old, old_body.get("content")).items():
                     if media in new_media:
-                        for rule, detail in compare(schema, new_media[media], True):
-                            emit(rule, f"{media} {detail}")
+                        for rule, detail in compare(schema, new_media[media], True, media):
+                            emit(rule, detail)
 
         old_resp = resolve(old, old_op.get("responses"))
         new_resp = resolve(new, new_op.get("responses"))
@@ -535,8 +612,8 @@ def breaking_internal(old: dict, new: dict) -> list[dict]:
             new_media = _media_schemas(new, after.get("content"))
             for media, schema in _media_schemas(old, before.get("content")).items():
                 if media in new_media:
-                    for rule, detail in compare(schema, new_media[media], False):
-                        emit(rule, f"{code} {detail}")
+                    for rule, detail in compare(schema, new_media[media], False, str(code)):
+                        emit(rule, detail)
     return changes
 
 

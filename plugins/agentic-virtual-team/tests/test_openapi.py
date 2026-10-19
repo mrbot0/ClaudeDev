@@ -549,7 +549,7 @@ def test_breaking_wide_fan_out_is_linear():
     same = {"y": {"type": "integer"}}
     assert openapi.breaking_internal(wide(same), wide(same)) == []
     changes = openapi.breaking_internal(wide(same), wide())
-    assert len(changes) == 1 and changes[0]["rule"] == "RESPONSE_PROPERTY_REMOVED"
+    assert len(changes) == 3000 and {c["rule"] for c in changes} == {"RESPONSE_PROPERTY_REMOVED"}
     assert time.perf_counter() - start < 5
 
 
@@ -769,3 +769,98 @@ def test_detail_names_the_ref_target():
             components={"schemas": {"Ordine": {"type": "object", "properties": props}}})
     changes = openapi.breaking_internal(doc({"total": {"type": "integer"}}), doc({}))
     assert "#/components/schemas/Ordine" in changes[0]["detail"]
+
+
+# ---- fix round 2 ----
+
+def test_canonical_copy_is_byte_capped(project_root, tmp_path):
+    big = "x" * (1024 * 1024)
+    refs = ", ".join(["*big"] * 200)
+    text = "\n".join(["openapi: 3.0.3", f"big: &big \"{big}\"", f"many: [{refs}]", ""])
+    _put(project_root, "alias.yaml", text)
+    doc = openapi.load(project_root, "alias.yaml")
+    work = tmp_path / "work"
+    work.mkdir()
+    start = time.perf_counter()
+    with pytest.raises(AvtError) as err:
+        openapi.write_canonical(doc, work, "contract.json")
+    assert err.value.code == "INPUT_TOO_LARGE" and err.value.status == "fail"
+    assert list(work.iterdir()) == [] and time.perf_counter() - start < 5
+    small = openapi.write_canonical(_clean(), work, "ok.json")
+    assert json.loads(small.read_text(encoding="utf-8")) == _clean()
+
+
+def _wrapped(n_ops, n_props, drop=False):
+    props = {f"p{i}": {"type": "string"} for i in range(n_props)}
+    if drop:
+        del props["p0"]
+    paths = {f"/o{i}": {"get": {"responses": {"200": {"description": "ok", "content": {
+        "application/json": {"schema": {"type": "object", "properties": {
+            "data": {"$ref": "#/components/schemas/Big"}}}}}}}}} for i in range(n_ops)}
+    return make_openapi(paths, components={"schemas": {"Big": {
+        "type": "object", "properties": props}}})
+
+
+def test_nested_shared_schema_is_memoised_at_every_level():
+    start = time.perf_counter()
+    assert openapi.breaking_internal(_wrapped(100, 3000), _wrapped(100, 3000)) == []
+    changes = openapi.breaking_internal(_wrapped(100, 3000), _wrapped(100, 3000, drop=True))
+    assert time.perf_counter() - start < 3
+    assert len(changes) == 100 and len({c["path"] for c in changes}) == 100
+    assert all("data.p0" in c["detail"] and "#/components/schemas/Big" in c["detail"]
+               for c in changes)
+
+
+def test_allof_chain_cost_is_budgeted():
+    def chain(n):
+        schemas = {"M0": {"type": "object", "properties": {"a": {"type": "string"}}}}
+        for i in range(1, n):
+            schemas[f"M{i}"] = {"allOf": [{"$ref": f"#/components/schemas/M{i - 1}"}]}
+        for i in range(n):
+            schemas[f"S{i}"] = {"type": "object", "properties": {
+                "next": {"$ref": f"#/components/schemas/S{i + 1}" if i + 1 < n else
+                         "#/components/schemas/M0"}},
+                "allOf": [{"$ref": f"#/components/schemas/M{n - 1}"}]}
+        return make_openapi(
+            {"/c": {"get": {"responses": {"200": {"description": "ok", "content": {
+                "application/json": {"schema": {"$ref": "#/components/schemas/S0"}}}}}}}},
+            components={"schemas": schemas})
+    start = time.perf_counter()
+    try:
+        openapi.breaking_internal(chain(3000), chain(3000))
+    except AvtError as err:
+        assert err.code == "INPUT_TOO_LARGE"
+    assert time.perf_counter() - start < 5
+
+
+def test_allof_duplicate_property_and_items_are_compared():
+    def doc(first, second):
+        return make_openapi({"/a": {"get": {"responses": {"200": {"description": "ok", "content": {
+            "application/json": {"schema": {"allOf": [
+                {"type": "object", "properties": {"p": first}},
+                {"type": "object", "properties": {"p": second}},
+                {"type": "array", "items": {"type": "object", "properties": {
+                    "q": {"type": "string"}}}}]}}}}}}}})
+    old = doc({"type": "object", "properties": {"x": {"type": "string"}}},
+              {"type": "object", "properties": {"y": {"type": "string"}}})
+    new = doc({"type": "object", "properties": {"x": {"type": "string"}}},
+              {"type": "object", "properties": {}})
+    changes = openapi.breaking_internal(old, new)
+    assert any("p.y" in c["detail"] for c in changes)
+    new_items = copy.deepcopy(old)
+    new_items["paths"]["/a"]["get"]["responses"]["200"]["content"]["application/json"][
+        "schema"]["allOf"][2]["items"]["properties"] = {}
+    changes = openapi.breaking_internal(old, new_items)
+    assert any("[]" in c["detail"] and "q" in c["detail"] for c in changes)
+
+
+def test_paths_differing_only_by_parameter_name():
+    def op(extra):
+        return {"get": {"responses": {"200": {"description": "ok", "content": {
+            "application/json": {"schema": {"type": "object", "properties": extra}}}}}}}
+    old = make_openapi({"/a/{id}": op({"x": {"type": "string"}}),
+                        "/a/{name}": op({"y": {"type": "string"}})})
+    new = make_openapi({"/a/{id}": op({"x": {"type": "string"}}),
+                        "/a/{name}": op({})})
+    changes = openapi.breaking_internal(old, new)
+    assert [(c["path"], c["rule"]) for c in changes] == [("/a/{name}", "RESPONSE_PROPERTY_REMOVED")]
