@@ -177,29 +177,42 @@ def _quote(text: str) -> str:
     return text if len(text) <= _QUOTE else text[:_QUOTE - 1] + "…"
 
 
-def _checked_lines(doc: Document):
-    """(riga, testo, è la Misura) delle parti da controllare: i campi `Descrizione`,
-    `Criteri di accettazione`, `Misura`, `Come si verifica` dei requisiti non `rimossi`
-    (dai dati del parser: riga di ogni campo e di ogni voce) e il testo di `Scenari`."""
+def _requirement_texts(doc: Document, labels: tuple[str, ...] | None = None):
+    """(riga, testo, etichetta in minuscolo) dei campi e delle voci dei requisiti non `rimossi`
+    (dai dati del parser: riga di ogni campo e di ogni voce); `labels` limita le etichette."""
     for req in doc.requirements:
         if not req.active:
             continue
         for label, value in req.fields.items():
             key = label.casefold()
-            if key in _LINT_FIELDS and value.strip():
-                yield req.field_lines.get(label, req.line), value, key == "misura"
+            if (labels is None or key in labels) and value.strip():
+                yield req.field_lines.get(label, req.line), value, key
         for label, entries in req.items.items():
             key = label.casefold()
-            if key in _LINT_FIELDS:
+            if labels is None or key in labels:
                 lines = req.item_lines.get(label, [])
                 for index, entry in enumerate(entries):
-                    yield (lines[index] if index < len(lines) else req.line), entry, key == "misura"
+                    yield (lines[index] if index < len(lines) else req.line), entry, key
+
+
+def _scenario_lines(doc: Document):
+    """(riga, testo) del corpo di `Scenari`, senza titoli e senza blocchi di codice."""
     fenced = False
     for number, line in requirements.section_text(doc, "Scenari"):
         if requirements._FENCE.match(line):
             fenced = not fenced
         elif line.strip() and not fenced and not requirements._HEADING.match(line):
-            yield number, line, False
+            yield number, line
+
+
+def _checked_lines(doc: Document):
+    """(riga, testo, è la Misura) delle parti da controllare: i campi `Descrizione`,
+    `Criteri di accettazione`, `Misura`, `Come si verifica` dei requisiti non `rimossi`
+    e il testo di `Scenari`."""
+    for number, text, key in _requirement_texts(doc, _LINT_FIELDS):
+        yield number, text, key == "misura"
+    for number, line in _scenario_lines(doc):
+        yield number, line, False
 
 
 def _numbers_without_unit(text: str) -> list[str]:
@@ -226,4 +239,72 @@ def lint(doc: Document, lexicon: list[str]) -> list[Detail]:
                 listed = ", ".join(bare[:_LISTED_NUMBERS]) + (", …" if len(bare) > _LISTED_NUMBERS else "")
                 out.append(Detail("NUMBER_WITHOUT_UNIT", "error",
                                   f"Numero senza unità ({listed}): {_quote(text)}", where))
+    return out
+
+
+BASE_CATEGORIES = ("prestazioni", "sicurezza", "disponibilità", "usabilità", "manutenibilità")
+TAG_CATEGORIES = {"pii": ("privacy", "conformità"),
+                  "payments": ("sicurezza", "conformità", "disponibilità"),
+                  "security": ("sicurezza",), "hot_path": ("prestazioni",),
+                  "ui": ("accessibilità", "usabilità"), "porting": ("portabilità",)}
+
+
+def coverage(doc: Document, tags: list[str]) -> tuple[dict, list[Detail]]:
+    """Categorie di NFR richieste (di base e per tag) e quali nessun NFR non `rimosso` copre (H6)."""
+    wanted = [tag.strip().casefold() for tag in tags if tag.strip()]
+    unknown = [tag for tag in wanted if tag not in TAG_CATEGORIES]
+    if unknown:
+        raise AvtError("ARGS_INVALID", f"Tag sconosciuto: {', '.join(unknown)} "
+                       f"(ammessi {', '.join(TAG_CATEGORIES)})")
+    required = list(dict.fromkeys(
+        (*BASE_CATEGORIES, *(c for tag in wanted for c in TAG_CATEGORIES[tag]))))
+    present = {_squash(r.field("Categoria")).casefold()
+               for r in doc.requirements if r.kind == "NFR" and r.active}
+    covered = [c for c in required if c in present]
+    missing = [c for c in required if c not in present]
+    found = [Detail("NFR_CATEGORY_MISSING", "error",
+                    f"Nessun requisito non funzionale di categoria «{c}»", c) for c in missing]
+    return {"required": required, "covered": covered, "missing": missing}, found
+
+
+_ID_CITATION = re.compile(r"(?<![\w-])(?:REQ|NFR)-\d{1,10}(?!\w)")
+# ogni regex parte da un asterisco o trattino basso non preceduto da altri e finisce alla prima
+# chiusura sulla stessa riga: nessuna nuova scansione a ogni posizione, quindi tempo lineare
+_ITALIC = (re.compile(r"(?<![*\w])\*(?!\*)([^*\n]+?)\*(?![*\w])"),
+           re.compile(r"(?<![_\w])_([^_\n]+?)_(?![_\w])"))
+
+
+def refs(doc: Document) -> list[Detail]:
+    """ID citati e non definiti; termini in corsivo (`*x*`, `_x_`) assenti dal glossario (H7).
+    Gli ID si cercano nel testo fuori dai titoli e dai blocchi di codice, i termini nei campi
+    dei requisiti non `rimossi` e negli `Scenari`."""
+    out: list[Detail] = []
+    defined = requirements.defined_ids(doc)
+    fenced = False
+    for number, line in enumerate(doc.lines, start=1):
+        if requirements._FENCE.match(line):
+            fenced = not fenced
+            continue
+        heading = requirements._HEADING.match(line)
+        if fenced or (heading and requirements._LOOKS_LIKE_ID.match(heading.group(2).lstrip("*_` "))):
+            continue
+        for cited in dict.fromkeys(m.group() for m in _ID_CITATION.finditer(line)):
+            if cited not in defined:
+                out.append(Detail("UNDEFINED_ID", "error",
+                                  f"{cited} è citato ma il documento non lo definisce",
+                                  f"{doc.where}:{number}"))
+    glossary = {_squash(term).casefold() for term in doc.glossary}
+    texts = [(n, t) for n, t, _ in _requirement_texts(doc)]
+    for number, text in sorted([*texts, *_scenario_lines(doc)], key=lambda item: item[0]):
+        found = sorted((m.start(), _squash(m.group(1))) for regex in _ITALIC
+                       for m in regex.finditer(text))
+        seen: set[str] = set()
+        for _, term in found:
+            key = term.casefold()
+            if not term or key in glossary or key in seen:
+                continue
+            seen.add(key)
+            out.append(Detail("UNDEFINED_TERM", "error",
+                              f"Il termine «{term}» è in corsivo ma non è nel Glossario",
+                              f"{doc.where}:{number}"))
     return out

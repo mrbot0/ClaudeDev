@@ -81,6 +81,10 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-quality/scripts/req-dup.py" --
 
 `req-lint.py` controlla i valori dei campi `Descrizione`, `Criteri di accettazione`, `Misura`, `Come si verifica` dei requisiti non `rimosso` e il testo di `Scenari`. Non controlla `Priorità`, `Stato`, i titoli, i commenti HTML, `Glossario`, `Fuori ambito`, `Domande aperte`. Una parola riceve un solo codice (nell'ordine `TBD_FOUND`, `WEAK_VERB`, `AMBIGUOUS_TERM`); le voci del lessico perdono l'annotazione tra parentesi. `NUMBER_WITHOUT_UNIT` vale per `Misura` e per le righe con un confronto (`≤`, `entro`, `almeno`...), esclusi ID, date e percentili (`95°`).
 
+`req-coverage.py` verifica che ogni categoria richiesta abbia almeno un NFR non `rimosso` con quella `Categoria` (maiuscole ininfluenti). Categorie di base sempre richieste: `prestazioni`, `sicurezza`, `disponibilità`, `usabilità`, `manutenibilità`. In più, per tag di `--tags`: `pii` → `privacy`, `conformità`; `payments` → `sicurezza`, `conformità`, `disponibilità`; `security` → `sicurezza`; `hot_path` → `prestazioni`; `ui` → `accessibilità`, `usabilità`; `porting` → `portabilità`. Un tag diverso da questi è `ARGS_INVALID`. Ogni categoria scoperta è un `NFR_CATEGORY_MISSING` con la categoria nel `where`.
+
+`req-refs.py` segnala gli ID `REQ-`/`NFR-` citati nel testo (fuori dai titoli dei requisiti e dai blocchi di codice) che il documento non definisce (`UNDEFINED_ID`; un requisito `rimosso` resta definito) e i termini di dominio scritti in corsivo che non sono nel `Glossario` (`UNDEFINED_TERM`). Convenzione del corsivo: un termine di dominio si scrive `*ordine*` o `_ordine_`, mai in grassetto; le etichette in grassetto (`**Attori:**`) non sono termini. Il confronto con il glossario ignora maiuscole e spazi multipli.
+
 La validazione del documento (`req-doc.py validate`) è della skill `requirements-elicitation`:
 
 ```

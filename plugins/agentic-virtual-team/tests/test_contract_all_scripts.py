@@ -42,6 +42,8 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/architecture-design/scripts/arch-model-validate.py",
            "skills/architecture-design/scripts/trace-matrix.py",
            "skills/requirements-quality/scripts/req-lint.py",
+           "skills/requirements-quality/scripts/req-coverage.py",
+           "skills/requirements-quality/scripts/req-refs.py",
            "skills/architecture-design/scripts/adr.py",
            "skills/architecture-design/scripts/options-score.py",
            "skills/api-design/scripts/openapi-lint.py"]
@@ -93,6 +95,8 @@ READ_ONLY_COMMANDS = {
     "skills/architecture-design/scripts/arch-model-validate.py": ["modello.mmd"],
     "skills/architecture-design/scripts/trace-matrix.py": ["--requirements", "r.md", "--model", "m.mmd"],
     "skills/requirements-quality/scripts/req-lint.py": ["r.md"],
+    "skills/requirements-quality/scripts/req-coverage.py": ["r.md"],
+    "skills/requirements-quality/scripts/req-refs.py": ["r.md"],
     "skills/architecture-design/scripts/adr.py": ["list"],
     "skills/architecture-design/scripts/options-score.py": ["--options", "a.yaml", "--weights", "p.yaml"],
     "skills/api-design/scripts/openapi-lint.py": ["c.yaml"],

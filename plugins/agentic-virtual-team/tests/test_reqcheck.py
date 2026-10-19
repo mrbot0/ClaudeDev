@@ -316,3 +316,145 @@ def test_lint_fenced_scenari_skipped_and_one_numbers_finding():
     assert [d.code for d in found] == ["NUMBER_WITHOUT_UNIT"]
     found, _ = _lint(reqs=[], nfrs=[_lnfr("5, 7, 9")])
     assert len(found) == 1 and "5, 7, 9" in found[0].message
+
+
+COVERAGE = "skills/requirements-quality/scripts/req-coverage.py"
+REFS = "skills/requirements-quality/scripts/req-refs.py"
+BASE = ("prestazioni", "sicurezza", "disponibilità", "usabilità", "manutenibilità")
+
+
+def _cnfr(category, rid="NFR-0001", state="approvato"):
+    return (f"### {rid} — {category}\n- **Categoria:** {category}\n- **Misura:** 5 ms\n"
+            f"- **Come si verifica:** test\n- **Stato:** {state}\n")
+
+
+def _cov(categories, tags=(), state="approvato"):
+    nfrs = [_cnfr(c, f"NFR-{i:04d}", state) for i, c in enumerate(categories, 1)]
+    doc = requirements.parse_text(make_requirements(reqs=[], nfrs=nfrs), "r.md")
+    return reqcheck.coverage(doc, list(tags))
+
+
+def test_coverage_constants():
+    assert reqcheck.BASE_CATEGORIES == BASE
+    assert reqcheck.TAG_CATEGORIES["payments"] == ("sicurezza", "conformità", "disponibilità")
+    assert set(reqcheck.TAG_CATEGORIES) == {"pii", "payments", "security", "hot_path", "ui", "porting"}
+
+
+def test_coverage_base():
+    extra, found = _cov(BASE)
+    assert found == [] and extra["missing"] == [] and extra["covered"] == list(BASE)
+    extra, found = _cov(BASE[:3] + BASE[4:])
+    assert [(d.code, d.where) for d in found] == [("NFR_CATEGORY_MISSING", "usabilità")]
+    assert extra["missing"] == ["usabilità"] and extra["required"] == list(BASE)
+
+
+def test_coverage_tags():
+    extra, found = _cov(BASE, tags=["pii"])
+    assert [d.where for d in found] == ["privacy", "conformità"]
+    assert extra["required"] == list(BASE) + ["privacy", "conformità"]
+    assert _cov(BASE + ("Privacy", "conformità"), tags=["pii"])[1] == []
+    # un NFR rimosso non copre
+    nfrs = [_cnfr(c, f"NFR-{i:04d}") for i, c in enumerate(BASE, 1)]
+    nfrs.append(_cnfr("privacy", "NFR-0009", state="rimosso"))
+    doc = requirements.parse_text(make_requirements(reqs=[], nfrs=nfrs), "r.md")
+    assert "privacy" in [d.where for d in reqcheck.coverage(doc, ["pii"])[1]]
+    # le categorie in comune tra più tag non si ripetono
+    required = _cov(BASE, tags=["payments", "security"])[0]["required"]
+    assert len(required) == len(set(required))
+
+
+def test_coverage_unknown_tag():
+    with pytest.raises(AvtError) as exc:
+        _cov(BASE, tags=["blockchain"])
+    assert exc.value.code == "ARGS_INVALID"
+
+
+def test_cli_coverage(project_root, run_script):
+    rel = ".team-memory/progetto/requisiti/requisiti.md"
+    nfrs = [_cnfr(c, f"NFR-{i:04d}") for i, c in enumerate(BASE, 1)]
+    write_requirements(project_root, make_requirements(reqs=[], nfrs=nfrs))
+    code, out = run_script(COVERAGE, "--root", str(project_root), rel)
+    assert code == 0 and out["status"] == "pass" and out["missing"] == []
+    code, out = run_script(COVERAGE, "--root", str(project_root), rel, "--tags", "pii,ui")
+    assert code == 1
+    assert [d["where"] for d in out["details"]] == ["privacy", "conformità", "accessibilità"]
+    code, out = run_script(COVERAGE, "--root", str(project_root), rel, "--tags", "blockchain")
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+    code, out = run_script(COVERAGE, "--root", str(project_root), "manca.md")
+    assert code == 1 and out["details"][0]["code"] == "REQUIREMENTS_NOT_FOUND"
+
+
+def _refs(reqs=(), nfrs=(), bodies=None):
+    text = make_requirements(reqs=list(reqs), nfrs=list(nfrs), bodies=bodies)
+    return reqcheck.refs(requirements.parse_text(text, "r.md")), text
+
+
+def _line(text, needle):
+    return next(i for i, l in enumerate(text.split("\n"), 1) if needle in l)
+
+
+def test_refs_ids():
+    found, text = _refs(reqs=[_lreq("Come REQ-0099 e NFR-0042.")], nfrs=[])
+    where = f"r.md:{_line(text, 'REQ-0099')}"
+    assert [(d.code, d.where) for d in found] == [("UNDEFINED_ID", where)] * 2
+    assert "REQ-0099" in found[0].message and "NFR-0042" in found[1].message
+    removed = "### REQ-0001 — Vecchio\n- **Descrizione:** x\n- **Stato:** rimosso\n"
+    cites = _lreq("Vedi REQ-0001.").replace("REQ-0001 — A", "REQ-0002 — A")
+    assert _refs(reqs=[removed, cites], nfrs=[])[0] == []
+
+
+def test_refs_ids_in_scenari_and_headings_not_counted():
+    found, text = _refs(reqs=[_lreq()], nfrs=[],
+                        bodies={"Scenari": "Usa REQ-0050.\n```\nREQ-0060\n```\n"})
+    assert [d.where for d in found] == [f"r.md:{_line(text, 'Usa REQ-0050')}"]
+    # un titolo malformato non è una citazione
+    assert _refs(reqs=[_lreq(), "### REQ-9 — storto\n"], nfrs=[])[0] == []
+
+
+def test_refs_terms():
+    gloss = "- **Ordine:** richiesta.\n\n| Termine | Definizione |\n|---|---|\n| Cliente | chi compra |\n"
+    ok = _lreq("Un *ordine* di un _cliente_.", "- **Attori:** **amministratore**\n")
+    assert _refs(reqs=[ok], nfrs=[], bodies={"Glossario": gloss})[0] == []
+    bad = _lreq("Emette una *fattura* per l'_Ordine  Speciale_.")
+    found, text = _refs(reqs=[bad], nfrs=[], bodies={"Glossario": gloss})
+    assert [d.code for d in found] == ["UNDEFINED_TERM", "UNDEFINED_TERM"]
+    assert "fattura" in found[0].message
+    assert found[0].where == f"r.md:{_line(text, 'fattura')}"
+    # confronto senza maiuscole e con spazi compressi
+    spaced = "- **ordine speciale:** x\n"
+    assert _refs(reqs=[bad.replace("*fattura*", "*Ordine*")], nfrs=[],
+                 bodies={"Glossario": gloss + spaced})[0] == []
+
+
+def test_refs_terms_bold_labels_and_scenari():
+    text_req = _lreq("**Attori:** nessuno, snake_case_word e 2*3*4.")
+    assert _refs(reqs=[text_req], nfrs=[])[0] == []
+    found, _ = _refs(reqs=[], nfrs=[], bodies={"Scenari": "Il *carrello* si svuota.\n"})
+    assert [d.code for d in found] == ["UNDEFINED_TERM"]
+    assert _refs(reqs=[], nfrs=[], bodies={"Scenari": "```\n*carrello*\n```\n"})[0] == []
+
+
+def test_refs_terms_in_criteria_items():
+    req = _lreq().replace("  - Criterio.", "  - Dato un *carrello* pieno.")
+    found, text = _refs(reqs=[req], nfrs=[])
+    assert [(d.code, d.where) for d in found] == [
+        ("UNDEFINED_TERM", f"r.md:{_line(text, 'carrello')}")]
+
+
+def test_cli_refs(project_root, run_script):
+    rel = ".team-memory/progetto/requisiti/requisiti.md"
+    write_requirements(project_root, make_requirements())
+    code, out = run_script(REFS, "--root", str(project_root), rel)
+    assert code == 0 and out["status"] == "pass"
+    write_requirements(project_root, make_requirements(reqs=[_lreq("Vedi REQ-0099")]))
+    code, out = run_script(REFS, "--root", str(project_root), rel)
+    assert code == 1 and out["details"][0]["code"] == "UNDEFINED_ID"
+    code, out = run_script(REFS, "--root", str(project_root), "manca.md")
+    assert code == 1 and out["details"][0]["code"] == "REQUIREMENTS_NOT_FOUND"
+
+
+@pytest.mark.parametrize("char", ["*", "_"])
+def test_refs_performance_emphasis_line(char):
+    for line in (char * 1_000_000, ("a " + char) * 300_000, (char + "a ") * 300_000):
+        _, took = _timed(lambda: _refs(reqs=[_lreq(line)], nfrs=[])[0])
+        assert took < 10
