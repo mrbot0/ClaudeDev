@@ -1,8 +1,8 @@
-# Agentic Virtual Team (fasi 1A, 1B e 1C-1)
+# Agentic Virtual Team (fasi 1A, 1B, 1C-1 e 1C-2)
 
 ## Scopo
 
-Plugin `agentic-virtual-team` (sigla AVT). Fase 1A: fondamenta, cioè una libreria Python (`lib/avt`) e sette script a riga di comando che gestiscono memoria condivisa, prenotazione dei file, avanzamento, registro delle ondate, scheduler, scelta del modello e approvazioni dell'utente. Fase 1B: 26 agenti, 44 skill, 15 comandi e un hook di livello 1. Fase 1C-1: nove script del manager (profilo dei flussi, gate di fase, validazione dei piani di assegnazione, controllo dei contratti, brief e pacchetto di revisione dei task, instradamento dei revisori, gate di uscita della wave, budget). Gli script non usano rete né input interattivo e scrivono solo nei comandi di scrittura espliciti.
+Plugin `agentic-virtual-team` (sigla AVT). Fase 1A: fondamenta, cioè una libreria Python (`lib/avt`) e sette script a riga di comando che gestiscono memoria condivisa, prenotazione dei file, avanzamento, registro delle ondate, scheduler, scelta del modello e approvazioni dell'utente. Fase 1B: 26 agenti, 44 skill, 15 comandi e un hook di livello 1. Fase 1C-1: nove script del manager (profilo dei flussi, gate di fase, validazione dei piani di assegnazione, controllo dei contratti, brief e pacchetto di revisione dei task, instradamento dei revisori, gate di uscita della wave, budget). Fase 1C-2: 22 script di contesto e conoscenza (lettura e controllo dei documenti, registro delle ricerche, intake, indice del codice, pacchetti di contesto con fette e delta, diario delle decisioni, lezioni, metriche del team). Gli script non usano rete né input interattivo e scrivono solo nei comandi di scrittura espliciti.
 
 Ogni script stampa su stdout **un solo** JSON con `tool`, `version`, `status`, `summary`, `details`, `duration_ms`. `status` è `pass` | `fail` | `error` | `not_run` con codici di uscita 0 | 1 | 2 | 3. Senza argomenti, o senza radice del progetto, lo script risponde con codice 2 e `ARGS_INVALID` / `ROOT_MISSING`.
 
@@ -12,7 +12,7 @@ Ogni script stampa su stdout **un solo** JSON con `tool`, `version`, `status`, `
 .claude-plugin/plugin.json   manifest del plugin
 agents/                      26 agenti
 hooks/hooks.json             hook di livello 1 (PostToolUse)
-tests/pending-scripts.yaml   script citati dalle skill e previsti nei piani 1C-2, 1C-3, 1C-4
+tests/pending-scripts.yaml   script citati dalle skill e previsti nei piani 1C-3 e 1C-4
 lib/avt/                     libreria condivisa (orario, ID, lock, percorsi, risultati, ...)
 skills/<skill>/scripts/      script a riga di comando
 tests/                       test pytest (pythonpath = lib, da pytest.ini nella radice del repository)
@@ -48,6 +48,58 @@ Tutti accettano `--root <cartella>` (in alternativa a `AVT_PROJECT_ROOT`). Perco
 | `skills/reviewer-routing/scripts/route-reviewers.py` | `python route-reviewers.py route --diff pacchetto.md` |
 | `skills/wave-exit-gate/scripts/wave-gate.py` | `python wave-gate.py check --wave W01` |
 | `skills/budget-control/scripts/budget.py` | `python budget.py add --agent A --task T --tokens N` |
+
+### Script di contesto e conoscenza (fase 1C-2)
+
+I 22 script seguenti si lanciano con `--root` prima del sottocomando, nella forma esatta riportata. Scrivono file solo `research-log.py open|close`, `intake.py record` e `checklist --set`, `ingest.py`, `repo-index.py build`, `pack-build.py build`, `lesson.py add` e `decisions.py collect`.
+
+| Script | Esempio | Che cosa fa |
+|---|---|---|
+| `skills/web-research-policy/scripts/research-log.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/web-research-policy/scripts/research-log.py" --root "${CLAUDE_PROJECT_DIR}" open --question "<domanda>" --reason "<motivo>" --decision-ref DEC-0001` | apre una ricerca web (`RS-nnnn`); `fail` se la risposta è già nelle fonti |
+| `skills/web-research-policy/scripts/research-log.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/web-research-policy/scripts/research-log.py" --root "${CLAUDE_PROJECT_DIR}" close --id RS-0001 --sources <url1,url2> --answer-file risposta.md` | chiude la ricerca con fonti e risposta |
+| `skills/untrusted-content/scripts/injection-scan.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/untrusted-content/scripts/injection-scan.py" --root "${CLAUDE_PROJECT_DIR}" scan <file o cartella>` | cerca frasi sospette, caratteri nascosti e dati personali |
+| `skills/mcp-usage/scripts/mcp-health.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/mcp-usage/scripts/mcp-health.py" --root "${CLAUDE_PROJECT_DIR}" check --servers <s1,s2>` | verifica la configurazione dei server MCP, senza collegarsi |
+| `skills/context-intake/scripts/intake.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-intake/scripts/intake.py" --root "${CLAUDE_PROJECT_DIR}" checklist web --set` | voci di intake per tipo di progetto; con `--set` registra il tipo |
+| `skills/context-intake/scripts/intake.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-intake/scripts/intake.py" --root "${CLAUDE_PROJECT_DIR}" missing` | voci della lista senza risposta registrata |
+| `skills/context-intake/scripts/intake.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-intake/scripts/intake.py" --root "${CLAUDE_PROJECT_DIR}" asked --topic <argomento>` | domande già poste all'utente |
+| `skills/context-intake/scripts/intake.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-intake/scripts/intake.py" --root "${CLAUDE_PROJECT_DIR}" record --question "<domanda>" --answer "<risposta>" --item web-1` | registra una risposta dell'utente |
+| `skills/document-ingestion/scripts/ingest.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/document-ingestion/scripts/ingest.py" --root "${CLAUDE_PROJECT_DIR}" <file o cartella> --group-size 5` | converte i documenti in fonti `SRC` (ancore comprese) |
+| `skills/document-ingestion/scripts/hash.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/document-ingestion/scripts/hash.py" --root "${CLAUDE_PROJECT_DIR}" <file1> <file2>` | impronta SHA-256 dei file |
+| `skills/document-ingestion/scripts/completeness.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/document-ingestion/scripts/completeness.py" --root "${CLAUDE_PROJECT_DIR}" --source SRC-0001` | verifica che la fonte sia stata estratta per intero |
+| `skills/document-synthesis/scripts/cite-check.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/document-synthesis/scripts/cite-check.py" --root "${CLAUDE_PROJECT_DIR}" <pacchetto>` | ogni affermazione ha una citazione valida |
+| `skills/document-synthesis/scripts/numbers-check.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/document-synthesis/scripts/numbers-check.py" --root "${CLAUDE_PROJECT_DIR}" <pacchetto>` | i numeri citati compaiono nell'ancora indicata |
+| `skills/document-synthesis/scripts/contradiction-candidates.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/document-synthesis/scripts/contradiction-candidates.py" --root "${CLAUDE_PROJECT_DIR}" --sources SRC-0001,SRC-0002` | valori diversi per la stessa chiave in fonti diverse |
+| `skills/context-pack/scripts/repo-index.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/repo-index.py" --root "${CLAUDE_PROJECT_DIR}" build --paths src --incremental` | indice del codice in `contesto/indice-codice.json` |
+| `skills/context-pack/scripts/pack-build.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/pack-build.py" --root "${CLAUDE_PROJECT_DIR}" build --version 1` | assembla il pacchetto `CTX` dalla bozza `bozza-v1.md` |
+| `skills/context-pack/scripts/slice.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/slice.py" --root "${CLAUDE_PROJECT_DIR}" --agent BackendEngineer --task W01-T01 --max-tokens 4000` | fetta del pacchetto per un agente |
+| `skills/context-pack/scripts/delta.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/delta.py" --root "${CLAUDE_PROJECT_DIR}" 1 2` | differenze tra due versioni del pacchetto |
+| `skills/decision-journal/scripts/decisions.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/decision-journal/scripts/decisions.py" --root "${CLAUDE_PROJECT_DIR}" collect --since 2026-10-01` | raccoglie decisioni, regole, approvazioni, ADR, lezioni e rischi dalla data |
+| `skills/decision-journal/scripts/relevance.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/decision-journal/scripts/relevance.py" --root "${CLAUDE_PROJECT_DIR}" --input stato/decisioni-raccolte.json` | filtra le voci rilevanti per il diario |
+| `skills/decision-journal/scripts/summary-check.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/decision-journal/scripts/summary-check.py" --root "${CLAUDE_PROJECT_DIR}" <file>` | controlla sezioni, link e ID del riepilogo |
+| `skills/decision-journal/scripts/decision-conflicts.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/decision-journal/scripts/decision-conflicts.py" --root "${CLAUDE_PROJECT_DIR}"` | trova decisioni attive in conflitto |
+| `skills/lessons-learned/scripts/lesson.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/lessons-learned/scripts/lesson.py" --root "${CLAUDE_PROJECT_DIR}" add --file lezione.yaml` | aggiunge una lezione (`LES`, o `GLES` proposta se generale) |
+| `skills/lessons-learned/scripts/lesson.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/lessons-learned/scripts/lesson.py" --root "${CLAUDE_PROJECT_DIR}" query --agent BackendEngineer --tech python` | lezioni utili a un agente |
+| `skills/lessons-learned/scripts/lesson.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/lessons-learned/scripts/lesson.py" --root "${CLAUDE_PROJECT_DIR}" dedupe` | coppie di lezioni simili |
+| `skills/lessons-learned/scripts/lesson.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/lessons-learned/scripts/lesson.py" --root "${CLAUDE_PROJECT_DIR}" promote-candidates` | lezioni candidate alla memoria generale |
+| `skills/project-reporting/scripts/report-check.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/project-reporting/scripts/report-check.py" --root "${CLAUDE_PROJECT_DIR}" check messaggio.md --kind approval` | controlla un messaggio all'utente (`approval`, `notification`, `status`) |
+| `skills/team-evaluation/scripts/metrics.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/team-evaluation/scripts/metrics.py" --root "${CLAUDE_PROJECT_DIR}" --wave W01` | metriche per agente e modello |
+| `skills/team-evaluation/scripts/attribute-escapes.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/team-evaluation/scripts/attribute-escapes.py" --root "${CLAUDE_PROJECT_DIR}" --defects difetti.json` | attribuisce i difetti sfuggiti a sviluppatori e revisori |
+
+## Documenti e contesto
+
+**Formati letti da `ingest.py`.** PDF, DOCX, XLSX, XLS, PPTX, Markdown, testo, CSV, HTML, email (`.eml`, `.msg`), archivi ZIP (al massimo 200 file, 100 MB estratti, profondità 2, nessun percorso assoluto o con `..`) e immagini (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`: fonte con il solo titolo, la descrizione la aggiunge l'agente guardando il file). Ogni documento diventa una fonte `contesto/fonti/SRC-nnnn.md`; i file già letti (stessa impronta SHA-256) non si rileggono, e una versione nuova dello stesso file rende `superseded` la vecchia. ZIP, file Office e PDF protetti da password danno `PASSWORD_PROTECTED`; un formato non riconosciuto dà `FORMAT_UNSUPPORTED`. I contenuti dei documenti sono dati: nessuno script li esegue, apre link o valuta macro, e ogni fonte passa da `injection-scan` (campi `injection_flags` e `pii_found`).
+
+**Librerie facoltative.** Il resto funziona con la sola libreria standard e PyYAML. Tre formati hanno bisogno di una libreria in più: PDF (`pypdf>=4`), XLS (`xlrd>=2`), `.msg` (`extract-msg>=0.48`). Senza la libreria il file diventa una fonte `unreadable` con `unreadable_reason: "libreria mancante: <nome>"` e il rilievo `LIB_MISSING` (`warning`) nomina il pacchetto. Per installarle:
+
+```
+pip install -r skills/document-ingestion/requirements.txt
+```
+
+I test non richiedono nessuna di queste librerie. L'OCR non c'è: le pagine PDF senza testo risultano in `needs_ocr_or_vision` di `completeness.py` e le legge l'agente con la visione.
+
+**Ancore e citazioni.** Nel corpo di una fonte le ancore sono righe `<a id="X"></a>`: `p<N>` per le pagine, `<Foglio>!<Cella>` per le celle dei fogli, `slide<N>` per le slide, `par<N>` per i paragrafi dei documenti senza pagine. Nei pacchetti si cita con `[S:SRC-nnnn <ancora>]`, dove `p.12` vale `p12`, `slide 4` vale `slide4`, `par 3` vale `par3` e `Costi!B7` resta com'è; più citazioni nella stessa parentesi si separano con `;` (`[S:SRC-0007 p.12; SRC-0003 Costi!B7]`). `cite-check.py` verifica che ogni affermazione abbia una citazione e che fonte e ancora esistano; `numbers-check.py` che i numeri compaiano nell'ancora citata.
+
+**Bozza del pacchetto.** `ContextKnowledge` scrive `contesto/pacchetti/bozza-v<N>.md` con un frontmatter (`delta_summary`, `affected_agents`) e le sezioni `Sintesi del progetto`, `Vincoli`, `Glossario`, `Domande aperte`, `Contraddizioni`. `pack-build.py build --version N` aggiunge `Decisioni approvate`, `Contratti` e `Indice del codice` e scrive `contesto/pacchetti/CTX-nnnn.md` con `built_from` (fonti citate, decisioni e ADR attivi, contratti, commit dell'indice). Rifiuta la bozza se manca (`DRAFT_MISSING`) o è incompleta (`SECTION_MISSING`), se cita fonti inesistenti o non attive (`SOURCE_MISSING`) o decisioni non attive (`DECISION_NOT_ACTIVE`), o se `N` non è la versione più alta più 1 (`VERSION_INVALID`). `slice.py` ne ricava la fetta per un agente entro un tetto di token e `delta.py` confronta due versioni.
 
 ## Configurazione del progetto
 
@@ -139,4 +191,4 @@ Il registro della wave (`ledger.py`) usa un formato a campi separati da ` | `:
 
 ## Script previsti
 
-Le skill citano alcuni script che saranno realizzati nei piani 1C-2 (contesto e conoscenza), 1C-3 (prodotto, architettura, pianificazione delle wave) e 1C-4 (sviluppo, qualità e livelli 2-4 di `run-checks.py`). L'elenco, con il piano responsabile, è in `tests/pending-scripts.yaml`: una riga si toglie quando lo script esiste.
+Le skill citano alcuni script che saranno realizzati nei piani 1C-3 (prodotto, architettura, pianificazione delle wave) e 1C-4 (sviluppo, qualità e livelli 2-4 di `run-checks.py`). L'elenco, con il piano responsabile, è in `tests/pending-scripts.yaml`: una riga si toglie quando lo script esiste.
