@@ -68,3 +68,50 @@ def make_openapi(paths: dict, **extra) -> dict:
            "paths": paths}
     doc.update(extra)
     return doc
+
+
+def make_wave(wave_id: str, depends_on=(), tasks=(), *, exit_check: bool = True, **meta) -> str:
+    """File di wave nella forma di 00 §5.2. `tasks` è un elenco di dict con, tutte facoltative:
+    `id` (completo; altrimenti `<wave>-Tnn` in ordine), `title`, `creates`, `modifies`, `tests`
+    (predefinito: un file di test), `uses`, `produces`, `reqs`, `steps` (predefinito: due passi;
+    `[]` = nessun passo). `exit_check=False` toglie il controllo di uscita."""
+    import json
+    blocks, all_reqs = [], []
+    for n, spec in enumerate(tasks, start=1):
+        tid = spec.get("id", f"{wave_id}-T{n:02d}")
+        reqs = list(spec.get("reqs", []))
+        all_reqs += reqs
+        tests = spec.get("tests", [f"tests/test_{tid.lower().replace('-', '_')}.py"])
+        files = [f"crea `{p}`" for p in spec.get("creates", [f"src/{tid.lower()}.py"])]
+        files += [f"modifica `{p}`" for p in spec.get("modifies", [])]
+        files += [f"test `{p}`" for p in tests]
+        lines = [f"### {tid}: {spec.get('title', 'Titolo')}",
+                 "- **Agente:** BackendEngineer · **Complessità stimata:** 0.35 · **Modello proposto:** sonnet",
+                 f"- **File:** {'; '.join(files)}",
+                 "- **Interfacce:**"]
+        if spec.get("uses"):
+            lines.append("  - Usa: " + ", ".join(spec["uses"]))
+        if spec.get("produces"):
+            lines.append("  - Produce: " + ", ".join(spec["produces"]))
+        lines.append(f"- **Requisiti:** {', '.join(reqs) or 'nessuno'}")
+        lines.append("")
+        steps = spec.get("steps", ["scrivere il test", "implementare"])
+        lines += [f"- [ ] Passo {i}: {s}" for i, s in enumerate(steps, 1)]
+        blocks.append("\n".join(lines))
+    head = {"schema_version": 1, "type": "wave", "id": wave_id, "name": "prova",
+            "depends_on": list(depends_on),
+            "requirements": sorted(set(all_reqs)), "max_parallel": 3, "status": "planned"}
+    head.update(meta)
+    front = "\n".join(f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in head.items())
+    body = f"---\n{front}\n---\n\n## Obiettivo\nProva.\n\n## Riceve dalle wave precedenti\n\n"
+    body += "## Focus di revisione\n- caso limite\n\n" + "\n\n".join(blocks) + "\n"
+    if exit_check:
+        body += "\n## Controllo di uscita\n- tutti i test verdi\n"
+    return body
+
+
+def write_wave(root: Path, name: str, text: str) -> Path:
+    path = Path(root) / "docs" / "waves" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return path

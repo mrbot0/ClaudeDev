@@ -76,11 +76,28 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-size.py" --root 
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `wave-validate.py --waves docs/waves/ --requirements R` | valida le wave | `DEPENDENCY_CYCLE`, `WAVE_FILE_OVERLAP`, `IFACE_NOT_PRODUCED`, `REQ_NOT_COVERED`, `TASK_WITHOUT_TEST`, `TASK_WITHOUT_EXIT`, `WAVE_TOO_LARGE` |
+| `wave-validate.py --waves docs/waves/ --requirements R` | valida le wave | vedi sotto |
 | `wave-graph.py --waves docs/waves/` | grafo Mermaid e percorso critico | n/d |
 | `wave-size.py --waves docs/waves/` | rapporto tra lunghezza del piano e codice stimato | `PLAN_TOO_LONG` (oltre `wave.max_plan_to_code_ratio`) |
 
-Questi script sono in consegna nel piano 1C-3. Se uno manca o restituisce `not_run`, dichiaralo nel report: la validazione non è eseguita e il piano non vale come validato. Fai a mano i controlli che lo script farebbe e scrivi che sono manuali.
+Codici di `wave-validate.py` (`fail` salvo dove indicato; i file di wave illeggibili non fermano il controllo delle altre):
+
+| Codice | Significato |
+|---|---|
+| `WAVES_NOT_FOUND` | la cartella delle wave non esiste o non contiene `wave-*.md` |
+| `WAVE_INVALID` | file che non è una wave valida, ID di wave ripetuto, campo mancante in un task |
+| `DEPENDENCY_CYCLE` | ciclo in `depends_on`, anche una wave che dipende da sé stessa; il ciclo è nel messaggio |
+| `DEPENDENCY_UNKNOWN` | `depends_on` cita una wave che non esiste |
+| `WAVE_FILE_OVERLAP` | lo stesso file (crea, modifica o test) è in due task della stessa wave |
+| `IFACE_NOT_PRODUCED` | voce `Usa` senza produttore, con produttore inesistente, nella stessa wave o in una wave che non è tra le sue dipendenze, o che il produttore non elenca in `Produce` |
+| `REQ_NOT_COVERED` | requisito `approvato` che nessun task cita |
+| `TASK_WITHOUT_TEST` | task senza file di test |
+| `TASK_WITHOUT_EXIT` | task senza passi `- [ ]`, oppure wave senza `## Controllo di uscita` |
+| `WAVE_TOO_LARGE` | più task di `wave.max_tasks` |
+| `UNDEFINED_ID` | `warning`: un task cita un ID che il documento dei requisiti non definisce |
+| `WAVE_INDEX_MISMATCH` | `warning`: `waves` in `00-indice.md` non coincide con le wave trovate |
+
+`wave-graph.py` e `wave-size.py` sono in consegna nel piano 1C-3. Se uno manca o restituisce `not_run`, dichiaralo nel report: la validazione non è eseguita e il piano non vale come validato. Fai a mano i controlli che lo script farebbe e scrivi che sono manuali.
 
 ## Riferimenti
 

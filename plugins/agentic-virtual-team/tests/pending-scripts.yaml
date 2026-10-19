@@ -4,7 +4,6 @@ skills/dev-tracking/scripts/report-check.py: 1C-4
 skills/overengineering-guardrails/scripts/guardrail-check.py: 1C-4
 skills/induction-method/scripts/induction-notes-check.py: 1C-4
 skills/api-design/scripts/api-trace.py: 1C-3
-skills/wave-planning/scripts/wave-validate.py: 1C-3
 skills/wave-planning/scripts/wave-graph.py: 1C-3
 skills/wave-planning/scripts/wave-size.py: 1C-3
 skills/frontend-engineering/scripts/bundle-size.py: 1C-4
