@@ -89,12 +89,18 @@ def build(root: Path, paths: list[str] | None, incremental: bool) -> tuple[dict,
         files.update({k: v for k, v in previous.items() if not _in_scope(k, scopes)})
     for label in sorted(found):
         path = found[label]
-        size = path.stat().st_size
+        try:
+            size = path.stat().st_size
+            digest = sources.sha256_file(path)
+        except OSError as e:
+            details.append(Detail("FILE_UNREADABLE", "warning",
+                                  f"File non leggibile, escluso dall'indice: {e.strerror or type(e).__name__}",
+                                  label))
+            continue
         if size > MAX_ANALYSED_BYTES:
             details.append(Detail("FILE_TOO_LARGE", "warning",
                                   f"File oltre {MAX_ANALYSED_BYTES // (1024 * 1024)} MB: solo elencato, "
                                   "senza analisi", label))
-        digest = sources.sha256_file(path)
         language = LANGUAGES[os.path.splitext(label)[1].lower()]
         old_entry = previous.get(label)
         if old_entry and old_entry.get("sha256") == digest:

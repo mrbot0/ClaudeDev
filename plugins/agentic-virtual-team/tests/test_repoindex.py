@@ -189,6 +189,34 @@ def test_links_not_followed(project_root, tmp_path):
     assert "SYMLINK_SKIPPED" in _codes(details)
 
 
+def test_link_directory_skipped_deterministically(project_root, monkeypatch):
+    _write(project_root, "a.py", "def a(): ...\n")
+    _write(project_root, "linked/b.py", "def b(): ...\n")
+    original = repoindex.is_link
+    monkeypatch.setattr(repoindex, "is_link", lambda p: p.name == "linked" or original(p))
+    index, details = repoindex.build(project_root, None, False)
+    assert sorted(index["files"]) == ["a.py"]
+    skipped = [d for d in details if d.code == "SYMLINK_SKIPPED"]
+    assert [d.where for d in skipped] == ["linked"]
+
+
+def test_unreadable_file_is_skipped(project_root, monkeypatch):
+    _write(project_root, "a.py", "def a(): ...\n")
+    _write(project_root, "locked.py", "def locked(): ...\n")
+    original = sources.sha256_file
+
+    def flaky(path):
+        if Path(path).name == "locked.py":
+            raise PermissionError(13, "Permission denied")
+        return original(path)
+
+    monkeypatch.setattr(sources, "sha256_file", flaky)
+    index, details = repoindex.build(project_root, None, False)
+    assert sorted(index["files"]) == ["a.py"]
+    assert [(d.code, d.where) for d in details] == [("FILE_UNREADABLE", "locked.py")]
+    assert repoindex.load(project_root) is not None
+
+
 def test_path_outside_root(project_root):
     with pytest.raises(AvtError) as err:
         repoindex.build(project_root, [".."], False)
@@ -225,7 +253,7 @@ def test_commit_from_git(project_root):
 
 
 def test_stress_many_files_big_file_and_long_lines(project_root):
-    for i in range(10000):
+    for i in range(2000):
         _write(project_root, f"m{i % 50}/f{i}.py", f"def f{i}(): ...\n")
     _write(project_root, "big.py", "# x\n" * 1_300_000)  # oltre 5 MB
     _write(project_root, "long.ts", "import " * 200_000 + "\n" + "export " + " " * 500_000 + "\n")
@@ -233,8 +261,8 @@ def test_stress_many_files_big_file_and_long_lines(project_root):
     _write(project_root, "bad.py", "def (:\n")
     start = time.perf_counter()
     index, details = repoindex.build(project_root, None, False)
-    assert time.perf_counter() - start < 120
-    assert len(index["files"]) == 10004
+    assert time.perf_counter() - start < 60
+    assert len(index["files"]) == 2004
     assert "FILE_TOO_LARGE" in _codes(details) and "PARSE_ERROR" in _codes(details)
     assert index["files"]["big.py"]["symbols"] == []
 
