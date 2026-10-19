@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
 import yaml  # noqa: E402
 
-from avt import agents, clock, context, entries, ids, paths  # noqa: E402
+from avt import agents, clock, context, entries, ids, lessons, paths  # noqa: E402
 from avt.errors import AvtError  # noqa: E402
 from avt.locking import atomic_write_text  # noqa: E402
 from avt.result import Detail, Result, Status, run_cli  # noqa: E402
@@ -97,20 +97,7 @@ def _to_dt(value):
     return clock.parse_iso(str(value))
 
 
-def _scan(directory: Path):
-    """Voci leggibili di una cartella e avvisi per quelle illeggibili."""
-    found, warnings = [], []
-    if directory.is_dir():
-        for f in sorted(directory.glob("*.md")):
-            if f.name.startswith("_"):
-                continue
-            try:
-                meta, _ = entries.read_entry(f)
-            except AvtError as exc:
-                warnings.append(Detail(exc.code, "warning", exc.message, str(f)))
-                continue
-            found.append((f, meta))
-    return found, warnings
+_scan = lessons.scan_entries
 
 
 def _write_new(root, meta, area, prefix, general=False, body="") -> Result:
@@ -231,19 +218,9 @@ def cmd_board_read(args, root):
 
 
 def cmd_lessons(args, root):
-    agents.require_agent(args.agent)
     techs = {t.strip() for t in (args.tech or "").split(",") if t.strip()}
-    found, warnings = _scan(paths.area_path(root, "lezioni"))
-    gen, gen_warn = _scan(paths.area_path(root, "lezioni", general=True))
-    items = []
-    for _, meta in found + gen:
-        if meta.get("type") != "lesson" or meta.get("status") != "active":
-            continue
-        ag, tags = meta.get("agents") or [], meta.get("tags") or []
-        if args.agent in ag or techs & set(tags):
-            items.append(_plain(meta))
-    items.sort(key=lambda m: m.get("confidence") or 0, reverse=True)
-    return Result(TOOL, VERSION, Status.PASS, f"{len(items)} lezioni", warnings + gen_warn,
+    items, warnings = lessons.query(root, args.agent, techs)
+    return Result(TOOL, VERSION, Status.PASS, f"{len(items)} lezioni", warnings,
                   extra={"items": items})
 
 

@@ -69,19 +69,20 @@ practice_id: null
 ---
 ```
 
-Aggiungila con lo script:
+Aggiungila con lo script. Il file YAML contiene i campi del formato qui sopra, senza `id`, `created`, `schema_version` e `type`, che aggiunge lo script. Con `--file -` lo script legge lo YAML dall'input standard.
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/lessons-learned/scripts/lesson.py" --root "${CLAUDE_PROJECT_DIR}" add --file <lezione.yaml>
 ```
 
-- `EVIDENCE_MISSING`: manca la prova o un elemento non esiste. Completala o scarta la lezione.
+- `EVIDENCE_MISSING`: manca la prova o l'elenco è vuoto. Completala o scarta la lezione.
 - `CONFIDENCE_TOO_LOW`: l'affidabilità è sotto il minimo (parametro `lessons.min_confidence`). Cerca altra prova oppure non registrarla.
+- `SCHEMA_INVALID`: un campo manca o ha un valore non ammesso (per esempio un `signal` non previsto), oppure il file YAML non si legge.
 
 ## 4. Livello
 
 - **Progetto** (`LES`): la causa dipende dal progetto, dal suo codice o dal suo dominio. Crea una voce con `status: active` solo se sei il proprietario di `lezioni/`.
-- **Generale** (`GLES`): la regola vale in qualsiasi progetto. Si crea solo con l'approvazione dell'utente (vedi sotto). Nella memoria generale (`~/.claude/team-memory/lezioni/`) non scrivi mai senza approvazione.
+- **Generale** (`GLES`): la regola vale in qualsiasi progetto. Con `level: general` lo script crea sempre la voce con `status: proposed`, qualunque stato sia indicato: diventa `active` solo con l'approvazione dell'utente (vedi sotto), che lo script non registra. Nella memoria generale (`~/.claude/team-memory/lezioni/`) non scrivi mai senza approvazione.
 
 ## 5. Promozione
 
@@ -126,4 +127,4 @@ Se la lezione si può verificare con una regola (lint, ricerca nel codice), impo
 | `lesson.py promote-candidates` | lezioni con `projects_seen` oltre la soglia | n/d |
 | `lesson.py query --agent A --tech T` | lezioni attive pertinenti | n/d |
 
-Lo script può non essere ancora disponibile (è in consegna nel piano 1C-2). Se manca o restituisce `not_run`, scrivi le lezioni nel report come bozze, dichiara che non sono state registrate e non presentarlo come riuscito.
+Se lo script restituisce `not_run` o `error`, scrivi le lezioni nel report come bozze, dichiara che non sono state registrate e non presentarlo come riuscito.

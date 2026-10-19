@@ -27,7 +27,8 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/context-pack/scripts/repo-index.py",
            "skills/context-pack/scripts/pack-build.py",
            "skills/context-pack/scripts/slice.py",
-           "skills/context-pack/scripts/delta.py"]
+           "skills/context-pack/scripts/delta.py",
+           "skills/lessons-learned/scripts/lesson.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -62,6 +63,7 @@ READ_ONLY_COMMANDS = {
     "skills/context-pack/scripts/pack-build.py": ["build", "--version", "1"],
     "skills/context-pack/scripts/slice.py": ["--agent", "BackendEngineer"],
     "skills/context-pack/scripts/delta.py": ["1", "2"],
+    "skills/lessons-learned/scripts/lesson.py": ["promote-candidates"],
 }
 
 
