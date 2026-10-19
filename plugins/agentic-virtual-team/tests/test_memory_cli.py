@@ -212,6 +212,28 @@ def test_read_slice_picks_newest(project_root, run_script):
     assert out["path"].endswith("CTX-0002.md")
 
 
+def test_read_slice_returns_slice_text(project_root, run_script):
+    from avt import ingest
+    docs = project_root / "inbox"
+    docs.mkdir()
+    (docs / "a.md").write_text("Primo paragrafo.\n", encoding="utf-8")
+    ingest.ingest_paths(project_root, [docs / "a.md"], None)
+    packs = project_root / ".team-memory/contesto/pacchetti"
+    packs.mkdir(parents=True, exist_ok=True)
+    (packs / "bozza-v1.md").write_text(
+        "---\ndelta_summary: Prima\naffected_agents: [BackendEngineer]\n---\n"
+        "## Sintesi del progetto\n\nOrdini [S:SRC-0001 par1].\n\n## Vincoli\n\nv\n\n"
+        "## Glossario\n\ng\n\n## Domande aperte\n\nn\n\n## Contraddizioni\n\nn\n",
+        encoding="utf-8")
+    code, out = run_script("skills/context-pack/scripts/pack-build.py", "--root",
+                           str(project_root), "build", "--version", "1")
+    assert code == 0, out
+    code, out = run_script(SCRIPT, "read-slice", "--agent", "BackendEngineer")
+    assert code == 0, out
+    assert out["context_version"] == 1 and out["tokens"] > 0
+    assert "Sintesi del progetto" in out["slice"] and out["path"].endswith("CTX-0001.md")
+
+
 def test_reindex_lists_entries(project_root, run_script, tmp_path):
     for _ in range(2):
         f = _yaml(tmp_path, "d.yaml", _decision())

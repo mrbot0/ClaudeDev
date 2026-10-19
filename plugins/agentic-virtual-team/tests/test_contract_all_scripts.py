@@ -24,7 +24,10 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/document-synthesis/scripts/cite-check.py",
            "skills/document-synthesis/scripts/numbers-check.py",
            "skills/document-synthesis/scripts/contradiction-candidates.py",
-           "skills/context-pack/scripts/repo-index.py"]
+           "skills/context-pack/scripts/repo-index.py",
+           "skills/context-pack/scripts/pack-build.py",
+           "skills/context-pack/scripts/slice.py",
+           "skills/context-pack/scripts/delta.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -56,6 +59,9 @@ READ_ONLY_COMMANDS = {
     "skills/document-synthesis/scripts/numbers-check.py": ["pacchetto.md"],
     "skills/document-synthesis/scripts/contradiction-candidates.py": ["--sources", "SRC-0001"],
     "skills/context-pack/scripts/repo-index.py": ["build"],
+    "skills/context-pack/scripts/pack-build.py": ["build", "--version", "1"],
+    "skills/context-pack/scripts/slice.py": ["--agent", "BackendEngineer"],
+    "skills/context-pack/scripts/delta.py": ["1", "2"],
 }
 
 

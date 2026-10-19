@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
 import yaml  # noqa: E402
 
-from avt import agents, clock, entries, ids, paths  # noqa: E402
+from avt import agents, clock, context, entries, ids, paths  # noqa: E402
 from avt.errors import AvtError  # noqa: E402
 from avt.locking import atomic_write_text  # noqa: E402
 from avt.result import Detail, Result, Status, run_cli  # noqa: E402
@@ -276,18 +276,19 @@ def cmd_reindex(args, root):
 
 def cmd_read_slice(args, root):
     agents.require_agent(args.agent)
-    found, warnings = _scan(paths.area_path(root, "pacchetti"))
-    packs = [(f, m) for f, m in found
-             if f.name.startswith("CTX-") and isinstance(m.get("version"), int)]
+    packs, warnings = context.scan_packs(root)
     if not packs:
         msg = "Nessun pacchetto di contesto disponibile"
         if warnings:
             msg += "; pacchetti illeggibili: " + ", ".join(
                 Path(w.where).name for w in warnings if w.where)
         raise AvtError("CONTEXT_MISSING", msg, status="not_run")
-    f, meta = max(packs, key=lambda p: p[1]["version"])
-    return Result(TOOL, VERSION, Status.PASS, f"Pacchetto di contesto v{meta['version']}", warnings,
-                  extra={"path": str(f), "context_version": meta["version"]})
+    f, _, _ = context.latest_pack(root)
+    made = context.make_slice(root, args.agent, args.task, None)
+    return Result(TOOL, VERSION, Status.PASS,
+                  f"Pacchetto di contesto v{made['context_version']}", warnings,
+                  extra={"path": str(f), "context_version": made["context_version"],
+                         "slice": made["slice"], "tokens": made["tokens"]})
 
 
 def build_parser() -> argparse.ArgumentParser:

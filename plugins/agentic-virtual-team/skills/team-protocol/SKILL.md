@@ -21,7 +21,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/team-protocol/scripts/memory.py" --root "${
 python "${CLAUDE_PLUGIN_ROOT}/skills/team-protocol/scripts/memory.py" --root "${CLAUDE_PROJECT_DIR}" board-read --agent <Agente>
 ```
 
-1. `read-slice` restituisce il percorso della tua fetta di contesto e la versione del contesto. Leggi la fetta e annota la versione: ti serve nel contratto di stato.
+1. `read-slice` restituisce il testo della tua fetta di contesto (`slice`, con `tokens`), il percorso del pacchetto e la versione del contesto. Leggi la fetta e annota la versione: ti serve nel contratto di stato.
 2. `lessons` elenca le lezioni pertinenti, ordinate per affidabilità. Leggile e applicale.
 3. `board-read` mostra le voci della bacheca rivolte a te o a tutti. Con `--since <data>` vedi solo le voci nuove.
 4. Se `read-slice` dà `CONTEXT_MISSING`, il contesto non esiste ancora: non inventarlo, fermati con `NEEDS_CONTEXT`.
@@ -109,7 +109,7 @@ Se dà `STATUS_INVALID` correggi il JSON. Con `DONE` e `DONE_WITH_CONCERNS`, qua
 | Comando di `memory.py` | Cosa fa | Codici |
 |---|---|---|
 | `next-id <prefisso>` | nuovo ID, con lock | `PREFIX_UNKNOWN` |
-| `read-slice --agent A [--task T]` | percorso della fetta e versione del contesto | `CONTEXT_MISSING` |
+| `read-slice --agent A [--task T]` | testo della fetta (`slice`, `tokens`) e versione del contesto | `CONTEXT_MISSING` |
 | `lessons --agent A [--tech T]` | lezioni pertinenti, per affidabilità | n/d |
 | `board-read --agent A [--since D]` | voci della bacheca per l'agente o per tutti | n/d |
 | `decision-add --type decision\|ruling --file F` (`-` = stdin) | registra e restituisce l'ID | `SCHEMA_INVALID`, `EVIDENCE_MISSING` |

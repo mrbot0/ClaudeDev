@@ -76,7 +76,19 @@ Avvisi:
 python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/pack-build.py" --root "${CLAUDE_PROJECT_DIR}" build --version <N>
 ```
 
-Lo script assembla la versione da sintesi, decisioni approvate, contratti, glossario e indice. Pubblica solo con esito `pass`. Poi annuncia la versione nel `summary` "tramite il manager" (vedi il delta).
+Prima scrivi la bozza `contesto/pacchetti/bozza-v<N>.md` (la versione N è la più alta esistente più uno). Ha un frontmatter con `delta_summary` e `affected_agents` e, nel corpo, le sezioni `## Sintesi del progetto`, `## Vincoli`, `## Glossario`, `## Domande aperte` e `## Contraddizioni`, tutte presenti, con le citazioni `[S:SRC-nnnn ...]`. Le altre tre sezioni le aggiunge lo script: `Decisioni approvate` (le `DEC` e `RUL` attive, una riga ciascuna), `Contratti` (i file di `progetto/contratti/`) e `Indice del codice` (file e simboli per cartella di primo livello). Il frontmatter di `built_from` raccoglie le fonti citate nella bozza, le decisioni e gli ADR attivi, i contratti e il `commit` dell'indice; `previous` è il pacchetto della versione N-1.
+
+Controlli, tutti con esito `fail`:
+
+| Codice | Quando |
+|---|---|
+| `DRAFT_MISSING` | la bozza non esiste |
+| `SECTION_MISSING` | manca una delle cinque sezioni della bozza |
+| `SOURCE_MISSING` | una fonte citata non esiste o non è attiva |
+| `DECISION_NOT_ACTIVE` | una `DEC`, `RUL` o `ADR` citata nella bozza non è attiva |
+| `VERSION_INVALID` | N non è la versione più alta esistente più uno |
+
+Pubblica solo con esito `pass`; l'uscita ha `id`, `path` e `version`. Poi annuncia la versione nel `summary` "tramite il manager" (vedi il delta).
 
 ## Fette per agente
 
@@ -86,13 +98,11 @@ Ogni agente riceve solo ciò che gli serve, entro un tetto di token (parametro `
 python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/slice.py" --root "${CLAUDE_PROJECT_DIR}" --agent <Agente> --task <ID-task> --max-tokens <N>
 ```
 
-Ordine di taglio quando la fetta è troppo grande:
+La fetta si compone dall'ultimo pacchetto, a blocchi interi, in quest'ordine: `Contratti`, `Decisioni approvate`, `Vincoli`, `Indice del codice` (con i file del task, quelli che li importano e quelli che essi importano, presi dall'indice completo; i file del task vengono dalla wave se `--task` è un task di wave), `Glossario`, `Sintesi del progetto`, `Domande aperte`, `Contraddizioni`. I blocchi si aggiungono finché la stima dei token (caratteri / 4, per eccesso) resta entro il tetto; dal primo che non entra in poi il resto è tagliato. Quindi si taglia nell'ordine inverso: prima contraddizioni, domande e sintesi, poi il glossario, poi il codice più vicino al task; contratti e decisioni restano per ultimi.
 
-1. prima i contratti e le decisioni;
-2. poi il codice più vicino al task;
-3. poi la sintesi generale.
+L'uscita ha `context_version`, `tokens`, `included`, `omitted` e `slice` (il testo): non si scrive nessun file. `memory.py read-slice` usa la stessa funzione e restituisce anche `slice` e `tokens`.
 
-Se resta troppo grande (`SLICE_TOO_LARGE`), non tagliare a caso: segnala al responsabile che il task va diviso.
+Se `Contratti` e `Decisioni approvate` da soli superano il tetto (`SLICE_TOO_LARGE`), non tagliare a caso: segnala al responsabile che il task va diviso.
 
 ## Annunciare un delta
 
@@ -102,7 +112,7 @@ Confronta la versione nuova con la precedente:
 python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/delta.py" --root "${CLAUDE_PROJECT_DIR}" <N-1> <N>
 ```
 
-Lo script restituisce le differenze e gli agenti interessati. Scrivi nel `summary` "tramite il manager" la versione, `delta_summary` e l'elenco `affected_agents`: il manager avvisa solo gli agenti interessati.
+Lo script restituisce `added` e `removed` (fonti, decisioni, ADR e contratti di `built_from`), `changed_sections` e `affected_agents` (quelli del pacchetto nuovo più gli agenti indicati nelle decisioni aggiunte). Scrivi nel `summary` "tramite il manager" la versione, `delta_summary` e l'elenco `affected_agents`: il manager avvisa solo gli agenti interessati.
 
 ## Rispondere alle domande degli agenti
 
@@ -126,8 +136,6 @@ Lo script restituisce le differenze e gli agenti interessati. Scrivi nel `summar
 | Script | Comando | Cosa fa | Codici |
 |---|---|---|---|
 | `repo-index.py` | `build [--paths P] [--incremental]` | indice di simboli, import, grafo delle dipendenze | `PARSER_MISSING` (solo elenco dei file, dichiarato), `PARSE_ERROR`, `FILE_TOO_LARGE`, `PATH_OUTSIDE_ROOT` |
-| `pack-build.py` | `build --version N` | costruisce il pacchetto `CTX-nnnn` | `SOURCE_MISSING`, `DECISION_NOT_ACTIVE` |
-| `slice.py` | `--agent A [--task T] [--max-tokens N]` | fetta (non salvata) e stima dei token | `SLICE_TOO_LARGE` |
-| `delta.py` | `N-1 N` | differenze e agenti interessati | n/d |
-
-Gli script `pack-build.py`, `slice.py` e `delta.py` possono non essere ancora disponibili (sono in consegna nel piano 1C-2). Se uno manca o restituisce `not_run`, dichiaralo nel report: un pacchetto non costruito con `pack-build.py` `pass` non è pubblicato e non va presentato come tale.
+| `pack-build.py` | `build --version N` | costruisce il pacchetto `CTX-nnnn` dalla bozza | `DRAFT_MISSING`, `SECTION_MISSING`, `SOURCE_MISSING`, `DECISION_NOT_ACTIVE`, `VERSION_INVALID` |
+| `slice.py` | `--agent A [--task T] [--max-tokens N]` | fetta (non salvata) e stima dei token | `SLICE_TOO_LARGE`, `CONTEXT_MISSING` (`not_run`) |
+| `delta.py` | `N-1 N` | differenze e agenti interessati | `PACK_NOT_FOUND` |

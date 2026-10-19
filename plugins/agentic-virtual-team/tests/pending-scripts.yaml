@@ -3,9 +3,6 @@ skills/dev-tracking/scripts/plan-drift.py: 1C-4
 skills/dev-tracking/scripts/report-check.py: 1C-4
 skills/overengineering-guardrails/scripts/guardrail-check.py: 1C-4
 skills/induction-method/scripts/induction-notes-check.py: 1C-4
-skills/context-pack/scripts/pack-build.py: 1C-2
-skills/context-pack/scripts/slice.py: 1C-2
-skills/context-pack/scripts/delta.py: 1C-2
 skills/lessons-learned/scripts/lesson.py: 1C-2
 skills/decision-journal/scripts/decisions.py: 1C-2
 skills/decision-journal/scripts/relevance.py: 1C-2
