@@ -431,6 +431,43 @@ def test_folder_walk_without_is_junction(project_root, inbox, tmp_path, monkeypa
         assert [Path(s).name for s in report["skipped"]] == ["giunzione"]
 
 
+@pytest.mark.parametrize("tag, skipped", [(0x9000001A, False), (0xA0000003, True)])
+def test_reparse_points_without_is_junction(project_root, inbox, monkeypatch, tag, skipped):
+    import pathlib
+    import types
+    monkeypatch.delattr(pathlib.Path, "is_junction", raising=False)
+    (inbox / "nuvola.md").write_text("Su OneDrive.\n", encoding="utf-8")
+    fake = types.SimpleNamespace(st_file_attributes=0x400, st_reparse_tag=tag, st_mode=0o100644)
+    monkeypatch.setattr(ingest, "_lstat", lambda path: fake)
+    report = ingest.ingest_paths(project_root, [inbox], None)
+    if skipped:  # giunzione (mount point): non si segue
+        assert report["created"] == [] and "SYMLINK_SKIPPED" in _codes(report)
+    else:  # file di OneDrive o deduplicato: si legge
+        assert report["created"] == ["SRC-0001"] and "SYMLINK_SKIPPED" not in _codes(report)
+
+
+def test_cell_reference_with_huge_row_number(project_root, inbox):
+    book = docfactory.make_xlsx(inbox / "rif.xlsx", {"S": [["x"]]})
+    _replace_part(book, "xl/worksheets/sheet1.xml", _SHEET.format(
+        f'<row r="1"><c r="A{"9" * 5000}"><v>5</v></c><c r="C1"><v>7</v></c></row>').encode())
+    ingest.ingest_paths(project_root, [book], None)
+    meta, body = _source(project_root, "SRC-0001")
+    assert meta["status"] == "active"
+    assert {"S!A1", "S!C1"} <= set(sources.anchors(body))
+
+
+def test_cell_memo_stops_after_cap():
+    budget = ingest_text.BodyBudget()
+    values = ["z" * (ingest_text.MAX_CELL_CHARS + 1) + str(i) for i in range(700)]
+    kept = [budget.cell(1, v) for v in values]
+    assert kept[-1] is None and budget.truncated
+    assert budget._short == {}  # oltre il limite la memoria si svuota
+    shared = "y" * (ingest_text.MAX_CELL_CHARS + 5)
+    fresh = ingest_text.BodyBudget()
+    first, second = fresh.cell(1, shared), fresh.cell(2, shared)
+    assert first is second and len(first) == ingest_text.MAX_CELL_CHARS  # una sola copia
+
+
 def _peak(fn):
     import tracemalloc
     tracemalloc.start()

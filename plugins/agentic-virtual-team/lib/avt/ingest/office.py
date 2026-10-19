@@ -14,7 +14,7 @@ from avt.sources import anchor_line
 OLE_SIGNATURE = b"\xd0\xcf\x11\xe0"  # Office salva così i documenti cifrati con password
 MAX_DOC_BYTES = 100 * 1024 * 1024  # XML estratto da un documento, sommando tutte le parti
 _CHUNK = 1024 * 1024
-_CELL_REF = re.compile(r"([A-Z]{1,3})(\d+)\Z")
+_CELL_REF = re.compile(r"([A-Z]{1,3})(\d{1,7})\Z")  # riferimenti oltre i limiti: posizione
 _SLIDE = re.compile(r"ppt/slides/slide(\d+)\.xml\Z")
 
 
@@ -221,10 +221,8 @@ def _sheet_cells(data: bytes, shared: list[str], shared_cut: set[int],
         parents.pop()
         if _ln(el.tag) != "row":
             continue
-        try:
-            row_number = int(el.get("r")) if el.get("r") else row_number + 1
-        except ValueError:
-            row_number += 1
+        raw_row = el.get("r") or ""
+        row_number = int(raw_row) if raw_row.isdigit() and len(raw_row) <= 7 else row_number + 1
         column = 0
         for c in el:
             if _ln(c.tag) != "c":

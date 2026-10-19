@@ -134,10 +134,19 @@ def _is_link(path: Path) -> bool:
     if is_junction is not None:
         return is_junction()
     try:
-        attributes = getattr(os.lstat(path), "st_file_attributes", 0)  # solo su Windows
+        info = _lstat(path)
     except OSError:
         return False
-    return bool(attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
+    # solo le giunzioni (mount point): i file di OneDrive o deduplicati sono punti di
+    # reparse con altri tag e si leggono come file normali
+    reparse = getattr(info, "st_file_attributes", 0) & getattr(
+        stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    return bool(reparse) and getattr(info, "st_reparse_tag", 0) == getattr(
+        stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
+
+
+def _lstat(path: Path):
+    return os.lstat(path)
 
 
 class _Budget:

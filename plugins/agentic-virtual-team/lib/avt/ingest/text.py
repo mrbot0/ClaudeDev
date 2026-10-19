@@ -16,6 +16,7 @@ MAX_CELLS = 200_000
 MAX_BODY_CHARS = 20 * 1024 * 1024
 MAX_CELL_CHARS = 32_767  # limite di Excel per una cella
 MAX_NAME_CHARS = 255
+_MEMO_SIZE = 64  # stringhe lunghe ricordate per non accorciarle più volte
 
 _SEPARATORS = {",": "virgola", ";": "punto e virgola", "\t": "tabulazione", "|": "barra verticale"}
 _BLOCK_TAGS = {
@@ -55,16 +56,20 @@ class BodyBudget:
         if column > MAX_COLUMNS or self.cells >= MAX_CELLS:
             self.cut()
             return None
+        if self.kept + min(len(value), MAX_CELL_CHARS) > MAX_BODY_CHARS:
+            # limite raggiunto: da qui nessuna cella lunga entra più, la memoria si svuota
+            self.cut()
+            self._short.clear()
+            return None
         if len(value) > MAX_CELL_CHARS:
             self.cut()
             cached = self._short.get(id(value))
             if cached is None or cached[0] is not value:
                 cached = (value, value[:MAX_CELL_CHARS])
+                if len(self._short) >= _MEMO_SIZE:  # la memoria tiene vivi gli originali
+                    self._short.clear()
                 self._short[id(value)] = cached
             value = cached[1]
-        if self.kept + len(value) > MAX_BODY_CHARS:
-            self.cut()
-            return None
         self.cells += 1
         self.kept += len(value)
         return value
