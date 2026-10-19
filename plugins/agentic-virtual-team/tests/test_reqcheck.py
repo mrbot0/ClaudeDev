@@ -564,7 +564,9 @@ def test_dup_matches_brute_force():
             list(zip(doc.requirements, sets)), 2) if x and y
             and len(x & y) / len(x | y) >= threshold]
         assert expected or threshold == 1
-        assert [d.where for d in reqcheck.duplicates(doc, threshold)] == expected
+        reqs = [r for r in doc.requirements]
+        found = sorted(reqcheck._similar_pairs(sets, threshold))
+        assert [f"{reqs[i].id},{reqs[j].id}" for i, j, _ in found] == expected
 
 
 def test_dup_performance_many_distinct_requirements():
@@ -622,3 +624,22 @@ def test_dup_default_from_parameters(project_root, run_script):
         encoding="utf-8")
     code, out = pair(" ".join(base[:13] + ["alfa"]), " ".join(base[:13] + ["beta", "gamma", "delta", "epsilon"]))
     assert code == 1 and out["threshold"] == 0.7
+
+
+def test_dup_output_capped():
+    reqs = [_dreq(f"REQ-{n:04d}") for n in range(1, 201)]
+    doc = requirements.parse_text(make_requirements(reqs=reqs, nfrs=[]), "r.md")
+    (found, total), took = _timed(lambda: reqcheck.duplicate_pairs(doc, 0.8))
+    assert total == 19900 and len(found) == 101 and took < 5
+    assert [d.where for d in found[:3]] == ["REQ-0001,REQ-0002", "REQ-0001,REQ-0003", "REQ-0001,REQ-0004"]
+    assert found[99].where == "REQ-0001,REQ-0101"
+    assert found[100].code == "NEAR_DUPLICATE" and "altre 19800 coppie omesse" in found[100].message
+    assert reqcheck.duplicates(doc, 0.8) == found
+
+
+def test_cli_dup_capped(project_root, run_script):
+    reqs = [_dreq(f"REQ-{n:04d}") for n in range(1, 201)]
+    write_requirements(project_root, make_requirements(reqs=reqs, nfrs=[]))
+    code, out = run_script(DUP, "--root", str(project_root), _REL)
+    assert code == 1 and out["status"] == "fail" and out["pairs_total"] == 19900
+    assert len(out["details"]) == 101 and "19900" in out["summary"]

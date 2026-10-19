@@ -32,12 +32,12 @@ def _threshold(args, root) -> float:
 def handler(args) -> Result:
     root = paths.project_root(args.root)
     threshold = _threshold(args, root)
-    found = reqcheck.duplicates(requirements.load(root, args.file), threshold)
+    found, total = reqcheck.duplicate_pairs(requirements.load(root, args.file), threshold)
     if found:
-        return Result(TOOL, VERSION, Status.FAIL, f"{len(found)} coppie di requisiti quasi uguali",
-                      found, extra={"threshold": threshold})
+        return Result(TOOL, VERSION, Status.FAIL, f"{total} coppie di requisiti quasi uguali",
+                      found, extra={"threshold": threshold, "pairs_total": total})
     return Result(TOOL, VERSION, Status.PASS, "Nessun requisito quasi duplicato", [],
-                  extra={"threshold": threshold})
+                  extra={"threshold": threshold, "pairs_total": 0})
 
 
 def main() -> int:

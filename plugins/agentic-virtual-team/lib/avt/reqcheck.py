@@ -1,5 +1,6 @@
 """Controlli sul documento dei requisiti (req-doc.py), ID, versioni (req-diff.py) e lessico (req-lint.py)."""
 
+import heapq
 import math
 import re
 from functools import lru_cache
@@ -328,7 +329,8 @@ def _dup_words(req: requirements.Requirement) -> frozenset[str]:
 
 
 def _similar_pairs(sets: list[frozenset[str]], threshold: float):
-    """(i, j, somiglianza) con i < j e Jaccard >= soglia, senza confrontare tutte le coppie.
+    """Genera (i, j, somiglianza) con i < j e Jaccard >= soglia (senza ordine e senza tenerle in
+    memoria), senza confrontare tutte le coppie.
     Filtro per dimensione (Jaccard <= min/max) e per prefisso: due insiemi con Jaccard >= t
     condividono una parola tra le prime `n - ceil(t·n) + 1` di ciascuno, ordinando le parole
     dalla più rara; si verificano solo le coppie che condividono una di queste parole."""
@@ -338,7 +340,6 @@ def _similar_pairs(sets: list[frozenset[str]], threshold: float):
             frequency[word] = frequency.get(word, 0) + 1
     order = sorted((i for i, w in enumerate(sets) if w), key=lambda i: (len(sets[i]), i))
     index: dict[str, list[int]] = {}
-    found = []
     for i in order:
         size = len(sets[i])
         ranked = sorted(sets[i], key=lambda w: (frequency[w], w))
@@ -351,22 +352,47 @@ def _similar_pairs(sets: list[frozenset[str]], threshold: float):
         for j in candidates:
             similarity = lessons.jaccard(sets[i], sets[j])
             if similarity >= threshold:
-                found.append((min(i, j), max(i, j), similarity))
+                yield min(i, j), max(i, j), similarity
         for word in prefix:
             index.setdefault(word, []).append(i)
-    return sorted(found)
+
+
+MAX_DUPLICATE_PAIRS = 100
+
+
+def duplicate_pairs(doc: Document, threshold: float) -> tuple[list[Detail], int]:
+    """Come `duplicates`, con il numero totale di coppie: i rilievi sono al più `MAX_DUPLICATE_PAIRS`
+    (le prime in ordine di documento) più un rilievo di riepilogo; le altre coppie si contano e basta."""
+    if not 0 < threshold <= 1:
+        raise AvtError("ARGS_INVALID", f"Soglia {threshold!r} fuori da (0, 1]")
+    shown: list[Detail] = []
+    total = 0
+    for kind in _PREFIXES:
+        reqs = [r for r in doc.requirements if r.kind == kind and r.active]
+        count = 0
+        best: list[tuple[int, int, float]] = []  # heap dei più grandi (i, j) per tenere i più piccoli
+        for i, j, similarity in _similar_pairs([_dup_words(r) for r in reqs], threshold):
+            count += 1
+            item = (-i, -j, similarity)
+            if len(best) < MAX_DUPLICATE_PAIRS:
+                heapq.heappush(best, item)
+            elif item > best[0]:
+                heapq.heapreplace(best, item)
+        total += count
+        for neg_i, neg_j, similarity in sorted(best, reverse=True):
+            i, j = -neg_i, -neg_j
+            if len(shown) < MAX_DUPLICATE_PAIRS:
+                shown.append(Detail("NEAR_DUPLICATE", "error",
+                                    f"{reqs[i].id} e {reqs[j].id} sono quasi uguali "
+                                    f"(somiglianza {similarity:.2f} ≥ {threshold:g})",
+                                    f"{reqs[i].id},{reqs[j].id}"))
+    if total > len(shown):
+        shown.append(Detail("NEAR_DUPLICATE", "error", f"... altre {total - len(shown)} coppie omesse",
+                            doc.where))
+    return shown, total
 
 
 def duplicates(doc: Document, threshold: float) -> list[Detail]:
-    """Coppie di REQ (o di NFR) non `rimossi` con somiglianza di Jaccard >= soglia (H8)."""
-    if not 0 < threshold <= 1:
-        raise AvtError("ARGS_INVALID", f"Soglia {threshold!r} fuori da (0, 1]")
-    out: list[Detail] = []
-    for kind in _PREFIXES:
-        reqs = [r for r in doc.requirements if r.kind == kind and r.active]
-        for i, j, similarity in _similar_pairs([_dup_words(r) for r in reqs], threshold):
-            out.append(Detail("NEAR_DUPLICATE", "error",
-                              f"{reqs[i].id} e {reqs[j].id} sono quasi uguali "
-                              f"(somiglianza {similarity:.2f} ≥ {threshold:g})",
-                              f"{reqs[i].id},{reqs[j].id}"))
-    return out
+    """Coppie di REQ (o di NFR) non `rimossi` con somiglianza di Jaccard >= soglia (H8), al più
+    `MAX_DUPLICATE_PAIRS` più un riepilogo."""
+    return duplicate_pairs(doc, threshold)[0]
