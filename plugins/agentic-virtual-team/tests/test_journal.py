@@ -1,5 +1,7 @@
 import json
 
+from reqfactory import TITLES, _summary  # noqa: F401
+
 from avt.entries import write_entry
 from avt.paths import area_path
 
@@ -8,12 +10,6 @@ COLLECT = DJ + "decisions.py"
 RELEVANCE = DJ + "relevance.py"
 SUMMARY = DJ + "summary-check.py"
 CONFLICTS = DJ + "decision-conflicts.py"
-
-TITLES = ["Obiettivo del progetto e stato attuale", "Requisiti principali e loro stato",
-          "Architettura scelta e perché", "Decisioni rilevanti in ordine cronologico",
-          "Cosa è cambiato rispetto alle decisioni iniziali",
-          "Rischi aperti e problemi noti", "Lezioni apprese più importanti", "Prossimi passi"]
-
 
 def _dec(root, n, created="2026-10-16T09:00:00+02:00", subject="db", decision="Postgres",
          prefix="DEC", status="active", **extra):
@@ -24,14 +20,6 @@ def _dec(root, n, created="2026-10-16T09:00:00+02:00", subject="db", decision="P
     meta.update(extra)
     write_entry(area_path(root, "decisioni", create=True) / f"{meta['id']}.md", meta, "")
     return meta["id"]
-
-
-def _summary(root, titles=TITLES, extra="", name="riepilogo-progetto.md"):
-    body = "".join(f"## {i}. {t}\n\nTesto.\n\n" for i, t in enumerate(titles, 1))
-    path = root / "docs" / name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("# Riepilogo\n\n" + body + extra, encoding="utf-8")
-    return f"docs/{name}"
 
 
 def _adr(root, n=3):

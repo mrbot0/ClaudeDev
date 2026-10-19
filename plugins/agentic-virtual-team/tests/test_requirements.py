@@ -45,6 +45,34 @@ def test_id_variants():
     assert "Requisiti funzionali" in doc.problems[0].message
 
 
+def test_heading_variants():
+    bold = _doc(make_requirements(reqs=["### **REQ-0013** — X ###\n- **Stato:** bozza\n"], nfrs=[]))
+    assert [r.id for r in bold.requirements] == ["REQ-0013"] and bold.problems == []
+    assert bold.requirements[0].title == "X"
+    for level in (1, 4, 6):
+        text = make_requirements(reqs=[f"{'#' * level} REQ-0013 — X\n- **Stato:** bozza\n"], nfrs=[])
+        doc = _doc(text)
+        assert [r.id for r in doc.requirements] == ["REQ-0013"]
+        assert [p.code for p in doc.problems] == ["ID_FORMAT"]
+        assert f"livello {level}" in doc.problems[0].message
+    doc = _doc(make_requirements(reqs=["## REQ-0013 — X\n- **Stato:** bozza\n"], nfrs=[]))
+    assert [r.id for r in doc.requirements] == ["REQ-0013"]
+    assert [t for t, _ in doc.sections] == reqfactory.SECTIONS
+    assert [p.code for p in doc.problems] == ["ID_FORMAT"]
+
+
+@pytest.mark.parametrize("value, status, active", [
+    ("rimosso — sostituito da REQ-0014", "rimosso", False),
+    ("da chiarire (manca il volume)", "da chiarire", True),
+    ("Approvato", "approvato", True),
+    ("approvatissimo", "approvatissimo", True),
+    ("", "", True)])
+def test_status_with_reason(value, status, active):
+    text = make_requirements(reqs=[f"### REQ-0001 — A\n- **Stato:** {value}\n"], nfrs=[])
+    req = _doc(text).requirements[0]
+    assert req.status == status and req.active is active
+
+
 def test_crlf_and_bom():
     clean = _doc()
     messy = _doc("\ufeff" + make_requirements().replace("\n", "\r\n"))

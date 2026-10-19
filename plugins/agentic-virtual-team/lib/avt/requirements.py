@@ -17,9 +17,12 @@ MAX_INPUT_BYTES = 5 * 1024 * 1024
 _KIND_SECTION = {"REQ": "requisiti funzionali", "NFR": "requisiti non funzionali"}
 _COMMENT = re.compile(r"<!--.*?-->", re.S)
 _FENCE = re.compile(r"^\s*(```|~~~)")
-_SECTION = re.compile(r"^##(?!#)\s+(.+?)\s*$")
-_HEADING3 = re.compile(r"^###(?!#)\s+(.+?)\s*$")
-_REQ_HEADING = re.compile(r"^((?:REQ|NFR)-\d{4})(?:\s*[—–-]\s*(.*))?$")
+_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+_CLOSING_HASHES = re.compile(r"\s+#+$")
+_EMPHASIS = "*_` "
+_REQ_HEADING = re.compile(
+    r"^[*_`]*(?P<id>" + ID_RE.pattern.strip("^$") + r")[*_`]*(?:\s*[—–-]\s*(?P<title>.*))?$")
+KNOWN_STATES = ("bozza", "da chiarire", "approvato", "rimosso")
 _LOOKS_LIKE_ID = re.compile(r"(?:REQ|NFR)[-_ ]?\d+", re.I)
 _FIELD = re.compile(r"^[-*+]\s+\*\*([^*]+?)(?::\*\*|\*\*\s*:)\s*(.*)$")
 _ITEM = re.compile(r"^\s+(?:[-*+]|\d+[.)])\s+(.*\S)\s*$")
@@ -53,7 +56,13 @@ class Requirement:
 
     @property
     def status(self) -> str:
-        return self.field("Stato").strip().lower()
+        """Lo stato noto con cui comincia il valore di `Stato` (il motivo dopo si ignora);
+        se nessuno combacia, la prima parola in minuscolo."""
+        value = self.field("Stato").strip().lower()
+        for state in KNOWN_STATES:
+            if re.match(re.escape(state) + r"\b", value):
+                return state
+        return value.split()[0] if value else ""
 
     @property
     def active(self) -> bool:
@@ -98,14 +107,17 @@ def parse_text(text: str, where: str) -> Document:
             continue
         if fenced:
             continue
-        match = _SECTION.match(line)
+        match = _HEADING.match(line)
         if match:
-            section, req, label, table_row = _section_title(match.group(1)), None, None, 0
-            doc.sections.append((section, number))
-            continue
-        match = _HEADING3.match(line)
-        if match:
-            req, label, table_row = _heading(doc, match.group(1), section, number), None, 0
+            level, text = len(match.group(1)), _CLOSING_HASHES.sub("", match.group(2)).strip()
+            if _LOOKS_LIKE_ID.match(text.lstrip(_EMPHASIS)):
+                req = _heading(doc, text, section, number, level)
+                label, table_row = None, 0
+            elif level == 2:
+                section, req, label, table_row = _section_title(text), None, None, 0
+                doc.sections.append((section, number))
+            elif level == 3:
+                req, label, table_row = None, None, 0
             continue
         if section is not None and norm(section) == "glossario":
             table_row = _glossary_line(doc, line, table_row)
@@ -115,17 +127,21 @@ def parse_text(text: str, where: str) -> Document:
     return doc
 
 
-def _heading(doc: Document, text: str, section: str | None, number: int) -> Requirement | None:
+def _heading(doc: Document, text: str, section: str | None, number: int,
+             level: int) -> Requirement | None:
     strict = _REQ_HEADING.match(text)
     if not strict:
-        if _LOOKS_LIKE_ID.match(text):
-            doc.problems.append(Detail(
-                "ID_FORMAT", "error",
-                f"Titolo del requisito non valido: {text[:80]!r} "
-                "(atteso REQ-nnnn o NFR-nnnn, poi un trattino e il titolo)",
-                f"{doc.where}:{number}"))
+        doc.problems.append(Detail(
+            "ID_FORMAT", "error",
+            f"Titolo del requisito non valido: {text[:80]!r} "
+            "(atteso REQ-nnnn o NFR-nnnn, poi un trattino e il titolo)",
+            f"{doc.where}:{number}"))
         return None
-    req_id, title = strict.group(1), (strict.group(2) or "").strip()
+    req_id, title = strict.group("id"), (strict.group("title") or "").strip()
+    if level != 3:
+        doc.problems.append(Detail(
+            "ID_FORMAT", "error",
+            f"{req_id}: titolo di livello {level}: i requisiti usano ###", f"{doc.where}:{number}"))
     kind = req_id[:3]
     if section is None or norm(section) != _KIND_SECTION[kind]:
         doc.problems.append(Detail(

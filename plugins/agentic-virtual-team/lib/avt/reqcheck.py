@@ -62,7 +62,8 @@ def next_requirement_id(root: Path, prefix: str) -> str:
         try:
             doc = requirements.load_path(document, document.name)
         except AvtError as exc:
-            raise AvtError(exc.code, exc.message) from exc
+            # un documento illeggibile o troppo grande è un guasto di stato (error), non un rifiuto
+            raise AvtError(exc.code, exc.message, status="error") from exc
         return max((int(r.id[4:]) for r in doc.requirements if r.kind == prefix), default=0)
 
     return ids.next_id(prefix, root, handwritten_max)

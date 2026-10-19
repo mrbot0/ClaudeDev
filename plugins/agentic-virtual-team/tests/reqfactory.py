@@ -46,3 +46,17 @@ def write_requirements(root: Path, text: str, name: str = "requisiti.md") -> Pat
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", newline="\n")
     return path
+
+
+TITLES = ["Obiettivo del progetto e stato attuale", "Requisiti principali e loro stato",
+          "Architettura scelta e perché", "Decisioni rilevanti in ordine cronologico",
+          "Cosa è cambiato rispetto alle decisioni iniziali",
+          "Rischi aperti e problemi noti", "Lezioni apprese più importanti", "Prossimi passi"]
+
+
+def _summary(root, titles=TITLES, extra="", name="riepilogo-progetto.md"):
+    body = "".join(f"## {i}. {t}\n\nTesto.\n\n" for i, t in enumerate(titles, 1))
+    path = root / "docs" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Riepilogo\n\n" + body + extra, encoding="utf-8")
+    return f"docs/{name}"

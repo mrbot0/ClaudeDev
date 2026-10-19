@@ -1,8 +1,8 @@
 import json
 
 import pytest
-from reqfactory import EXAMPLE_NFR, EXAMPLE_REQ, SECTIONS, make_requirements, write_requirements
-from test_journal import _summary
+from reqfactory import (EXAMPLE_NFR, EXAMPLE_REQ, SECTIONS, _summary, make_requirements,
+                        write_requirements)
 
 from avt import reqcheck, requirements
 from avt.errors import AvtError
@@ -87,6 +87,17 @@ def test_cli_req_id(project_root, run_script):
 def test_journal_uses_requirements_parser(project_root, run_script):
     write_requirements(project_root, make_requirements())
     rel = _summary(project_root, extra="REQ-0012 definito, REQ-0099 no.\n")
+    code, out = run_script(SUMMARY, "--root", str(project_root), rel)
+    broken = [d for d in out["details"] if d["code"] == "BROKEN_LINK"]
+    assert len(broken) == 1 and "REQ-0099" in broken[0]["message"]
+
+
+
+def test_journal_accepts_handwritten_heading_variants(project_root, run_script):
+    variants = ["### **REQ-0013** — X\n- **Stato:** bozza\n",
+                "#### REQ-0014 — Y\n- **Stato:** bozza\n"]
+    write_requirements(project_root, make_requirements(reqs=variants, nfrs=[]))
+    rel = _summary(project_root, extra="REQ-0013 e REQ-0014 esistono, REQ-0099 no.\n")
     code, out = run_script(SUMMARY, "--root", str(project_root), rel)
     broken = [d for d in out["details"] if d["code"] == "BROKEN_LINK"]
     assert len(broken) == 1 and "REQ-0099" in broken[0]["message"]
