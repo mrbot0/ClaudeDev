@@ -24,7 +24,7 @@ Prepari il testo; non parli tu con l'utente. Il messaggio lo presenta la session
 
 ## Modello [A]: richiesta di approvazione
 
-Quattro parti, in quest'ordine:
+Quattro parti, in quest'ordine, ognuna con un proprio titolo `## ` (massimo 300 parole):
 
 1. **Che cosa è successo**: il risultato della fase, in poche righe.
 2. **Che cosa si chiede**: una sola decisione.
@@ -35,7 +35,7 @@ Le approvazioni raggruppate: le domande di chiarimento si possono unire in un so
 
 ## Modello [N]: notifica
 
-Per un'informazione senza decisione:
+Per un'informazione senza decisione, tre parti, ognuna con un proprio titolo `## ` (massimo 200 parole):
 
 1. **Che cosa è successo**.
 2. **Che cosa cambia per l'utente** (anche "niente da fare").
@@ -45,7 +45,7 @@ Le opzioni sono facoltative.
 
 ## Modello di stato
 
-Per il comando `status` o una richiesta di riepilogo:
+Per il comando `status` o una richiesta di riepilogo, sette parti, ognuna con un proprio titolo `## ` (massimo 400 parole):
 
 1. **Dove siamo**: flusso, fase e wave attuali.
 2. **Fatto di recente**: poche righe.
@@ -67,7 +67,10 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/project-reporting/scripts/report-check.py" 
 
 Il valore di `--kind` è `approval`, `notification` oppure `status`.
 
-- `FIELD_MISSING`: manca un campo obbligatorio. Aggiungilo.
+Il controllo confronta i titoli `## ` senza maiuscole e con il numero davanti facoltativo (`## 1. Che cosa è successo` va bene), guardando solo l'inizio del titolo. Il limite di parole vale per il corpo del messaggio, cioè per il testo dopo il frontmatter, titoli `## ` compresi; si contano le parole separate da spazi.
+
+- `FIELD_MISSING`: manca un titolo o un campo obbligatorio (per [A]: `question`, almeno 2 opzioni con `id`, `label` e `consequences`, l'opzione `reject`, una `recommendation` che sia l'`id` di un'opzione). Aggiungilo.
+- `MESSAGE_NOT_FOUND`: il file non esiste. Controlla il percorso.
 - `TOO_LONG`: il messaggio supera la lunghezza massima. Accorcia: togli i dettagli e lascia quello che serve per decidere o capire.
 
 Non consegnare un messaggio che non è in `pass`.
@@ -80,6 +83,6 @@ Per [A] e [N] la voce `APR` si crea con la skill `user-checkpoint` (caricala con
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `report-check.py check <messaggio.md> --kind approval\|notification\|status` | verifica campi obbligatori e lunghezza | `FIELD_MISSING`, `TOO_LONG` |
+| `report-check.py check <messaggio.md> --kind approval\|notification\|status` | verifica titoli, campi obbligatori e lunghezza | `FIELD_MISSING`, `TOO_LONG`, `MESSAGE_NOT_FOUND` |
 
-Lo script può non essere ancora disponibile (è in consegna nel piano 1C-2). Se manca o restituisce `not_run`, dichiara nel report che il messaggio non è stato controllato: non è mai un successo.
+Se lo script manca o restituisce `not_run`, dichiara nel report che il messaggio non è stato controllato: non è mai un successo.
