@@ -3,7 +3,7 @@
 import json
 import re
 from datetime import date, datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote
 
 from avt import clock, config, scheduler
@@ -220,6 +220,25 @@ def _id_exists(root: Path, entry_id: str, req_ids: set[str]) -> bool:
     return find_entry(root, entry_id) is not None
 
 
+def _link_exists(root: Path, base_dir: Path, decoded: str, raw: str) -> bool:
+    """Vero se il collegamento è un file esistente dentro la radice.
+
+    Si decodifica prima e si valida poi: percorsi di rete, con lettera di unità, con
+    barra rovesciata o fuori dalla radice non toccano mai il file system.
+    URL con schema (http, mailto...) non si controllano e valgono come esistenti.
+    """
+    if re.match(r"^[A-Za-z][A-Za-z0-9+.\-]+:", raw):
+        return True
+    if ("\\" in decoded or chr(0) in decoded or decoded.startswith("//")
+            or PureWindowsPath(decoded).drive or _SCHEME.match(decoded)):
+        return False
+    base = root if decoded.startswith("/") else base_dir
+    candidate = (base / decoded.lstrip("/")).resolve(strict=False)
+    if not candidate.is_relative_to(root.resolve()):
+        return False
+    return candidate.exists()
+
+
 def check_summary(root: Path, path: Path) -> list[Detail]:
     """Sezioni, ordine, collegamenti e ID del riepilogo. Non segue né apre URL."""
     path = Path(path)
@@ -256,14 +275,12 @@ def check_summary(root: Path, path: Path) -> list[Detail]:
         line = _CODE_SPAN.sub("", line)
         for m in _LINK.finditer(line):
             target = m.group(1) if m.group(1) is not None else m.group(2)
-            if not target or target.startswith("#") or target.startswith("//") \
-                    or _SCHEME.match(target):
-                continue  # ancore, URL e schemi (http, mailto...) non si controllano
+            if not target or target.startswith("#"):
+                continue
             clean = unquote(re.split(r"[#?]", target, maxsplit=1)[0])
             if not clean:
                 continue
-            base = root if clean.startswith("/") else path.parent
-            if not (base / clean.lstrip("/")).exists():
+            if not _link_exists(root, path.parent, clean, target):
                 out.append(Detail("BROKEN_LINK", "error",
                                   f"Collegamento a un file inesistente: {target}",
                                   f"{where}:{n}"))

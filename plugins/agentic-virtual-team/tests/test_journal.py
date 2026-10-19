@@ -205,3 +205,25 @@ def test_conflicts_ignores_same_text_and_inactive(project_root, run_script):
     _dec(project_root, 4, subject="altro", decision="Diversa")
     code, out = run_script(CONFLICTS, "--root", str(project_root))
     assert code == 0
+
+
+def test_summary_rejects_network_and_out_of_root_links(project_root, monkeypatch):
+    from pathlib import Path
+    from avt import journal
+    targets = ["%5C%5Cattacker%5Cshare%5Cx.md", r"\\host\share\x.md", "C:/Windows/win.ini",
+               "%2F%2Fhost/x.md", "../../outside-root.md", "//host/x.md", "D%3A%5Cx.md"]
+    extra = "\n".join(f"[l{i}]({t})" for i, t in enumerate(targets)) + "\n"
+    rel = _summary(project_root, extra=extra)
+    root = project_root.resolve()
+    real_exists = Path.exists
+    seen = []
+
+    def spy(self, *a, **k):
+        seen.append(self)
+        return real_exists(self, *a, **k)
+
+    monkeypatch.setattr(Path, "exists", spy)
+    details = journal.check_summary(project_root, Path(rel))
+    broken = [d for d in details if d.code == "BROKEN_LINK"]
+    assert len(broken) == len(targets), details
+    assert all(p.resolve(strict=False).is_relative_to(root) for p in seen), seen
