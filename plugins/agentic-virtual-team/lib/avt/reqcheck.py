@@ -1,6 +1,7 @@
-"""Controlli sul documento dei requisiti (req-doc.py), ID (req-id.py) e confronto di versioni (req-diff.py)."""
+"""Controlli sul documento dei requisiti (req-doc.py), ID, versioni (req-diff.py) e lessico (req-lint.py)."""
 
 import re
+from functools import lru_cache
 from pathlib import Path
 
 from avt import ids, requirements
@@ -119,3 +120,118 @@ def diff(old: Document, new: Document) -> dict:
             modified.append({"id": req_id, "fields": fields})
     return {"added": sorted(after.keys() - before.keys()),
             "removed": sorted(before.keys() - after.keys()), "modified": modified}
+
+
+WEAK_VERBS = ("dovrebbe", "dovrebbero", "potrebbe", "potrebbero", "sarebbe",
+              "should", "could", "might", "may")
+TBD_MARKERS = ("TBD", "TODO", "da definire", "???", "XXX")
+
+_LINT_FIELDS = ("descrizione", "criteri di accettazione", "misura", "come si verifica")
+_COMPARISON = re.compile(
+    r"[≤≥<>=]|(?<!\w)(?:entro|al massimo|almeno|meno di|più di|within|at most|at least"
+    r"|less than|more than)(?!\w)", re.I)
+_NUMBER = re.compile(r"(?<!\w)\d+(?:[.,]\d+)?")
+_NOT_A_NUMBER = re.compile(
+    r"[A-Z]+-\d+|\d{1,2}/\d{1,2}/\d{2,4}|\d{4}-\d{2}-\d{2}(?:T[\d:.+Z-]*)?|\d+°")
+_ANNOTATION = re.compile(r"\s*\([^)]*\)\s*$")
+_QUOTE = 80
+
+
+@lru_cache(maxsize=32)
+def _word_regex(words: tuple[str, ...]) -> re.Pattern | None:
+    """Un'unica alternazione, senza maiuscole, con confini di parola validi anche per
+    lettere accentate e per voci che finiscono con un segno (`ecc.`, `e/o`, `???`)."""
+    if not words:
+        return None
+    parts = [r"\s+".join(re.escape(w) for w in word.split())
+             for word in sorted(set(words), key=len, reverse=True)]
+    return re.compile(r"(?<!\w)(?:" + "|".join(parts) + r")(?!\w)", re.I)
+
+
+def _lexicon_words(lexicon: list[str]) -> tuple[str, ...]:
+    """Voci del lessico senza l'annotazione tra parentesi e senza quelle già coperte da
+    `TBD_FOUND` o `WEAK_VERB`."""
+    taken = {w.casefold() for w in (*TBD_MARKERS, *WEAK_VERBS)}
+    words = []
+    for entry in lexicon:
+        if not isinstance(entry, str):
+            continue
+        word = _ANNOTATION.sub("", entry).strip()
+        if word and word.casefold() not in taken:
+            words.append(word)
+    return tuple(words)
+
+
+def _quote(text: str) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= _QUOTE else text[:_QUOTE - 1] + "…"
+
+
+def _checked_lines(doc: Document):
+    """(riga, testo, è la Misura) delle parti da controllare: i campi `Descrizione`,
+    `Criteri di accettazione`, `Misura`, `Come si verifica` dei requisiti non `rimossi`
+    e il testo di `Scenari`."""
+    heads = sorted({r.line for r in doc.requirements} | {n for _, n in doc.sections})
+    for req in doc.requirements:
+        if not req.active:
+            continue
+        end = next((n for n in heads if n > req.line), len(doc.lines) + 1)
+        label: str | None = None
+        fenced = False
+        for number in range(req.line + 1, end):
+            line = doc.lines[number - 1]
+            if requirements._FENCE.match(line):
+                fenced = not fenced
+                continue
+            if fenced or requirements._HEADING.match(line):
+                continue
+            field = requirements._FIELD.match(line)
+            if field:
+                label, text = field.group(1).strip().casefold(), field.group(2)
+            elif label is None or not line.strip():
+                continue
+            elif not line[0].isspace():
+                label = None
+                continue
+            else:
+                item = requirements._ITEM.match(line)
+                text = item.group(1) if item else line
+            if label in _LINT_FIELDS:
+                yield number, text, label == "misura"
+    for number, line in requirements.section_text(doc, "Scenari"):
+        if line.strip() and not requirements._HEADING.match(line):
+            yield number, line, False
+
+
+def _numbers_without_unit(text: str) -> list[str]:
+    masked = _NOT_A_NUMBER.sub(lambda m: " " * len(m.group()), text)
+    return [m.group() for m in _NUMBER.finditer(masked) if not _MEASURE.match(masked, m.start())]
+
+
+def lint(doc: Document, lexicon: list[str]) -> list[Detail]:
+    """Segnaposto, verbi deboli, parole ambigue e numeri senza unità (H5); una parola, un codice."""
+    classes = [("TBD_FOUND", "Segnaposto", _word_regex(TBD_MARKERS)),
+               ("WEAK_VERB", "Verbo debole", _word_regex(WEAK_VERBS)),
+               ("AMBIGUOUS_TERM", "Termine ambiguo", _word_regex(_lexicon_words(lexicon)))]
+    out: list[Detail] = []
+    for number, text, is_measure in _checked_lines(doc):
+        where, taken, seen = f"{doc.where}:{number}", [], set()
+        for code, label, regex in classes:
+            if regex is None:
+                continue
+            for match in regex.finditer(text):
+                span = match.span()
+                if any(span[0] < b and a < span[1] for a, b in taken):
+                    continue
+                taken.append(span)
+                key = (code, match.group().casefold())
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append(Detail(code, "error", f"{label} «{match.group()}»: {_quote(text)}", where))
+        if is_measure or _COMPARISON.search(text):
+            bare = _numbers_without_unit(text)
+            if bare:
+                out.append(Detail("NUMBER_WITHOUT_UNIT", "error",
+                                  f"Numero senza unità ({', '.join(bare)}): {_quote(text)}", where))
+    return out

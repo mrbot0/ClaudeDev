@@ -79,6 +79,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-quality/scripts/req-refs.py" -
 python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-quality/scripts/req-dup.py" --root "${CLAUDE_PROJECT_DIR}" <requisiti.md> --threshold 0.8
 ```
 
+`req-lint.py` controlla i valori dei campi `Descrizione`, `Criteri di accettazione`, `Misura`, `Come si verifica` dei requisiti non `rimosso` e il testo di `Scenari`. Non controlla `Priorità`, `Stato`, i titoli, i commenti HTML, `Glossario`, `Fuori ambito`, `Domande aperte`. Una parola riceve un solo codice (nell'ordine `TBD_FOUND`, `WEAK_VERB`, `AMBIGUOUS_TERM`); le voci del lessico perdono l'annotazione tra parentesi. `NUMBER_WITHOUT_UNIT` vale per `Misura` e per le righe con un confronto (`≤`, `entro`, `almeno`...), esclusi ID, date e percentili (`95°`).
+
 La validazione del documento (`req-doc.py validate`) è della skill `requirements-elicitation`:
 
 ```
@@ -87,7 +89,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-elicitation/scripts/req-doc.py
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `req-lint.py <requisiti.md>` | parole ambigue, verbi deboli, numeri senza unità | `AMBIGUOUS_TERM` (dal lessico calibrato `requirements.ambiguous_lexicon`), `WEAK_VERB`, `NUMBER_WITHOUT_UNIT`, `TBD_FOUND` |
+| `req-lint.py <requisiti.md>` | parole ambigue, verbi deboli, segnaposto, numeri senza unità | `TBD_FOUND`, `WEAK_VERB`, `AMBIGUOUS_TERM` (dal lessico calibrato `requirements.ambiguous_lexicon`), `NUMBER_WITHOUT_UNIT` |
 | `req-coverage.py <requisiti.md> [--tags pii,payments]` | categorie di NFR non coperte | `NFR_CATEGORY_MISSING` (per categoria) |
 | `req-refs.py <requisiti.md>` | riferimenti a ID o termini non definiti | `UNDEFINED_ID`, `UNDEFINED_TERM` (termine non nel glossario) |
 | `req-dup.py <requisiti.md> [--threshold X]` | requisiti quasi uguali | `NEAR_DUPLICATE` (coppie) |

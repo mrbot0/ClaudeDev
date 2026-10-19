@@ -166,3 +166,112 @@ def test_cli_versions(project_root, run_script):
     assert out["added"] == ["REQ-0002"] and out["removed"] == [] and out["modified"] == []
     code, out = run_script(DIFF, "--root", str(project_root), "1", "7")
     assert code == 1 and out["details"][0]["code"] == "REQUIREMENTS_NOT_FOUND"
+
+
+LINT = "skills/requirements-quality/scripts/req-lint.py"
+LEXICON = ["veloce", "sicuro (senza misura)", "dovrebbe", "TBD", "e/o", "ecc.", "???"]
+
+
+def _lint(reqs=(), nfrs=(), lexicon=LEXICON, bodies=None):
+    text = make_requirements(reqs=list(reqs), nfrs=list(nfrs), bodies=bodies)
+    return reqcheck.lint(requirements.parse_text(text, "r.md"), lexicon), text
+
+
+def _lreq(descr="Esporta.", extra=""):
+    return (f"### REQ-0001 — A\n- **Descrizione:** {descr}\n{extra}"
+            "- **Criteri di accettazione:**\n  - Criterio.\n- **Stato:** bozza\n")
+
+
+def _lnfr(measure="95° percentile ≤ 300 ms"):
+    return (f"### NFR-0001 — T\n- **Categoria:** prestazioni\n- **Misura:** {measure}\n"
+            "- **Come si verifica:** test\n- **Stato:** bozza\n")
+
+
+def test_lint_codes():
+    found, text = _lint(reqs=[_lreq("L'esportazione deve essere veloce")], nfrs=[])
+    assert [d.code for d in found] == ["AMBIGUOUS_TERM"]
+    line = next(i for i, l in enumerate(text.split("\n"), 1) if "veloce" in l)
+    assert found[0].where == f"r.md:{line}"
+    found, _ = _lint(reqs=[_lreq("Il sistema dovrebbe esportare")], nfrs=[])
+    assert [d.code for d in found] == ["WEAK_VERB"]
+    found, _ = _lint(reqs=[], nfrs=[_lnfr("TBD")])
+    assert [d.code for d in found] == ["TBD_FOUND"]
+    found, _ = _lint(reqs=[], nfrs=[_lnfr("entro 300")])
+    assert [d.code for d in found] == ["NUMBER_WITHOUT_UNIT"]
+    assert _lint(reqs=[], nfrs=[_lnfr()])[0] == []
+
+
+def test_lint_criteria_and_verification_lines_are_checked():
+    req = _lreq().replace("Criterio.", "Risponde in modo veloce, ecc.")
+    found, text = _lint(reqs=[req], nfrs=[])
+    assert sorted(d.code for d in found) == ["AMBIGUOUS_TERM", "AMBIGUOUS_TERM"]
+    line = next(i for i, l in enumerate(text.split("\n"), 1) if "Risponde" in l)
+    assert {d.where for d in found} == {f"r.md:{line}"}
+    nfr = _lnfr().replace("- **Come si verifica:** test", "- **Come si verifica:** TODO")
+    assert [d.code for d in _lint(reqs=[], nfrs=[nfr])[0]] == ["TBD_FOUND"]
+
+
+def test_lint_ignores_priority_and_comments():
+    req = _lreq(extra="- **Priorità:** Should <!-- Must | Should | Could | Won't -->\n").replace(
+        "bozza", "bozza <!-- bozza | da chiarire | approvato | rimosso -->")
+    assert _lint(reqs=[req], nfrs=[])[0] == []
+    comment = _lreq("Esporta. <!-- veloce, TBD -->")
+    assert _lint(reqs=[comment], nfrs=[])[0] == []
+
+
+def test_lint_word_boundaries():
+    lex = ["sicuro", "veloce"]
+    assert _lint(reqs=[_lreq("Garantisce la sicurezza")], nfrs=[], lexicon=lex)[0] == []
+    assert [d.code for d in _lint(reqs=[_lreq("Un accesso sicuro")], nfrs=[],
+                                  lexicon=lex)[0]] == ["AMBIGUOUS_TERM"]
+    assert _lint(reqs=[_lreq("Più veloceX")], nfrs=[], lexicon=lex)[0] == []
+    out = _lint(reqs=[_lreq()], nfrs=[], lexicon=lex, bodies={"Fuori ambito": "app veloce\n"})[0]
+    assert out == []
+    found = _lint(reqs=[_lreq("Elenco e/o dettaglio ???")], nfrs=[])[0]
+    assert sorted(d.code for d in found) == ["AMBIGUOUS_TERM", "TBD_FOUND"]
+
+
+def test_lint_skips_removed_and_non_checked_sections():
+    removed = _lreq("Deve essere veloce").replace("bozza", "rimosso")
+    bodies = {"Glossario": "- **Veloce:** TBD veloce.\n", "Domande aperte": "veloce TBD\n"}
+    assert _lint(reqs=[removed], nfrs=[], bodies=bodies)[0] == []
+    found, _ = _lint(reqs=[], nfrs=[], bodies={"Scenari": "Un utente veloce entro 5\n"})
+    assert sorted(d.code for d in found) == ["AMBIGUOUS_TERM", "NUMBER_WITHOUT_UNIT"]
+
+
+def test_lint_ids_and_dates_not_numbers():
+    found, _ = _lint(reqs=[_lreq("come REQ-0012, entro il 17/10/2026")], nfrs=[])
+    assert found == []
+    found, _ = _lint(reqs=[_lreq("entro il 2026-10-17 come NFR-0004")], nfrs=[])
+    assert found == []
+
+
+def test_lint_one_code_per_word():
+    found, _ = _lint(reqs=[_lreq("Dovrebbe essere TBD")], nfrs=[], lexicon=["dovrebbe", "TBD"])
+    assert sorted(d.code for d in found) == ["TBD_FOUND", "WEAK_VERB"]
+
+
+def test_lint_custom_lexicon(project_root, run_script):
+    cal = area_path(project_root, "calibrazione", create=True)
+    (cal / "parametri.yaml").write_text(
+        "profiles:\n  cloud:\n    requirements.ambiguous_lexicon:\n      value: [zippy]\n",
+        encoding="utf-8")
+    write_requirements(project_root, make_requirements(
+        reqs=[_lreq("Export zippy e veloce")], nfrs=[]))
+    code, out = run_script(LINT, "--root", str(project_root),
+                           ".team-memory/progetto/requisiti/requisiti.md")
+    assert code == 1
+    assert [d["code"] for d in out["details"]] == ["AMBIGUOUS_TERM"]
+    assert "zippy" in out["details"][0]["message"]
+
+
+def test_cli_lint(project_root, run_script):
+    rel = ".team-memory/progetto/requisiti/requisiti.md"
+    write_requirements(project_root, make_requirements())
+    code, out = run_script(LINT, "--root", str(project_root), rel)
+    assert code == 0 and out["status"] == "pass"
+    write_requirements(project_root, make_requirements(reqs=[_lreq("Deve essere veloce")]))
+    code, out = run_script(LINT, "--root", str(project_root), rel)
+    assert code == 1 and out["status"] == "fail"
+    code, out = run_script(LINT, "--root", str(project_root), "manca.md")
+    assert code == 1 and out["details"][0]["code"] == "REQUIREMENTS_NOT_FOUND"
