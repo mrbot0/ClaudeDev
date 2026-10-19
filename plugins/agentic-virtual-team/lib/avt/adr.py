@@ -1,0 +1,165 @@
+"""ADR (decisioni di architettura): creazione, elenco e sostituzione (H11)."""
+
+import re
+from pathlib import Path
+
+from avt import clock
+from avt.entries import read_entry, validate_entry, write_entry
+from avt.errors import AvtError
+from avt.ids import ID_PATTERN, next_id
+from avt.locking import atomic_write_text, file_lock
+from avt.paths import area_path
+from avt.result import Detail
+
+AUTHOR = "ArchitectureModeling"
+SECTIONS = ("Contesto", "Decisione", "Alternative considerate", "Conseguenze")
+_REQUIREMENT = re.compile(r"(?:REQ|NFR)-\d{4}\Z")
+_TITLE = re.compile(r"#\s+ADR-\d+\s+[—–-]\s+(.*\S)\s*\Z")
+_ADR_FILE = re.compile(r"(ADR)-(\d{4,})\.md\Z")
+
+
+def check_id(value: str) -> str:
+    """L'ID di un ADR (`ADR-nnnn`); altrimenti ARGS_INVALID, prima di qualsiasi percorso."""
+    m = ID_PATTERN.fullmatch(value) if isinstance(value, str) else None
+    if not m or m.group(1) != "ADR":
+        raise AvtError("ARGS_INVALID", f"Non è un ID di ADR (ADR-nnnn): {value!r}")
+    return value
+
+
+def _adr_files(folder: Path) -> list[tuple[int, Path]]:
+    if not folder.is_dir():
+        return []
+    found = []
+    for path in folder.iterdir():
+        m = _ADR_FILE.fullmatch(path.name)
+        if m and path.is_file():
+            found.append((int(m.group(2)), path))
+    return sorted(found)
+
+
+def _highest(folder: Path) -> int:
+    files = _adr_files(folder)
+    return files[-1][0] if files else 0
+
+
+def _requirements(raw: str | None) -> list[str]:
+    if raw is None or not raw.strip():
+        return []
+    out: list[str] = []
+    for token in raw.split(","):
+        token = token.strip()
+        if not _REQUIREMENT.match(token):
+            raise AvtError("ARGS_INVALID",
+                           f"--requirements: ID non valido {token!r} (atteso REQ-nnnn o NFR-nnnn)")
+        if token not in out:
+            out.append(token)
+    return out
+
+
+def new(root: Path, title: str, requirements: list[str] | str | None = None) -> str:
+    """Crea `ADR-nnnn.md` in stato `proposed`; gli argomenti si controllano prima di `next_id`."""
+    title = (title or "").strip()
+    if not title:
+        raise AvtError("ARGS_INVALID", "Il titolo è vuoto (--title).")
+    if re.search(r"[\r\n]", title):
+        raise AvtError("ARGS_INVALID", "Il titolo deve stare su una riga.")
+    if isinstance(requirements, str) or requirements is None:
+        requirements = _requirements(requirements)
+    else:
+        requirements = _requirements(",".join(requirements))
+    folder = area_path(root, "adr", create=True)
+    adr_id = next_id("ADR", root, floor=lambda: _highest(folder))
+    meta = {"schema_version": 1, "id": adr_id, "type": "adr", "level": "project",
+            "author": AUTHOR, "created": clock.iso(clock.now()), "status": "proposed",
+            "requirements": requirements}
+    problems = validate_entry(meta)
+    if problems:
+        raise AvtError("SCHEMA_INVALID", problems[0].message)
+    body = f"# {adr_id} — {title}\n\n" + "\n\n".join(f"## {s}" for s in SECTIONS) + "\n"
+    write_entry(folder / f"{adr_id}.md", meta, body)
+    return adr_id
+
+
+def _title(body: str) -> str:
+    for line in body.splitlines():
+        if line.startswith("#"):
+            m = _TITLE.match(line)
+            return m.group(1) if m else ""
+    return ""
+
+
+def _id_list(value) -> list[str]:
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def list_adrs(root: Path) -> tuple[list[dict], list[Detail]]:
+    """Gli ADR in ordine di ID; un file illeggibile è un `ADR_UNREADABLE` (warning)."""
+    folder = area_path(root, "adr")
+    adrs: list[dict] = []
+    details: list[Detail] = []
+    for _, path in _adr_files(folder):
+        adr_id = path.stem
+        try:
+            meta, body = read_entry(path)
+            if meta.get("id") != adr_id:
+                raise AvtError("SCHEMA_INVALID", f"L'id nel frontmatter non è {adr_id}")
+        except (AvtError, UnicodeError) as exc:
+            details.append(Detail("ADR_UNREADABLE", "warning",
+                                  f"ADR illeggibile: {exc}", path.name))
+            continue
+        superseded_by = meta.get("superseded_by")
+        adrs.append({"id": adr_id, "status": meta.get("status"), "title": _title(body),
+                     "requirements": _id_list(meta.get("requirements")),
+                     "supersedes": _id_list(meta.get("supersedes")),
+                     "superseded_by": superseded_by if isinstance(superseded_by, str) else None})
+    return adrs, details
+
+
+def _load(folder: Path, adr_id: str) -> tuple[Path, dict, str]:
+    path = folder / f"{adr_id}.md"
+    if not path.is_file():
+        raise AvtError("ADR_NOT_FOUND", f"ADR inesistente: {adr_id}", "fail")
+    try:
+        meta, body = read_entry(path)
+    except (AvtError, UnicodeError) as exc:
+        raise AvtError("ADR_UNREADABLE", f"ADR illeggibile: {adr_id} ({exc})") from None
+    if meta.get("id") != adr_id:
+        raise AvtError("ADR_UNREADABLE", f"L'id nel frontmatter di {adr_id}.md non coincide")
+    return path, meta, body
+
+
+def supersede(root: Path, old: str, new: str) -> None:
+    """`old` diventa `superseded` (con `superseded_by`), `new` riceve `supersedes` (H11)."""
+    check_id(old)
+    check_id(new)
+    if old == new:
+        raise AvtError("ARGS_INVALID", "Un ADR non può sostituire sé stesso.")
+    folder = area_path(root, "adr")
+    if not folder.is_dir():
+        raise AvtError("ADR_NOT_FOUND", f"ADR inesistente: {old}", "fail")
+    with file_lock(folder / ".adr"):
+        old_path, old_meta, old_body = _load(folder, old)
+        new_path, new_meta, new_body = _load(folder, new)
+        if old_meta.get("status") == "superseded":
+            raise AvtError("ADR_ALREADY_SUPERSEDED", f"{old} è già sostituito.", "fail")
+        if new_meta.get("status") != "proposed":
+            raise AvtError("ADR_ACTIVE_IMMUTABLE",
+                           f"{new} è {new_meta.get('status')!r}: un ADR approvato non si modifica.",
+                           "fail")
+        previous = new_meta.get("supersedes")
+        if previous is not None and not isinstance(previous, list):
+            raise AvtError("ADR_UNREADABLE", f"Il campo 'supersedes' di {new} non è una lista.")
+        old_updated = {**old_meta, "status": "superseded", "superseded_by": new}
+        new_updated = {**new_meta,
+                       "supersedes": [*(previous or []), *([] if old in (previous or []) else [old])]}
+        for meta in (old_updated, new_updated):
+            problems = validate_entry(meta, root)
+            if problems:
+                raise AvtError("ADR_UNREADABLE", problems[0].message)
+        original = old_path.read_text(encoding="utf-8")
+        write_entry(old_path, old_updated, old_body)
+        try:
+            write_entry(new_path, new_updated, new_body)
+        except BaseException:
+            atomic_write_text(old_path, original)  # nessuna sostituzione a metà
+            raise

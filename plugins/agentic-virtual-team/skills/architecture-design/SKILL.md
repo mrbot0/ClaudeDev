@@ -71,11 +71,14 @@ Assegna a ogni componente i tag che valgono: `pii` (dati personali), `payments` 
 ## 7. ADR
 
 - Un ADR per decisione. Modello e regole: `references/adr-template.md`.
-- Crealo con `adr.py new`; nasce `proposed`.
+- Crealo con `adr.py new`; nasce `proposed`. `--requirements REQ-0014,NFR-0004` collega i requisiti che guidano la decisione.
 - Un ADR approvato non si modifica: si sostituisce con `adr.py supersede`. Diventa `active` quando `ArchitectureLead` lo rende tale dopo l'approvazione dell'utente.
+- `supersede ADR-n --by ADR-m` vale solo se `ADR-m` è ancora `proposed` e `ADR-n` non è già `superseded`; `ADR-n` diventa `superseded` e `ADR-m` riceve `supersedes`.
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/adr.py" --root "${CLAUDE_PROJECT_DIR}" new --title "<titolo>"
+python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/adr.py" --root "${CLAUDE_PROJECT_DIR}" new --title "<titolo>" --requirements <ID,ID>
+python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/adr.py" --root "${CLAUDE_PROJECT_DIR}" list
+python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/adr.py" --root "${CLAUDE_PROJECT_DIR}" supersede ADR-0001 --by ADR-0002
 ```
 
 ## 8. Tracciabilità
@@ -117,9 +120,9 @@ Gli esiti di `ThreatModeling`, `TechnologyAdvisor` e `CloudCostFinOps` arrivano 
 |---|---|---|
 | `trace-matrix.py --requirements R --model M` | matrice, requisiti scoperti, componenti orfani | `REQ_UNCOVERED`, `COMPONENT_ORPHAN` |
 | `arch-model-validate.py <modello.mmd o .dsl>` | esito dell'interpretazione e dei riferimenti | `PARSE_ERROR`, `ELEMENT_UNDEFINED`, `ELEMENT_DUPLICATE`, `MODEL_NOT_FOUND`, `INPUT_TOO_LARGE`, `MODEL_UNREADABLE` |
-| `adr.py new --title T` | crea un ADR | `ADR_NOT_FOUND`, `ADR_ACTIVE_IMMUTABLE` |
-| `adr.py list` | elenca gli ADR | `ADR_NOT_FOUND`, `ADR_ACTIVE_IMMUTABLE` |
-| `adr.py supersede ADR-n --by ADR-m` | sostituisce un ADR con un altro | `ADR_NOT_FOUND`, `ADR_ACTIVE_IMMUTABLE` |
+| `adr.py new --title T [--requirements ID,ID]` | crea un ADR `proposed` | `ARGS_INVALID` |
+| `adr.py list` | elenca gli ADR in ordine di ID | `ADR_UNREADABLE` (avviso) |
+| `adr.py supersede ADR-n --by ADR-m` | sostituisce un ADR con un altro | `ADR_NOT_FOUND`, `ADR_ACTIVE_IMMUTABLE`, `ADR_ALREADY_SUPERSEDED` |
 | `options-score.py --options alternative.yaml --weights pesi.yaml` | punteggio per alternativa e contributo di ogni criterio | `RATING_WITHOUT_REASON`, `WEIGHTS_NOT_NORMALIZED` |
 
 `guardrail-check.py` è della skill `overengineering-guardrails`.

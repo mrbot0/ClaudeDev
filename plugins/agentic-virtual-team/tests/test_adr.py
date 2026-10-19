@@ -1,0 +1,194 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from avt import adr, entries
+from avt.errors import AvtError
+from avt.paths import area_path
+
+SCRIPT = "skills/architecture-design/scripts/adr.py"
+SECTIONS = ["## Contesto", "## Decisione", "## Alternative considerate", "## Conseguenze"]
+
+
+def _adr_dir(root):
+    return area_path(root, "adr", create=True)
+
+
+def _write(root, number, status="proposed", **extra):
+    adr_id = f"ADR-{number:04d}"
+    meta = {"schema_version": 1, "id": adr_id, "type": "adr", "level": "project",
+            "author": "ArchitectureModeling", "created": "2026-10-16T09:00:00+02:00",
+            "status": status, "requirements": [], **extra}
+    entries.write_entry(_adr_dir(root) / f"{adr_id}.md", meta, f"# {adr_id} — Titolo {number}\n")
+    return _adr_dir(root) / f"{adr_id}.md"
+
+
+def _snapshot(root):
+    d = _adr_dir(root)
+    return {p.name: p.read_bytes() for p in sorted(d.iterdir())}
+
+
+def test_new_adr(project_root, run_script):
+    code, out = run_script(SCRIPT, "new", "--title", "Monolite modulare",
+                           "--requirements", "REQ-0014,NFR-0004")
+    assert code == 0 and out["status"] == "pass"
+    assert out["id"] == "ADR-0001" and out["path"].endswith("progetto/adr/ADR-0001.md")
+    path = _adr_dir(project_root) / "ADR-0001.md"
+    meta, body = entries.read_entry(path)
+    assert meta["status"] == "proposed" and meta["author"] == "ArchitectureModeling"
+    assert meta["requirements"] == ["REQ-0014", "NFR-0004"]
+    assert meta["type"] == "adr" and meta["level"] == "project" and meta["schema_version"] == 1
+    assert str(meta["created"]).startswith("2026-10-17T10:00:00")
+    assert entries.validate_entry(meta, project_root) == []
+    assert body.splitlines()[0] == "# ADR-0001 — Monolite modulare"
+    positions = [body.index(s) for s in SECTIONS]
+    assert positions == sorted(positions)
+    code, out = run_script(SCRIPT, "new", "--title", "Altro")
+    assert out["id"] == "ADR-0002"
+    assert entries.read_entry(_adr_dir(project_root) / "ADR-0002.md")[0]["requirements"] == []
+
+
+@pytest.mark.parametrize("extra", [
+    ["--title", ""], ["--title", "   "], ["--title", "a\nb"],
+    ["--title", "T", "--requirements", "REQ-12"],
+    ["--title", "T", "--requirements", "REQ-0001,"],
+    ["--title", "T", "--requirements", "ADR-0001"],
+])
+def test_new_invalid(project_root, run_script, extra):
+    code, out = run_script(SCRIPT, "new", *extra)
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+    assert list(_adr_dir(project_root).glob("*.md")) == []
+    code, out = run_script(SCRIPT, "new", "--title", "Valido")
+    assert out["id"] == "ADR-0001"  # nessun ID consumato
+
+
+def test_new_skips_hand_written_ids(project_root, run_script):
+    _write(project_root, 5)
+    code, out = run_script(SCRIPT, "new", "--title", "Nuovo")
+    assert out["id"] == "ADR-0006"
+
+
+def test_list(project_root, run_script):
+    _write(project_root, 2, status="active", requirements=["REQ-0001"])
+    _write(project_root, 1, status="superseded", superseded_by="ADR-0002")
+    (_adr_dir(project_root) / "ADR-0003.md").write_text("niente frontmatter", encoding="utf-8")
+    code, out = run_script(SCRIPT, "list")
+    assert code == 0 and out["status"] == "pass"
+    assert [a["id"] for a in out["adrs"]] == ["ADR-0001", "ADR-0002"]
+    assert out["adrs"][0] == {"id": "ADR-0001", "status": "superseded", "title": "Titolo 1",
+                              "requirements": [], "supersedes": [], "superseded_by": "ADR-0002"}
+    assert out["adrs"][1]["requirements"] == ["REQ-0001"]
+    assert [(d["code"], d["severity"]) for d in out["details"]] == [("ADR_UNREADABLE", "warning")]
+
+
+def test_list_empty(project_root, run_script):
+    code, out = run_script(SCRIPT, "list")
+    assert code == 0 and out["adrs"] == [] and out["details"] == []
+    assert out["tool"] == "adr"
+
+
+def test_supersede(project_root, run_script):
+    _write(project_root, 1, status="active")
+    _write(project_root, 2, status="proposed")
+    code, out = run_script(SCRIPT, "supersede", "ADR-0001", "--by", "ADR-0002")
+    assert code == 0 and out["status"] == "pass"
+    old, old_body = entries.read_entry(_adr_dir(project_root) / "ADR-0001.md")
+    new, new_body = entries.read_entry(_adr_dir(project_root) / "ADR-0002.md")
+    assert old["status"] == "superseded" and old["superseded_by"] == "ADR-0002"
+    assert new["status"] == "proposed" and new["supersedes"] == ["ADR-0001"]
+    assert old_body == "# ADR-0001 — Titolo 1\n" and new_body == "# ADR-0002 — Titolo 2\n"
+    assert entries.validate_entry(old, project_root) == []
+    assert entries.validate_entry(new, project_root) == []
+
+
+def test_supersede_rules(project_root, run_script):
+    _write(project_root, 1, status="active")
+    _write(project_root, 2, status="proposed")
+    _write(project_root, 4, status="active")
+    _write(project_root, 5, status="superseded", superseded_by="ADR-0002")
+    cases = [
+        (["ADR-0001", "--by", "ADR-0003"], 1, "ADR_NOT_FOUND"),
+        (["ADR-0003", "--by", "ADR-0002"], 1, "ADR_NOT_FOUND"),
+        (["ADR-0001", "--by", "ADR-0004"], 1, "ADR_ACTIVE_IMMUTABLE"),
+        (["ADR-0005", "--by", "ADR-0002"], 1, "ADR_ALREADY_SUPERSEDED"),
+        (["ADR-0001", "--by", "ADR-0001"], 2, "ARGS_INVALID"),
+    ]
+    for args, exit_code, detail in cases:
+        before = _snapshot(project_root)
+        code, out = run_script(SCRIPT, "supersede", *args)
+        assert (code, out["details"][0]["code"]) == (exit_code, detail), args
+        assert _snapshot(project_root) == before, args
+
+
+def test_supersede_without_adr_folder(project_root, run_script):
+    code, out = run_script(SCRIPT, "supersede", "ADR-0001", "--by", "ADR-0002")
+    assert code == 1 and out["details"][0]["code"] == "ADR_NOT_FOUND"
+    assert not area_path(project_root, "adr").exists()
+
+
+def test_supersede_unreadable_file_changes_nothing(project_root, run_script):
+    _write(project_root, 1, status="active")
+    (_adr_dir(project_root) / "ADR-0002.md").write_text("rotto", encoding="utf-8")
+    before = _snapshot(project_root)
+    code, out = run_script(SCRIPT, "supersede", "ADR-0001", "--by", "ADR-0002")
+    assert code == 2 and out["details"][0]["code"] == "ADR_UNREADABLE"
+    assert _snapshot(project_root) == before
+
+
+BAD_IDS = [
+    ("../../x", "ADR-0002"),
+    ("ADR-0001", "ADR-0002/../../y"),
+    ("ADR-0001/../../x", "ADR-0002"),
+    ("ADR-0001\n", "ADR-0002"),
+    ("REQ-0001", "ADR-0002"),
+    ("ADR-0001", "DEC-0002"),
+    ("adr-0001", "ADR-0002"),
+]
+
+
+@pytest.mark.parametrize("old,new", BAD_IDS)
+def test_supersede_path_traversal(project_root, monkeypatch, old, new):
+    """Review Focus 5: l'ID si controlla prima di costruire un percorso."""
+    _write(project_root, 1, status="active")
+    _write(project_root, 2, status="proposed")
+    before = _snapshot(project_root)
+    reads, writes = [], []
+    orig_read, orig_write = Path.read_text, Path.write_text
+
+    def spy_read(self, *a, **k):
+        reads.append(self)
+        return orig_read(self, *a, **k)
+
+    def spy_write(self, *a, **k):
+        writes.append(self)
+        return orig_write(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", spy_read)
+    monkeypatch.setattr(Path, "write_text", spy_write)
+    with pytest.raises(AvtError) as exc:
+        adr.supersede(project_root, old, new)
+    monkeypatch.undo()
+    assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"
+    assert reads == [] and writes == []
+    assert _snapshot(project_root) == before
+
+
+def test_supersede_traversal_cli(project_root, run_script):
+    _write(project_root, 2, status="proposed")
+    for args in (["../../x", "--by", "ADR-0002"], ["ADR-0001", "--by", "ADR-0002/../../y"]):
+        code, out = run_script(SCRIPT, "supersede", *args)
+        assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+
+
+def test_check_id():
+    assert adr.check_id("ADR-0012") == "ADR-0012"
+    for bad in ("", "ADR-1", "ADR-0001.md", "REQ-0001", None, "ADR-0001 "):
+        with pytest.raises(AvtError) as exc:
+            adr.check_id(bad)
+        assert exc.value.code == "ARGS_INVALID"
+
+
+def test_output_is_json_object(project_root, run_script):
+    code, out = run_script(SCRIPT, "list")
+    json.dumps(out)
