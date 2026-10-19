@@ -82,6 +82,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/adr.py" --root 
 
 Ogni requisito ha un componente responsabile; ogni componente ha almeno un requisito.
 
+Che cosa conta come **componente**: gli elementi non esterni di tipo `container` o `component`; se il modello non ne ha (per esempio un solo diagramma di contesto), i sistemi non esterni. Le persone e gli elementi esterni (`Person`, `System_Ext`, `Container_Ext`, ...) non sono componenti: non vanno collegati a requisiti e non risultano mai orfani. Un componente senza ID è orfano solo se non contiene (anche a più livelli, attraverso i confini) un elemento che ne cita; un requisito `rimosso` non richiede copertura. Se il modello non si legge (`PARSE_ERROR`) la matrice resta vuota: correggi prima il modello con `arch-model-validate.py`.
+
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/trace-matrix.py" --root "${CLAUDE_PROJECT_DIR}" --requirements <requisiti.md> --model <modello.mmd o .dsl>
 ```

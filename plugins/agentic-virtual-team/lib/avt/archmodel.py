@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from avt.errors import AvtError
-from avt.requirements import MAX_INPUT_BYTES
+from avt.requirements import MAX_INPUT_BYTES, Document
 from avt.result import Detail
 
 REQ_ID = re.compile(r"\b(?:REQ|NFR)-\d{4}\b")
@@ -399,3 +399,43 @@ def check(model: Model) -> list[Detail]:
                                   f"Relazione verso un elemento non definito: {alias}",
                                   f"{model.where}:{line}"))
     return out
+
+
+def components(model: Model) -> list[Element]:
+    """Elementi non esterni di tipo container o component; se non ce ne sono, quelli di tipo system."""
+    internal = [e for e in model.elements.values() if not e.external]
+    found = [e for e in internal if e.kind in ("container", "component")]
+    return found or [e for e in internal if e.kind == "system"]
+
+
+def _ancestors(model: Model, element: Element):
+    seen, parent = set(), element.parent
+    while parent and parent not in seen and parent in model.elements:
+        seen.add(parent)
+        yield parent
+        parent = model.elements[parent].parent
+
+
+def trace(doc: Document, model: Model) -> tuple[dict[str, list[str]], list[Detail]]:
+    """H10: matrice requisito -> componenti e problemi (`REQ_UNCOVERED`, `COMPONENT_ORPHAN`).
+
+    Con problemi di lettura del modello la matrice è vuota; alias duplicati o relazioni verso
+    alias non definiti sono riportati ma la matrice si calcola lo stesso."""
+    details = check(model)
+    if model.problems:
+        return {}, details
+    active = [r.id for r in doc.requirements if r.active]
+    comps = components(model)
+    matrix = {rid: [] for rid in sorted(active)}
+    for comp in comps:
+        for rid in comp.requirements:
+            if rid in matrix and comp.alias not in matrix[rid]:
+                matrix[rid].append(comp.alias)
+    cites_below = {a for e in model.elements.values() if e.requirements for a in _ancestors(model, e)}
+    details += [Detail("REQ_UNCOVERED", "error", f"Nessun componente cita il requisito {rid}", rid)
+                for rid in active if not matrix[rid]]
+    details += [Detail("COMPONENT_ORPHAN", "error",
+                       f"Il componente {c.alias} non cita requisiti e non ne contiene che li citino",
+                       c.alias)
+                for c in comps if not c.requirements and c.alias not in cites_below]
+    return {rid: aliases for rid, aliases in matrix.items() if aliases}, details

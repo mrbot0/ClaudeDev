@@ -1,8 +1,10 @@
 import pytest
+from reqfactory import EXAMPLE_NFR, EXAMPLE_REQ, make_requirements, write_requirements
 
-from avt import archmodel
+from avt import archmodel, requirements
 
 SCRIPT = "skills/architecture-design/scripts/arch-model-validate.py"
+TRACE = "skills/architecture-design/scripts/trace-matrix.py"
 
 MERMAID = '''C4Container
     title Ordini (v1) "bozza
@@ -191,3 +193,85 @@ def test_problem_cap():
     text = "C4Context\n" + "Foo(a)\n" * 500
     m = archmodel.parse_text(text, "mermaid", "m.mmd")
     assert len(m.problems) == 101 and "400" in m.problems[-1].message
+
+
+REQ13 = EXAMPLE_REQ.replace("REQ-0012", "REQ-0013").replace("Esportazione", "Importazione")
+REQ14 = EXAMPLE_REQ.replace("REQ-0012", "REQ-0014").replace("approvato  ", "rimosso  ").replace(
+    "Esportazione", "Archiviazione")
+TRACE_DOC = requirements.parse_text(make_requirements((EXAMPLE_REQ, REQ13, REQ14), (EXAMPLE_NFR,)), "r.md")
+TRACE_OK_DOC = requirements.parse_text(make_requirements((EXAMPLE_REQ,), (EXAMPLE_NFR,)), "r.md")
+
+
+def trace(doc, text, fmt="mermaid"):
+    matrix, details = archmodel.trace(doc, archmodel.parse_text(text, fmt, "m.mmd"))
+    return matrix, [(d.code, d.where) for d in details]
+
+
+def test_trace_ok():
+    text = ('C4Container\nContainer(api, "API", "Py", "Ordini REQ-0012")\n'
+            'ContainerDb(db, "DB", "PG", "Tempi", $tags="NFR-0004")\n')
+    matrix, details = trace(TRACE_OK_DOC, text)
+    assert matrix == {"NFR-0004": ["db"], "REQ-0012": ["api"]} and details == []
+
+
+def test_trace_uncovered_and_orphan():
+    text = ('C4Container\nPerson(u, "U")\nSystem_Ext(x, "X")\n'
+            'Container(api, "API", "Py", "REQ-0012 NFR-0004")\nContainer(cache, "Cache", "Redis")\n')
+    matrix, details = trace(TRACE_DOC, text)
+    assert matrix == {"NFR-0004": ["api"], "REQ-0012": ["api"]}
+    assert details == [("REQ_UNCOVERED", "REQ-0013"), ("COMPONENT_ORPHAN", "cache")]
+
+
+def test_trace_parent_not_orphan():
+    text = ('C4Component\nContainer_Boundary(api, "API") {\n Boundary(g, "G") {\n'
+            '  Component(export, "Export", "Py", "REQ-0012")\n }\n}\n')
+    matrix, details = trace(TRACE_OK_DOC, text)
+    assert matrix == {"REQ-0012": ["export"]}
+    assert details == [("REQ_UNCOVERED", "NFR-0004")]
+    empty = 'C4Component\nContainer_Boundary(api, "API") {\n Component(export, "Export", "Py")\n}\n'
+    orphans = [w for c, w in trace(TRACE_OK_DOC, empty)[1] if c == "COMPONENT_ORPHAN"]
+    assert orphans == ["export", "api"] or sorted(orphans) == ["api", "export"]
+
+
+def test_trace_context_only():
+    text = ('C4Context\nPerson(u, "U")\nSystem(s, "Ordini", "REQ-0012 NFR-0004")\n'
+            'System_Ext(e, "E")\nRel(u, s, "usa")\n')
+    matrix, details = trace(TRACE_OK_DOC, text)
+    assert matrix == {"NFR-0004": ["s"], "REQ-0012": ["s"]} and details == []
+    model = archmodel.parse_text(text, "mermaid", "m")
+    assert [c.alias for c in archmodel.components(model)] == ["s"]
+
+
+def test_trace_model_with_parse_errors():
+    matrix, details = trace(TRACE_OK_DOC, 'C4Container\nContainer(api, "A"\n')
+    assert matrix == {} and [c for c, _ in details] == ["PARSE_ERROR"]
+
+
+def test_trace_duplicates_reported_matrix_kept():
+    text = ('C4Container\nContainer(api, "A", "x", "REQ-0012 NFR-0004")\nContainer(api, "B")\n'
+            'Rel(api, ghost, "x")\n')
+    matrix, details = trace(TRACE_OK_DOC, text)
+    assert matrix == {"NFR-0004": ["api"], "REQ-0012": ["api"]}
+    assert sorted(c for c, _ in details) == ["ELEMENT_DUPLICATE", "ELEMENT_UNDEFINED"]
+
+
+def test_cli_trace(run_script, project_root):
+    write_requirements(project_root, make_requirements((EXAMPLE_REQ, REQ13), (EXAMPLE_NFR,)), "r.md")
+    req = ".team-memory/progetto/requisiti/r.md"
+    (project_root / "m.mmd").write_text(
+        'C4Container\nContainer(api, "API", "Py", "REQ-0012")\nContainer(c, "C")\n', encoding="utf-8")
+    base = [TRACE, "--root", str(project_root), "--requirements"]
+    code, out = run_script(*base, req, "--model", "m.mmd")
+    assert code == 1 and out["matrix"] == {"REQ-0012": ["api"]}
+    assert out["uncovered"] == ["REQ-0013", "NFR-0004"] and out["orphans"] == ["c"]
+    code, out = run_script(*base, "assente.md", "--model", "m.mmd")
+    assert code == 1 and out["details"][0]["code"] == "REQUIREMENTS_NOT_FOUND"
+    code, out = run_script(*base, req, "--model", "assente.mmd")
+    assert code == 1 and out["details"][0]["code"] == "MODEL_NOT_FOUND"
+    (project_root / "bad.mmd").write_text("C4Context\nFoo(", encoding="utf-8")
+    code, out = run_script(*base, req, "--model", "bad.mmd")
+    assert code == 1 and out["matrix"] == {} and out["details"][0]["code"] == "PARSE_ERROR"
+    (project_root / "ok.mmd").write_text(
+        'C4Container\nContainer(a, "A", "x", "REQ-0012 REQ-0013 NFR-0004")\n', encoding="utf-8")
+    code, out = run_script(*base, req, "--model", "ok.mmd")
+    assert code == 0 and out["status"] == "pass" and out["uncovered"] == [] and out["orphans"] == []

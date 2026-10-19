@@ -39,7 +39,8 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/requirements-elicitation/scripts/req-doc.py",
            "skills/requirements-elicitation/scripts/req-id.py",
            "skills/requirements-elicitation/scripts/req-diff.py",
-           "skills/architecture-design/scripts/arch-model-validate.py"]
+           "skills/architecture-design/scripts/arch-model-validate.py",
+           "skills/architecture-design/scripts/trace-matrix.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -86,6 +87,7 @@ READ_ONLY_COMMANDS = {
     "skills/requirements-elicitation/scripts/req-id.py": ["next", "BAD"],
     "skills/requirements-elicitation/scripts/req-diff.py": ["r1.md", "r2.md"],
     "skills/architecture-design/scripts/arch-model-validate.py": ["modello.mmd"],
+    "skills/architecture-design/scripts/trace-matrix.py": ["--requirements", "r.md", "--model", "m.mmd"],
 }
 
 
