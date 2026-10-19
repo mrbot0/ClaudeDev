@@ -139,3 +139,15 @@ def test_cli_errors(base, run_script):
         assert code == 1 and out["details"][0]["code"] == "PACK_NOT_FOUND"
     code, out = _run(run_script, CONTRADICTIONS, base, "--sources", "SRC-0099")
     assert code == 1 and out["details"][0]["code"] == "SOURCE_NOT_FOUND"
+
+
+def test_numbers_unverified(base, run_script):
+    for name, line in (("u1.md", "- Budget 1.300,00 [S:SRC-0002 Costi!B99]\n"),
+                       ("u2.md", "- Budget 9.999,00\n"),
+                       ("u3.md", "- Budget 1.250,50 [S:SRC-0009 p.1]\n")):
+        pack = _pack(base, line, name)
+        code, out = _run(run_script, NUMBERS, base, pack)
+        assert code == 1 and _codes(out) == ["NUMBER_UNVERIFIED"], out
+    pack = _pack(base, "- Budget 1.250,50 [S:SRC-0009 p.1; SRC-0002 Costi!B2]\n", "u4.md")
+    code, out = _run(run_script, NUMBERS, base, pack)
+    assert code == 0 and out["details"] == [], out

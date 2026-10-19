@@ -40,7 +40,7 @@ Ogni affermazione finisce con una citazione che punta a un'ancora esistente dell
 
 L'ancora `p.12` vale `p12`, `slide 4` vale `slide4`, `par 3` vale `par3`; `Costi!B7` resta com'è. Più citazioni nella stessa parentesi si separano con `;`: `[S:SRC-0007 p.12; SRC-0003 Costi!B7]`. Una citazione che inizia con `[S:` ma non rispetta questa forma (per esempio `[S: SRC-0001, p.1]`) è `CITATION_NOT_FOUND`.
 
-Un'**affermazione** è ogni riga non vuota del pacchetto che non è un titolo, una riga di separazione di tabella, una riga di codice recintato o una riga dentro la sezione `## Domande aperte`: ognuna ha almeno una citazione. Un **numero** è una sequenza di almeno 2 cifre (separatori `.`, `,` o spazio tra le cifre, `%` facoltativo), esclusi ID come `REQ-0012`, ancore e citazioni; si confronta per sole cifre, quindi `1.250,50` e `1250.50` coincidono.
+Un'**affermazione** è ogni riga non vuota del pacchetto che non è un titolo, una riga di separazione di tabella, una riga di codice recintato o una riga dentro la sezione `## Domande aperte`: ognuna ha almeno una citazione. Un **numero** è una sequenza di almeno 2 cifre (separatori `.`, `,` o spazio tra le cifre, `%` facoltativo), esclusi ID come `REQ-0012`, ancore e citazioni; si confronta per sole cifre, quindi `1.250,50` e `1250.50` coincidono. Limite: il confronto ignora i separatori, perciò anche `12,50` e `1.250` risultano uguali; controllo umano per i numeri con virgola diversa.
 
 Un numero si riporta identico alla fonte (stesso valore, stessa unità). Se la fonte è ambigua, citala così com'è e metti la domanda tra le domande aperte. Le email lette dal `MailArchiveAnalyst` si citano con il riferimento al messaggio che compare nel riepilogo.
 
@@ -84,6 +84,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/document-synthesis/scripts/numbers-check.py
 - `CITATION_NOT_FOUND`: la fonte o l'ancora non esiste, o la citazione non rispetta la forma ammessa. Correggi la citazione, mai la fonte.
 - `CITATION_SUPERSEDED` (avviso): la fonte citata è stata sostituita da una versione più recente; verifica che il dato valga ancora.
 - `NUMBER_NOT_IN_SOURCE`: il numero non compare nella fonte citata. Toglilo o trova la fonte giusta.
+- `NUMBER_UNVERIFIED`: la riga ha un numero ma nessuna citazione risolvibile (assente, fonte o ancora inesistente). Correggi la citazione.
 - `NUMBER_MISMATCH`: il numero compare nella fonte ma non nell'ancora citata. Cita l'ancora giusta o riporta il valore dell'ancora.
 
 ## 6. Cosa non fare
@@ -98,7 +99,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/document-synthesis/scripts/numbers-check.py
 | Script | Comando | Cosa fa | Codici |
 |---|---|---|---|
 | `cite-check.py` | `<pacchetto>` | ogni affermazione ha una citazione e ogni citazione esiste | `CLAIM_WITHOUT_CITATION`, `CITATION_NOT_FOUND` (fonte o ancora inesistente, forma non valida), `CITATION_SUPERSEDED`, `PACK_NOT_FOUND` |
-| `numbers-check.py` | `<pacchetto>` | ogni numero compare identico nella fonte citata | `NUMBER_NOT_IN_SOURCE`, `NUMBER_MISMATCH`, `PACK_NOT_FOUND` |
+| `numbers-check.py` | `<pacchetto>` | ogni numero compare identico nella fonte citata | `NUMBER_NOT_IN_SOURCE`, `NUMBER_MISMATCH`, `NUMBER_UNVERIFIED`, `PACK_NOT_FOUND` |
 | `contradiction-candidates.py` | `--sources SRC-1,SRC-2,…` | candidati di contraddizione (chiave, valori con fonte e ancora) in `candidates` | `SOURCE_NOT_FOUND` |
 
 Se uno script restituisce `not_run`, dichiara nel report che il controllo non è stato eseguito e non presentare il pacchetto come verificato.

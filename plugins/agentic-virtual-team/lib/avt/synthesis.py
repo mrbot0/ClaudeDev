@@ -148,6 +148,9 @@ def check_numbers(root: Path, pack: Path) -> list[Detail]:
                 start, end = found[2][anchor]
                 cited.append((src_id, found[1], "\n".join(found[1].split("\n")[start:end])))
         if not cited:
+            details.append(Detail("NUMBER_UNVERIFIED", "error",
+                                  "numero non verificabile: citazione assente o non risolvibile",
+                                  f"{label}:{n + offset}"))
             continue
         in_anchor = set().union(*(_digit_set(text) for _, _, text in cited))
         in_source = set().union(*(_digit_set(full) for _, full, _ in cited))
