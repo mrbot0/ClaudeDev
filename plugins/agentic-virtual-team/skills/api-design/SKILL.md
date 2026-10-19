@@ -82,7 +82,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/api-trace.py" --root "${
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `openapi-lint.py <contratto> [--engine auto\|internal\|spectral]` | controlla il contratto OpenAPI (adattatore Spectral o regole interne) | `LINT_ERROR`, `LINT_WARNING`, `EXAMPLE_MISSING`, `CONTRACT_NOT_FOUND`, `CONTRACT_INVALID`, `CONTRACT_FORMAT_UNSUPPORTED`, `INPUT_TOO_LARGE`, `TOOL_FAILED`, `TOOL_NOT_FOUND`, `EXTERNAL_REF_PRESENT` |
-| `api-breaking.py <vecchio> <nuovo>` | cerca modifiche incompatibili (adattatore oasdiff) | `BREAKING_CHANGE` (con elenco) |
+| `api-breaking.py <vecchio> <nuovo> [--engine auto\|internal\|oasdiff]` | cerca modifiche incompatibili (regole interne o adattatore oasdiff) | `BREAKING_CHANGE` (con elenco), `CONTRACT_NOT_FOUND`, `CONTRACT_INVALID`, `INPUT_TOO_LARGE`, `TOOL_FAILED`, `TOOL_NOT_FOUND`, `EXTERNAL_REF_PRESENT` |
 | `api-trace.py --contract C --requirements R` | collega gli endpoint ai requisiti | `ENDPOINT_WITHOUT_REQ`, `REQ_WITHOUT_ENDPOINT` (per requisiti con interfaccia) |
 
 ### `openapi-lint.py`
@@ -94,5 +94,11 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/api-trace.py" --root "${
 - Stato `fail` con almeno un `LINT_ERROR` o `EXAMPLE_MISSING`, altrimenti `pass` (gli avvisi non bloccano). Un contratto AsyncAPI da `not_run` `CONTRACT_FORMAT_UNSUPPORTED`. File oltre 5 MB o oltre 200000 nodi da `fail` `INPUT_TOO_LARGE`.
 - Il conteggio dei nodi vale la dimensione espansa: un alias YAML riusato conta a ogni riferimento. Un contratto legittimo ma molto grande, che riusa molto gli alias, puo superare il tetto: in quel caso si espandono o si riducono gli alias (i `$ref` di OpenAPI non contano come alias YAML e non hanno questo limite).
 - I `$ref` circolari non bloccano il controllo: si seguono con un insieme di riferimenti visitati e una profondita massima.
+
+### `api-breaking.py`
+
+- Motori: `auto` (predefinito) e `internal` usano solo le regole interne; oasdiff parte soltanto con `--engine oasdiff` esplicito, con le stesse protezioni di Spectral (cartella di lavoro temporanea, rifiuto con `$ref` non locali in uno dei due contratti: `not_run` `EXTERNAL_REF_PRESENT`; strumento assente: `not_run` `TOOL_NOT_FOUND`). Con oasdiff (`oasdiff breaking <vecchio> <nuovo> -f json`) ogni voce di livello `ERR` e una modifica. Il motore usato e nel campo `engine`, le modifiche in `changes` (`rule`, `method`, `path`, `detail`).
+- Regole interne, ognuna `BREAKING_CHANGE` con `where` = `<METODO> <percorso>`: `PATH_REMOVED`; `OPERATION_REMOVED` (metodo tolto da un percorso che resta); `PARAM_REQUIRED_ADDED` (parametro nuovo obbligatorio o facoltativo diventato obbligatorio); `REQUEST_BODY_REQUIRED`; `REQUEST_PROPERTY_REQUIRED_ADDED` (proprieta aggiunta a `required` nello schema della richiesta); `RESPONSE_REMOVED` (risposta `2xx` tolta); `RESPONSE_PROPERTY_REMOVED` (proprieta tolta dallo schema di una risposta `2xx`); `TYPE_CHANGED` (tipo di un parametro o di una proprieta cambiato).
+- Nuovi endpoint, parametri facoltativi, proprieta facoltative nelle risposte e nuovi codici di risposta sono compatibili. Gli schemi si confrontano con i `$ref` locali risolti, senza ricorsione e con ogni coppia di schemi visitata una volta (i `$ref` circolari terminano). Stato `fail` con almeno una modifica, altrimenti `pass`.
 
 Un adattatore mancante o uno strumento esterno non installato dà `not_run`. Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-3). Se uno manca o restituisce `not_run`, dichiaralo nel report: il controllo non è eseguito e non vale come successo.

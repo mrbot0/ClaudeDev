@@ -401,3 +401,243 @@ def test_operations_follow_document_order():
     doc = make_openapi({"/z": {"post": {}, "get": {}}, "/a": {"get": {}}})
     assert [(m, p) for m, p, _ in openapi.operations(doc)] == [
         ("GET", "/z"), ("POST", "/z"), ("GET", "/a")]
+
+
+# ---- api-breaking.py (H14) ----
+
+BREAKING = "skills/api-design/scripts/api-breaking.py"
+OBJ = {"type": "object", "properties": {"id": {"type": "string"}, "total": {"type": "integer"}}}
+
+
+def _op(**extra):
+    op = {"operationId": "op", "summary": "s",
+          "responses": {"200": {"description": "ok", "content": {"application/json": {
+              "schema": copy.deepcopy(OBJ)}}}}}
+    op.update(extra)
+    return op
+
+
+def _old():
+    return make_openapi({
+        "/ordini": {"get": _op(parameters=[
+            {"name": "sort", "in": "query", "required": False, "schema": {"type": "string"}}]),
+                    "post": _op(requestBody={"required": False, "content": {"application/json": {
+                        "schema": {"$ref": "#/components/schemas/Nuovo"}}}})},
+        "/ordini/{id}": {"get": _op(), "delete": _op()},
+        "/gone": {"get": _op()}},
+        components={"schemas": {"Nuovo": {"type": "object", "properties": {
+            "note": {"type": "string"}, "qty": {"type": "integer"}}, "required": ["qty"]}}})
+
+
+def _changed(mutate):
+    new = _old()
+    mutate(new)
+    return openapi.breaking_internal(_old(), new)
+
+
+def _rules(changes):
+    return [(c["rule"], c["method"], c["path"]) for c in changes]
+
+
+def test_breaking_rules():
+    def path_removed(d):
+        del d["paths"]["/gone"]
+
+    def op_removed(d):
+        del d["paths"]["/ordini/{id}"]["delete"]
+
+    def param_new(d):
+        d["paths"]["/ordini"]["get"]["parameters"].append(
+            {"name": "limit", "in": "query", "required": True, "schema": {"type": "integer"}})
+
+    def param_made_required(d):
+        d["paths"]["/ordini"]["get"]["parameters"][0]["required"] = True
+
+    def body_required(d):
+        d["paths"]["/ordini"]["post"]["requestBody"]["required"] = True
+
+    def prop_required(d):
+        d["components"]["schemas"]["Nuovo"]["required"].append("note")
+
+    def response_removed(d):
+        del d["paths"]["/ordini/{id}"]["get"]["responses"]["200"]
+
+    def prop_removed(d):
+        del d["paths"]["/ordini/{id}"]["get"]["responses"]["200"]["content"][
+            "application/json"]["schema"]["properties"]["total"]
+
+    def type_changed(d):
+        d["paths"]["/ordini/{id}"]["get"]["responses"]["200"]["content"][
+            "application/json"]["schema"]["properties"]["total"]["type"] = "string"
+
+    def param_type_changed(d):
+        d["paths"]["/ordini"]["get"]["parameters"][0]["schema"]["type"] = "integer"
+
+    cases = [
+        (path_removed, ("PATH_REMOVED", "GET", "/gone")),
+        (op_removed, ("OPERATION_REMOVED", "DELETE", "/ordini/{id}")),
+        (param_new, ("PARAM_REQUIRED_ADDED", "GET", "/ordini")),
+        (param_made_required, ("PARAM_REQUIRED_ADDED", "GET", "/ordini")),
+        (body_required, ("REQUEST_BODY_REQUIRED", "POST", "/ordini")),
+        (prop_required, ("REQUEST_PROPERTY_REQUIRED_ADDED", "POST", "/ordini")),
+        (response_removed, ("RESPONSE_REMOVED", "GET", "/ordini/{id}")),
+        (prop_removed, ("RESPONSE_PROPERTY_REMOVED", "GET", "/ordini/{id}")),
+        (type_changed, ("TYPE_CHANGED", "GET", "/ordini/{id}")),
+        (param_type_changed, ("TYPE_CHANGED", "GET", "/ordini")),
+    ]
+    for mutate, expected in cases:
+        assert _rules(_changed(mutate)) == [expected], mutate.__name__
+
+
+def test_breaking_cli_reports_fail_with_where(project_root, run_script):
+    new = _old()
+    del new["paths"]["/ordini/{id}"]["delete"]
+    _put(project_root, "v1.yaml", _old())
+    _put(project_root, "v2.yaml", new)
+    code, out = run_script(BREAKING, "--root", str(project_root), "v1.yaml", "v2.yaml")
+    assert code == 1 and out["status"] == "fail" and out["engine"] == "internal"
+    assert [(d["code"], d["where"]) for d in out["details"]] == [
+        ("BREAKING_CHANGE", "DELETE /ordini/{id}")]
+    assert out["changes"][0]["rule"] == "OPERATION_REMOVED"
+
+
+def test_compatible_changes(project_root, run_script):
+    new = _old()
+    new["paths"]["/nuovo"] = {"get": _op()}
+    new["paths"]["/ordini"]["get"]["parameters"].append(
+        {"name": "q", "in": "query", "required": False, "schema": {"type": "string"}})
+    new["paths"]["/ordini/{id}"]["get"]["responses"]["200"]["content"][
+        "application/json"]["schema"]["properties"]["extra"] = {"type": "string"}
+    new["paths"]["/ordini/{id}"]["get"]["responses"]["404"] = {"description": "no"}
+    new["paths"]["/ordini"]["post"]["requestBody"]["required"] = False
+    assert openapi.breaking_internal(_old(), new) == []
+    _put(project_root, "v1.yaml", _old())
+    _put(project_root, "v2.yaml", new)
+    code, out = run_script(BREAKING, "--root", str(project_root), "v1.yaml", "v2.yaml")
+    assert code == 0 and out["status"] == "pass" and out["changes"] == []
+
+
+def _cyclic():
+    return make_openapi(
+        {"/n": {"get": {"responses": {"200": {"description": "ok", "content": {
+            "application/json": {"schema": {"$ref": "#/components/schemas/A"}}}}}}}},
+        components={"schemas": {
+            "A": {"type": "object", "properties": {"b": {"$ref": "#/components/schemas/B"},
+                                                   "me": {"$ref": "#/components/schemas/A"}}},
+            "B": {"type": "object", "properties": {"a": {"$ref": "#/components/schemas/A"}}}}})
+
+
+def test_breaking_cyclic_refs():
+    assert openapi.breaking_internal(_cyclic(), _cyclic()) == []
+    new = _cyclic()
+    del new["components"]["schemas"]["B"]["properties"]["a"]
+    changes = openapi.breaking_internal(_cyclic(), new)
+    assert [c["rule"] for c in changes] == ["RESPONSE_PROPERTY_REMOVED"]
+
+
+def test_breaking_wide_fan_out_is_linear():
+    def wide(extra=None):
+        props = {f"p{i}": {"$ref": "#/components/schemas/Shared"} for i in range(3000)}
+        shared = {"type": "object", "properties": {"x": {"type": "string"}, **(extra or {})}}
+        return make_openapi(
+            {"/w": {"get": {"responses": {"200": {"description": "ok", "content": {
+                "application/json": {"schema": {"type": "object", "properties": props}}}}}}}},
+            components={"schemas": {"Shared": shared}})
+    start = time.perf_counter()
+    same = {"y": {"type": "integer"}}
+    assert openapi.breaking_internal(wide(same), wide(same)) == []
+    changes = openapi.breaking_internal(wide(same), wide())
+    assert len(changes) == 1 and changes[0]["rule"] == "RESPONSE_PROPERTY_REMOVED"
+    assert time.perf_counter() - start < 5
+
+
+def test_breaking_deep_nesting_is_iterative():
+    def deep(depth):
+        schema = {"type": "string"}
+        for _ in range(depth):
+            schema = {"type": "object", "properties": {"n": schema}}
+        return make_openapi({"/d": {"get": {"responses": {"200": {"description": "ok", "content": {
+            "application/json": {"schema": schema}}}}}}})
+    changes = openapi.breaking_internal(deep(1500), deep(1499))
+    assert [c["rule"] for c in changes] == ["TYPE_CHANGED"]
+
+
+OASDIFF_OUT = json.dumps([
+    {"id": "response-property-removed", "level": "ERR", "operation": "GET", "path": "/a",
+     "text": "tolta la proprieta total"},
+    {"id": "x", "level": "WARN", "operation": "GET", "path": "/b", "text": "avviso"}])
+
+
+def _fake_oasdiff(monkeypatch, output, calls=None):
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/oasdiff")
+
+    def fake(argv, cwd=None):
+        if calls is not None:
+            calls.append((argv, cwd))
+        return output
+
+    monkeypatch.setattr(openapi, "run_tool", fake)
+
+
+def _run_breaking(monkeypatch, capsys, *argv):
+    spec = importlib.util.spec_from_file_location("api_breaking_script", PLUGIN_ROOT / BREAKING)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.setattr(sys, "argv", ["api-breaking.py", *argv])
+    code = mod.main()
+    return code, json.loads(capsys.readouterr().out)
+
+
+def test_oasdiff_adapter(project_root, monkeypatch, capsys):
+    _put(project_root, "v1.yaml", _old())
+    _put(project_root, "v2.yaml", _old())
+    calls = []
+    _fake_oasdiff(monkeypatch, OASDIFF_OUT, calls)
+    code, out = _run_breaking(monkeypatch, capsys, "--engine", "oasdiff", "v1.yaml", "v2.yaml")
+    assert code == 1 and out["engine"] == "oasdiff" and len(out["changes"]) == 1
+    assert out["details"][0]["where"] == "GET /a"
+    argv, cwd = calls[0]
+    assert argv[:2] == ["/bin/oasdiff", "breaking"] and argv[-2:] == ["-f", "json"]
+    assert Path(argv[2]).is_absolute() and cwd and Path(cwd) != project_root
+    assert not Path(cwd).exists()  # cartella temporanea
+    _fake_oasdiff(monkeypatch, "")  # nessuna modifica
+    code, out = _run_breaking(monkeypatch, capsys, "--engine", "oasdiff", "v1.yaml", "v2.yaml")
+    assert code == 0 and out["changes"] == []
+    _fake_oasdiff(monkeypatch, "non e json")
+    code, out = _run_breaking(monkeypatch, capsys, "--engine", "oasdiff", "v1.yaml", "v2.yaml")
+    assert code == 2 and out["details"][0]["code"] == "TOOL_FAILED"
+    found = openapi.oasdiff_changes(json.dumps([{"level": 3, "id": "a", "text": "t"}]))
+    assert found[0]["rule"] == "a"
+
+
+def test_oasdiff_missing_and_default_never_starts(project_root, monkeypatch, capsys):
+    _put(project_root, "v1.yaml", _old())
+    _put(project_root, "v2.yaml", _old())
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    code, out = _run_breaking(monkeypatch, capsys, "--engine", "oasdiff", "v1.yaml", "v2.yaml")
+    assert code == 3 and out["status"] == "not_run"
+    assert out["details"][0]["code"] == "TOOL_NOT_FOUND"
+    calls = []
+    _fake_oasdiff(monkeypatch, OASDIFF_OUT, calls)
+    for extra in ((), ("--engine", "auto"), ("--engine", "internal")):
+        code, out = _run_breaking(monkeypatch, capsys, *extra, "v1.yaml", "v2.yaml")
+        assert code == 0 and out["engine"] == "internal"
+    assert calls == []
+
+
+def test_oasdiff_refuses_external_refs(project_root, monkeypatch, capsys):
+    ext = _old()
+    ext["paths"]["/ordini/{id}"]["get"]["responses"]["200"]["content"][
+        "application/json"]["schema"] = {"$ref": "other.yaml#/x"}
+    _put(project_root, "v1.yaml", _old())
+    _put(project_root, "v2.yaml", ext)
+    calls = []
+    _fake_oasdiff(monkeypatch, "[]", calls)
+    code, out = _run_breaking(monkeypatch, capsys, "--engine", "oasdiff", "v1.yaml", "v2.yaml")
+    assert code == 3 and out["details"][0]["code"] == "EXTERNAL_REF_PRESENT" and calls == []
+
+
+def test_breaking_missing_contract(project_root, run_script):
+    _put(project_root, "v1.yaml", _old())
+    code, out = run_script(BREAKING, "--root", str(project_root), "v1.yaml", "nope.yaml")
+    assert code == 1 and out["details"][0]["code"] == "CONTRACT_NOT_FOUND"
