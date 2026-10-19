@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import docfactory
-from avt import ingest, sources
+from avt import ingest, links, sources
 from avt.entries import validate_entry
 from avt.ingest import text as ingest_text
 from avt.paths import area_path
@@ -438,7 +438,7 @@ def test_reparse_points_without_is_junction(project_root, inbox, monkeypatch, ta
     monkeypatch.delattr(pathlib.Path, "is_junction", raising=False)
     (inbox / "nuvola.md").write_text("Su OneDrive.\n", encoding="utf-8")
     fake = types.SimpleNamespace(st_file_attributes=0x400, st_reparse_tag=tag, st_mode=0o100644)
-    monkeypatch.setattr(ingest, "_lstat", lambda path: fake)
+    monkeypatch.setattr(links, "_lstat", lambda path: fake)
     report = ingest.ingest_paths(project_root, [inbox], None)
     if skipped:  # giunzione (mount point): non si segue
         assert report["created"] == [] and "SYMLINK_SKIPPED" in _codes(report)

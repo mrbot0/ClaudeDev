@@ -6,7 +6,6 @@ archivi ZIP, versioni nuove, scansione del testo sospetto e manifest.
 import hashlib
 import os
 import re
-import stat
 import sys
 import tempfile
 import traceback
@@ -18,6 +17,7 @@ from avt import clock, injection, sources
 from avt.entries import read_entry, validate_entry, write_entry
 from avt.errors import AvtError
 from avt.ids import next_id
+from avt.links import is_link as _is_link
 from avt.paths import area_path, team_memory
 from avt.result import Detail, Status
 
@@ -124,29 +124,6 @@ def _label(root: Path, path: Path, resolve: bool = True) -> str:
         return path.relative_to(root).as_posix()
     except ValueError:
         return path.as_posix()
-
-
-def _is_link(path: Path) -> bool:
-    """Collegamento simbolico o giunzione di Windows (Path.is_junction c'è solo da Python 3.12)."""
-    if path.is_symlink():
-        return True
-    is_junction = getattr(path, "is_junction", None)
-    if is_junction is not None:
-        return is_junction()
-    try:
-        info = _lstat(path)
-    except OSError:
-        return False
-    # solo le giunzioni (mount point): i file di OneDrive o deduplicati sono punti di
-    # reparse con altri tag e si leggono come file normali
-    reparse = getattr(info, "st_file_attributes", 0) & getattr(
-        stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
-    return bool(reparse) and getattr(info, "st_reparse_tag", 0) == getattr(
-        stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
-
-
-def _lstat(path: Path):
-    return os.lstat(path)
 
 
 class _Budget:

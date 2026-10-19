@@ -62,7 +62,13 @@ Indicizza i simboli, gli import e il grafo delle dipendenze. Per un repository m
 python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/repo-index.py" --root "${CLAUDE_PROJECT_DIR}" build --paths <cartella> --incremental
 ```
 
-Con `PARSER_MISSING` lo script ripiega sull'analisi semplificata: dichiaralo nel report e nelle "Domande aperte" del pacchetto.
+Dove sta e che cosa contiene: lo script scrive `.team-memory/contesto/indice-codice.json` (`schema_version`, `built`, `commit` del repository o `null` senza git, `files` e `graph`). Per ogni file ci sono impronta SHA-256, linguaggio, simboli di primo livello (funzioni, classi, `export`) e import; `graph` elenca, per ciascun file, i file del repository che importa. Python si legge con `ast`, JavaScript e TypeScript con espressioni regolari; non si esegue nulla e non si seguono i collegamenti simbolici. Restano fuori `.git`, `node_modules`, `.team-memory`, `.venv`, `venv`, `dist`, `build`, `__pycache__`. Con `--incremental` si rianalizzano solo i file con impronta cambiata e si tolgono quelli spariti.
+
+Avvisi:
+
+- `PARSER_MISSING`: per quei linguaggi (per esempio `go`, `java`) l'indice ha solo l'elenco dei file, con `symbols` vuoto e senza grafo. Dichiaralo nel report e nelle "Domande aperte" del pacchetto: la fetta di un agente su quei file non può contare sui simboli.
+- `PARSE_ERROR`: il file Python ha errori di sintassi (compare con `symbols` vuoto); `FILE_TOO_LARGE`: il file supera 2 MB ed è solo elencato.
+- `--paths` fuori dalla radice del progetto dà `PATH_OUTSIDE_ROOT`.
 
 ## Costruire il pacchetto
 
@@ -119,9 +125,9 @@ Lo script restituisce le differenze e gli agenti interessati. Scrivi nel `summar
 
 | Script | Comando | Cosa fa | Codici |
 |---|---|---|---|
-| `repo-index.py` | `build [--paths P] [--incremental]` | indice di simboli, import, grafo delle dipendenze | `PARSER_MISSING` (ripiego sull'analisi semplificata, dichiarato) |
+| `repo-index.py` | `build [--paths P] [--incremental]` | indice di simboli, import, grafo delle dipendenze | `PARSER_MISSING` (solo elenco dei file, dichiarato), `PARSE_ERROR`, `FILE_TOO_LARGE`, `PATH_OUTSIDE_ROOT` |
 | `pack-build.py` | `build --version N` | costruisce il pacchetto `CTX-nnnn` | `SOURCE_MISSING`, `DECISION_NOT_ACTIVE` |
 | `slice.py` | `--agent A [--task T] [--max-tokens N]` | fetta (non salvata) e stima dei token | `SLICE_TOO_LARGE` |
 | `delta.py` | `N-1 N` | differenze e agenti interessati | n/d |
 
-Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-2). Se uno manca o restituisce `not_run`, dichiaralo nel report: un pacchetto non costruito con `pack-build.py` `pass` non è pubblicato e non va presentato come tale.
+Gli script `pack-build.py`, `slice.py` e `delta.py` possono non essere ancora disponibili (sono in consegna nel piano 1C-2). Se uno manca o restituisce `not_run`, dichiaralo nel report: un pacchetto non costruito con `pack-build.py` `pass` non è pubblicato e non va presentato come tale.
