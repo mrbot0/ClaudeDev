@@ -1,0 +1,4 @@
+# Librerie facoltative di ingest.py (decisione F7): senza, il file diventa una fonte "unreadable" con LIB_MISSING
+pypdf>=4
+xlrd>=2
+extract-msg>=0.48

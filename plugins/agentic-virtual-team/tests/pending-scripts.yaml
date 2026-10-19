@@ -7,7 +7,6 @@ skills/context-pack/scripts/repo-index.py: 1C-2
 skills/context-pack/scripts/pack-build.py: 1C-2
 skills/context-pack/scripts/slice.py: 1C-2
 skills/context-pack/scripts/delta.py: 1C-2
-skills/document-ingestion/scripts/ingest.py: 1C-2
 skills/document-ingestion/scripts/hash.py: 1C-2
 skills/document-ingestion/scripts/completeness.py: 1C-2
 skills/document-synthesis/scripts/cite-check.py: 1C-2

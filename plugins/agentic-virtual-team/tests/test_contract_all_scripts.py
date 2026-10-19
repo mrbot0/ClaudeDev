@@ -17,7 +17,8 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/untrusted-content/scripts/injection-scan.py",
            "skills/web-research-policy/scripts/research-log.py",
            "skills/mcp-usage/scripts/mcp-health.py",
-           "skills/context-intake/scripts/intake.py"]
+           "skills/context-intake/scripts/intake.py",
+           "skills/document-ingestion/scripts/ingest.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -42,6 +43,7 @@ READ_ONLY_COMMANDS = {
         "close", "--id", "RS-0001", "--sources", "https://x", "--answer-file", "a.md"],
     "skills/mcp-usage/scripts/mcp-health.py": ["check", "--servers", "github"],
     "skills/context-intake/scripts/intake.py": ["missing"],
+    "skills/document-ingestion/scripts/ingest.py": ["a.md"],
 }
 
 
