@@ -35,7 +35,9 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/decision-journal/scripts/decision-conflicts.py",
            "skills/project-reporting/scripts/report-check.py",
            "skills/team-evaluation/scripts/metrics.py",
-           "skills/team-evaluation/scripts/attribute-escapes.py"]
+           "skills/team-evaluation/scripts/attribute-escapes.py",
+           "skills/requirements-elicitation/scripts/req-doc.py",
+           "skills/requirements-elicitation/scripts/req-id.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -78,6 +80,8 @@ READ_ONLY_COMMANDS = {
     "skills/project-reporting/scripts/report-check.py": ["check", "m.md", "--kind", "status"],
     "skills/team-evaluation/scripts/metrics.py": [],
     "skills/team-evaluation/scripts/attribute-escapes.py": ["--defects", "d.json"],
+    "skills/requirements-elicitation/scripts/req-doc.py": ["validate", "r.md"],
+    "skills/requirements-elicitation/scripts/req-id.py": ["next", "BAD"],
 }
 
 

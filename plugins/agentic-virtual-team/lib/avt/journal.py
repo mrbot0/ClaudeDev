@@ -6,7 +6,7 @@ from datetime import date, datetime
 from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote
 
-from avt import clock, config, scheduler
+from avt import clock, config, requirements, scheduler
 from avt.entries import find_entry, read_entry
 from avt.errors import AvtError
 from avt.locking import atomic_write_text
@@ -188,7 +188,6 @@ _CODE_SPAN = re.compile(r"`+[^`\n]*`+")
 _LINK = re.compile(r"\[[^\]\n]*\]\(\s*(?:<([^>\n]*)>|([^)\s]*))[^)\n]*\)")
 _ID = re.compile(r"\b(" + "|".join(CHECKED_PREFIXES) + r")-(\d{4,})\b")
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
-_REQ_DEF = re.compile(r"^#{1,6}\s+(?:\*\*)?((?:REQ|NFR)-\d{4,})\b", re.M)
 
 
 def _normalize_title(text: str) -> str:
@@ -216,14 +215,13 @@ def _rel(root: Path, path: Path) -> str:
 
 
 def _requirement_ids(root: Path) -> set[str]:
-    d = area_path(root, "requisiti")
+    base = area_path(root, "requisiti")
     found: set[str] = set()
-    if d.is_dir():
-        for p in d.glob("*.md"):
-            try:
-                found.update(_REQ_DEF.findall(p.read_text(encoding="utf-8")))
-            except (OSError, UnicodeDecodeError):
-                continue
+    for path in [base / "requisiti.md", *sorted((base / "versioni").glob("*.md"))]:
+        try:
+            found |= requirements.defined_ids(requirements.load_path(path, path.name))
+        except AvtError:
+            continue  # assente, troppo grande o illeggibile: si salta come prima
     return found
 
 

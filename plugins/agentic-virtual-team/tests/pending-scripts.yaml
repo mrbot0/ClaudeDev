@@ -3,8 +3,6 @@ skills/dev-tracking/scripts/plan-drift.py: 1C-4
 skills/dev-tracking/scripts/report-check.py: 1C-4
 skills/overengineering-guardrails/scripts/guardrail-check.py: 1C-4
 skills/induction-method/scripts/induction-notes-check.py: 1C-4
-skills/requirements-elicitation/scripts/req-doc.py: 1C-3
-skills/requirements-elicitation/scripts/req-id.py: 1C-3
 skills/requirements-elicitation/scripts/req-diff.py: 1C-3
 skills/requirements-quality/scripts/req-lint.py: 1C-3
 skills/requirements-quality/scripts/req-coverage.py: 1C-3

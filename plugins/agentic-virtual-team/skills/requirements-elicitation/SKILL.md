@@ -49,8 +49,10 @@ Una richiesta molto piccola (`feature`) ha un solo turno con 3-5 domande e un ag
 ## 4. Scrittura
 
 - Il formato è nel modello `references/template-requisiti.md` (sezioni e campi obbligatori, in quest'ordine).
-- Gli ID si prendono da `req-id.py next`: non inventarli.
+- Gli ID si prendono da `req-id.py next`: non inventarli. Il comando scrive il contatore degli ID e non collide con gli ID scritti a mano nel documento.
 - Criteri di accettazione nella forma Dato/Quando/Allora, con valori concreti.
+- Campo facoltativo `Interfaccia` (`API`, `UI`, `nessuna`) nel requisito funzionale: dice come lo si usa.
+- I termini di dominio si scrivono in corsivo e stanno nel Glossario.
 - Priorità MoSCoW: `Must`, `Should`, `Could`, `Won't`. Le priorità le decide l'utente: se non le ha dette, scrivi lo stato `da chiarire` e chiedi.
 - Fonti nel formato `[S:SRC-0007 p.12]`, solo di fonti che esistono.
 - Stato: `bozza`, `da chiarire`, `approvato`, `rimosso`. Un requisito non si cancella: lo marchi `rimosso` con il motivo.
@@ -86,11 +88,11 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-elicitation/scripts/req-diff.p
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `req-doc.py validate <requisiti.md>` | esito con elenco dei problemi del documento | `SECTION_MISSING`, `ID_DUPLICATE`, `ID_FORMAT`, `NO_ACCEPTANCE_CRITERIA`, `NFR_NOT_MEASURABLE`, `NFR_NO_VERIFICATION` |
-| `req-id.py next REQ\|NFR` | nuovo ID | n/d |
+| `req-doc.py validate <requisiti.md>` | esito con elenco dei problemi del documento | `SECTION_MISSING`, `SECTION_ORDER`, `ID_DUPLICATE`, `ID_FORMAT`, `NO_ACCEPTANCE_CRITERIA`, `NFR_NOT_MEASURABLE`, `NFR_NO_VERIFICATION` |
+| `req-id.py next REQ\|NFR` | nuovo ID; scrive il contatore e lo porta oltre gli ID scritti a mano in `requisiti.md`, quindi non collide mai | `ARGS_INVALID` |
 | `req-diff.py <vN> <vN+1>` | requisiti aggiunti, modificati, rimossi | n/d |
 
-`req-doc.py validate` richiede tutte le sezioni, ID univoci e nel formato, ogni `REQ` con almeno un criterio di accettazione, ogni `NFR` con `Misura` che contiene un numero e un'unità e con `Come si verifica`.
+`req-doc.py validate` richiede tutte le sezioni nell'ordine del modello, ID univoci e nel formato, ogni `REQ` con almeno un criterio di accettazione, ogni `NFR` con `Misura` che contiene un numero e un'unità e con `Come si verifica`.
 
 Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-3). Se uno manca o restituisce `not_run`, dichiaralo nel report: il documento non è validato e non è mai un successo.
 

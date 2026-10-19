@@ -1,0 +1,48 @@
+"""Documenti dei requisiti minimi per i test (formato di 00 §4)."""
+from pathlib import Path
+
+SECTIONS = ["Obiettivi e misure di successo", "Utenti e attori", "Scenari",
+            "Requisiti funzionali", "Requisiti non funzionali", "Vincoli", "Fuori ambito",
+            "Glossario", "Domande aperte"]
+
+EXAMPLE_REQ = """### REQ-0012 — Esportazione degli ordini in CSV
+- **Priorità:** Must            <!-- Must | Should | Could | Won't -->
+- **Attori:** amministratore
+- **Descrizione:** L'amministratore può esportare gli ordini di un intervallo di date in un file CSV.
+- **Criteri di accettazione:**
+  - Dato un intervallo con 3 ordini, quando l'amministratore esporta, allora il file contiene 3 righe più l'intestazione.
+  - Dato un intervallo senza ordini, quando esporta, allora riceve un file con la sola intestazione.
+- **Fonti:** [S:SRC-0007 p.12]
+- **Stato:** approvato           <!-- bozza | da chiarire | approvato | rimosso -->
+"""
+
+EXAMPLE_NFR = """### NFR-0004 — Tempo di risposta dell'elenco ordini
+- **Categoria:** prestazioni     <!-- prestazioni | sicurezza | disponibilità | usabilità | accessibilità | privacy | manutenibilità | portabilità | conformità -->
+- **Misura:** 95° percentile ≤ 300 ms con 50 utenti contemporanei
+- **Come si verifica:** test di carico k6 in staging
+- **Stato:** approvato
+"""
+
+DEFAULT_BODIES = {"Glossario": "- **Ordine:** richiesta di acquisto di un cliente.\n"}
+
+
+def make_requirements(reqs=(EXAMPLE_REQ,), nfrs=(EXAMPLE_NFR,), omit=(), order=None,
+                      bodies=None) -> str:
+    """Documento completo: `reqs` e `nfrs` sono blocchi di testo; `omit` toglie sezioni;
+    `order` è l'elenco dei titoli nell'ordine voluto."""
+    contents = {**DEFAULT_BODIES, **(bodies or {})}
+    contents["Requisiti funzionali"] = "\n".join(reqs)
+    contents["Requisiti non funzionali"] = "\n".join(nfrs)
+    parts = []
+    for title in (order or SECTIONS):
+        if title in omit:
+            continue
+        parts.append(f"## {title}\n\n{contents.get(title, 'Da completare.')}\n")
+    return "# Requisiti\n\n" + "\n".join(parts)
+
+
+def write_requirements(root: Path, text: str, name: str = "requisiti.md") -> Path:
+    path = Path(root) / ".team-memory" / "progetto" / "requisiti" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return path

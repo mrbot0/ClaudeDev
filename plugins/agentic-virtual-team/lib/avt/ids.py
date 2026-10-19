@@ -3,6 +3,7 @@
 import json
 import re
 from pathlib import Path
+from typing import Callable
 
 from avt.errors import AvtError
 from avt.locking import atomic_write_text, file_lock
@@ -30,8 +31,11 @@ def _read_counters(path: Path) -> dict:
     return data
 
 
-def next_id(prefix: str, root: Path) -> str:
-    """Prossimo ID del prefisso (es. DEC-0001); i generali usano la memoria generale."""
+def next_id(prefix: str, root: Path, floor: Callable[[], int] | None = None) -> str:
+    """Prossimo ID del prefisso (es. DEC-0001); i generali usano la memoria generale.
+
+    `floor`, se dato, è chiamato sotto il lock e restituisce il numero più alto già in uso
+    altrove (es. ID scritti a mano): il contatore si porta oltre quel numero."""
     if prefix in PROJECT_PREFIXES:
         counter = area_path(root, "stato", create=True) / "ids.json"
     elif prefix in GENERAL_PREFIXES:
@@ -40,7 +44,7 @@ def next_id(prefix: str, root: Path) -> str:
         raise AvtError("PREFIX_UNKNOWN", f"Prefisso di ID sconosciuto: {prefix}")
     with file_lock(counter):
         data = _read_counters(counter)
-        number = data.get(prefix, 0) + 1
+        number = max(data.get(prefix, 0), floor() if floor else 0) + 1
         data[prefix] = number
         atomic_write_text(counter, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     return f"{prefix}-{number:04d}"
