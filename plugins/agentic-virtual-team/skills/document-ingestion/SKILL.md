@@ -121,7 +121,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/untrusted-content/scripts/injection-scan.py
 | Script | Comando | Cosa fa | Codici |
 |---|---|---|---|
 | `ingest.py` | `<file o cartella> [--group-size N]` | fonti create, file saltati, illeggibili, sostituiti e rimanenti | `FORMAT_UNSUPPORTED`, `LIB_MISSING` (indica la libreria), `PASSWORD_PROTECTED`, `ARCHIVE_LIMIT`, `FILE_DAMAGED`, `FILE_TOO_LARGE`, `UNSAFE_XML`, `TRUNCATED`, `ENCODING_GUESSED`, `SYMLINK_SKIPPED`, `INJECTION_SUSPECT`, `PII_FOUND`, `STATE_CORRUPT`, `INGEST_ERROR`, `PATH_NOT_FOUND` |
-| `hash.py` | `<file...>` | impronte e file già letti | n/d |
-| `completeness.py` | `--source SRC-n` | pagine/fogli estratti, quota di pagine vuote, pagine per OCR o visione | `INCOMPLETE` |
+| `hash.py` | `<file...>` | impronta SHA-256 di ogni file e `already_read` (ID della fonte attiva con la stessa impronta, altrimenti `null`) | `PATH_NOT_FOUND` |
+| `completeness.py` | `--source SRC-n` | `pages_total`, `pages_extracted`, `empty_ratio`, `needs_ocr_or_vision` | `INCOMPLETE`, `SOURCE_NOT_FOUND` |
 
-`hash.py` e `completeness.py` possono non essere ancora disponibili (sono in consegna nel piano 1C-2). Se uno script manca o restituisce `not_run`, dichiara nel report quali file non sono stati convertiti o controllati: non è mai un successo.
+Regola di completezza: una pagina, un foglio o una slide è vuota se il suo testo, tolti ancore e titolo, ha meno di 20 caratteri non spazi (di un foglio contano i soli valori delle celle). `completeness.py` dà `INCOMPLETE` (`fail`) se `pages_extracted < pages_total` (salvo che le pagine in `ocr_pages` o `vision_pages` coprano quelle mancanti) oppure se una pagina vuota non è in `ocr_pages` né in `vision_pages` (numeri di pagina o di slide, o nomi di foglio); una fonte `unreadable` dà `INCOMPLETE` con il motivo, una fonte inesistente `SOURCE_NOT_FOUND`. Lo script non scrive nulla. Se uno script restituisce `not_run` o `error`, dichiara nel report quali file non sono stati convertiti o controllati: non è mai un successo.
