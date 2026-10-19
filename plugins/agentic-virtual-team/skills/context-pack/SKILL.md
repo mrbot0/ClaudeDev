@@ -88,6 +88,8 @@ Controlli, tutti con esito `fail`:
 | `DECISION_NOT_ACTIVE` | una `DEC`, `RUL` o `ADR` citata nella bozza non è attiva |
 | `VERSION_INVALID` | N non è la versione più alta esistente più uno |
 
+Altri codici: `DRAFT_INVALID` (blocco recintato non chiuso, `affected_agents` o `delta_summary` del tipo sbagliato), `PACK_INVALID` (il pacchetto assemblato non ha esattamente le otto sezioni: nulla scritto) e, come avvisi, `INDEX_MISSING` (indice del codice assente) e `CONTRACT_TOO_LARGE` (contratto oltre 1 MB: solo elencato, non incluso). I contratti che sono collegamenti simbolici si saltano.
+
 Pubblica solo con esito `pass`; l'uscita ha `id`, `path` e `version`. Poi annuncia la versione nel `summary` "tramite il manager" (vedi il delta).
 
 ## Fette per agente
@@ -101,6 +103,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/slice.py" --root "${CL
 La fetta si compone dall'ultimo pacchetto, a blocchi interi, in quest'ordine: `Contratti`, `Decisioni approvate`, `Vincoli`, `Indice del codice` (con i file del task, quelli che li importano e quelli che essi importano, presi dall'indice completo; i file del task vengono dalla wave se `--task` è un task di wave), `Glossario`, `Sintesi del progetto`, `Domande aperte`, `Contraddizioni`. I blocchi si aggiungono finché la stima dei token (caratteri / 4, per eccesso) resta entro il tetto; dal primo che non entra in poi il resto è tagliato. Quindi si taglia nell'ordine inverso: prima contraddizioni, domande e sintesi, poi il glossario, poi il codice più vicino al task; contratti e decisioni restano per ultimi.
 
 L'uscita ha `context_version`, `tokens`, `included`, `omitted` e `slice` (il testo): non si scrive nessun file. `memory.py read-slice` usa la stessa funzione e restituisce anche `slice` e `tokens`.
+
+`--task` deve avere la forma `Wnn-Tnn` (altrimenti `ARGS_INVALID`) e stare nella wave (`TASK_NOT_FOUND`); `--max-tokens` sotto 1 dà `MAX_TOKENS_INVALID`.
 
 Se `Contratti` e `Decisioni approvate` da soli superano il tetto (`SLICE_TOO_LARGE`), non tagliare a caso: segnala al responsabile che il task va diviso.
 

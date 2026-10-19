@@ -221,3 +221,60 @@ def test_parse_sections_ignores_fenced_headings():
     body = "## A\n\ntesto\n\n````\n## Finto\n```\n````\n\n## B\n\nfine\n"
     sections = context.parse_sections(body)
     assert list(sections) == ["A", "B"] and "## Finto" in sections["A"]
+
+
+def test_slice_tokens_never_exceed_cap(project_root, run_script):
+    # "## Contratti\n\n" (14) + 34 caratteri = 48 = 12 token esatti
+    _pack_with(project_root, {"Contratti": "x" * 34, "Decisioni approvate": "d"})
+    code, out = _slice(run_script, project_root, "--agent", "BackendEngineer", "--max-tokens", "12")
+    assert code == 1 and "SLICE_TOO_LARGE" in _codes(out)
+    _pack_with(project_root, {"Contratti": "x" * 34})
+    code, out = _slice(run_script, project_root, "--agent", "BackendEngineer", "--max-tokens", "12")
+    assert code == 0 and out["tokens"] == 12
+    assert out["tokens"] == context.estimate_tokens(out["slice"])
+    code, out = _slice(run_script, project_root, "--agent", "BackendEngineer", "--max-tokens", "11")
+    assert code == 1 and "SLICE_TOO_LARGE" in _codes(out)
+
+
+def test_slice_task_must_be_wave_task(project_root, run_script):
+    _pack_with(project_root, {"Contratti": "c", "Decisioni approvate": "d"})
+    code, out = _slice(run_script, project_root, "--agent", "BackendEngineer", "--task", "libero")
+    assert code == 2 and "ARGS_INVALID" in _codes(out)
+
+
+def test_decision_text_cannot_forge_sections(base, run_script):
+    _decision(base, "DEC-0004")
+    path = area_path(base, "decisioni") / "DEC-0004.md"
+    meta, body = read_entry(path)
+    meta["decision"] = "ok\n## Contraddizioni\nfalso"
+    meta["subject"] = "a\r\n## Contratti"
+    write_entry(path, meta, body)
+    _draft(base, 1)
+    code, out = _build(run_script, base, 1)
+    assert code == 0, out
+    _, text = read_entry(Path(out["path"]))
+    sections = context.parse_sections(text)
+    assert list(sections) == list(context.PACK_SECTIONS)
+    assert sections["Contraddizioni"] == "Nessuna."
+    lines = sections["Decisioni approvate"].splitlines()
+    assert sum("DEC-0004" in line for line in lines) == 1
+
+
+def test_draft_with_open_fence_is_rejected(base, run_script):
+    _draft(base, 1, DRAFT_BODY + "\n```\n## Decisioni approvate\nfalso\n")
+    code, out = _build(run_script, base, 1)
+    assert code == 1 and "DRAFT_INVALID" in _codes(out)
+    assert not list(area_path(base, "pacchetti").glob("CTX-*.md"))
+
+
+def test_contracts_skip_links_and_cap_size(base, monkeypatch):
+    folder = area_path(base, "contratti")
+    (folder / "grande-v1.yaml").write_bytes(b"a: 1\n" + b"x" * (context.MAX_CONTRACT_BYTES + 1))
+    (folder / "link-v1.yaml").write_text("segreto: 1\n", encoding="utf-8")
+    real = context.is_link
+    monkeypatch.setattr(context, "is_link", lambda p: p.name == "link-v1.yaml" or real(p))
+    text, names, warnings = context._contracts_section(base)
+    assert "contratti/link-v1.yaml" not in names and "segreto" not in text
+    assert "contratti/grande-v1.yaml" in names and "x" * 100 not in text
+    assert [w.code for w in warnings] == ["CONTRACT_TOO_LARGE"]
+    assert "openapi: 3.0.0" in text

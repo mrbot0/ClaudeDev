@@ -6,6 +6,7 @@ from avt import agents, clock, config, repoindex, scheduler, sources, waves
 from avt.entries import find_entry, read_entry, validate_entry, write_entry
 from avt.errors import AvtError
 from avt.ids import next_id
+from avt.links import is_link
 from avt.locking import file_lock
 from avt.paths import area_path
 from avt.result import Detail
@@ -24,6 +25,8 @@ _FENCE = re.compile(r"^(`{3,}|~{3,})")
 _DECISION_REF = re.compile(r"\b(?:DEC|RUL|ADR)-\d{4,}\b")
 _TASK_ID = re.compile(r"^(W\d{2,})-T\d{2,}$")
 _BUILT_FROM_KEYS = ("sources", "decisions", "adr", "contracts")
+_CONTROL = re.compile("[" + "".join(map(chr, [*range(0x20), *range(0x7f, 0xa0), 0x2028, 0x2029])) + "]+")
+MAX_CONTRACT_BYTES = 1024 * 1024
 
 
 def estimate_tokens(text: str) -> int:
@@ -31,9 +34,9 @@ def estimate_tokens(text: str) -> int:
     return -(-len(text) // 4)
 
 
-def parse_sections(body: str) -> dict[str, str]:
-    """Titolo → testo delle sezioni `## ` del corpo; i titoli dentro i blocchi recintati non contano."""
-    sections: dict[str, list[str]] = {}
+def _split_sections(body: str) -> tuple[list[tuple[str, list[str]]], bool]:
+    """(titolo, righe) di ogni sezione `## ` in ordine, e se un blocco recintato resta aperto."""
+    found: list[tuple[str, list[str]]] = []
     current: list[str] | None = None
     fence: str | None = None
     for line in body.splitlines():
@@ -45,11 +48,25 @@ def parse_sections(body: str) -> dict[str, str]:
                 and not line.strip(fence[0]):
             fence = None
         if fence is None and not m and line.startswith("## "):
-            current = sections.setdefault(line[3:].strip(), [])
+            current = []
+            found.append((line[3:].strip(), current))
             continue
         if current is not None:
             current.append(line)
-    return {name: "\n".join(lines).strip("\n").strip() for name, lines in sections.items()}
+    return found, fence is not None
+
+
+def parse_sections(body: str) -> dict[str, str]:
+    """Titolo → testo delle sezioni `## ` del corpo; i titoli dentro i blocchi recintati non contano."""
+    merged: dict[str, list[str]] = {}
+    for name, lines in _split_sections(body)[0]:
+        merged.setdefault(name, []).extend(lines)
+    return {name: "\n".join(lines).strip("\n").strip() for name, lines in merged.items()}
+
+
+def _oneline(value) -> str:
+    """Testo su una riga sola: a capo e caratteri di controllo diventano spazi."""
+    return " ".join(_CONTROL.sub(" ", str(value if value is not None else "")).split())
 
 
 def _fence_for(text: str) -> str:
@@ -106,7 +123,7 @@ def _decisions_section(root: Path) -> tuple[str, list[str]]:
             if meta.get("status") != "active":
                 continue
             what = meta.get("decision") if meta.get("type") == "decision" else meta.get("ruling")
-            lines.append(f"- {path.stem} — {meta.get('subject', '')}: {what or ''}")
+            lines.append(f"- {path.stem} — {_oneline(meta.get('subject'))}: {_oneline(what)}")
             found.append(path.stem)
     return "\n".join(lines), found
 
@@ -125,16 +142,25 @@ def _adr_ids(root: Path) -> list[str]:
     return out
 
 
-def _contracts_section(root: Path) -> tuple[str, list[str]]:
+def _contracts_section(root: Path) -> tuple[str, list[str], list[Detail]]:
     folder = area_path(root, "contratti")
-    blocks, names = [], []
+    blocks, names, warnings = [], [], []
     if folder.is_dir():
-        for path in sorted(p for p in folder.iterdir() if p.is_file()):
+        base = folder.resolve()
+        for path in sorted(folder.iterdir()):
+            if is_link(path) or not path.is_file() or not path.resolve().is_relative_to(base):
+                continue
+            label = _oneline(path.name)
+            names.append(f"contratti/{label}")
+            if path.stat().st_size > MAX_CONTRACT_BYTES:
+                blocks.append(f"### {label}\n\n(file oltre 1 MB: solo elencato, non incluso)")
+                warnings.append(Detail("CONTRACT_TOO_LARGE", "warning",
+                                       "Contratto oltre 1 MB: solo elencato", f"contratti/{label}"))
+                continue
             text = path.read_bytes().decode("utf-8", errors="replace").strip("\n")
             fence = _fence_for(text)
-            blocks.append(f"### {path.name}\n\n{fence}\n{text}\n{fence}")
-            names.append(f"contratti/{path.name}")
-    return "\n\n".join(blocks), names
+            blocks.append(f"### {label}\n\n{fence}\n{text}\n{fence}")
+    return "\n\n".join(blocks), names, warnings
 
 
 def _index_section(root: Path) -> tuple[str, str | None, list[Detail]]:
@@ -144,7 +170,7 @@ def _index_section(root: Path) -> tuple[str, str | None, list[Detail]]:
                 [Detail("INDEX_MISSING", "warning", "Indice del codice assente: sezione vuota")])
     folders: dict[str, list[int]] = {}
     for name, entry in index["files"].items():
-        top = name.split("/", 1)[0] + "/" if "/" in name else "(radice)"
+        top = _oneline(name.split("/", 1)[0]) + "/" if "/" in name else "(radice)"
         count = folders.setdefault(top, [0, 0])
         count[0] += 1
         count[1] += len(entry.get("symbols") or [])
@@ -155,7 +181,10 @@ def _index_section(root: Path) -> tuple[str, str | None, list[Detail]]:
 
 def _check_draft(root: Path, meta: dict, body: str) -> tuple[dict[str, str], list[str], list[Detail]]:
     sections = parse_sections(body)
-    problems = [_fail("SECTION_MISSING", f"Sezione mancante nella bozza: {name}", name)
+    problems = []
+    if _split_sections(body)[1]:
+        problems.append(_fail("DRAFT_INVALID", "Bozza con un blocco recintato non chiuso"))
+    problems += [_fail("SECTION_MISSING", f"Sezione mancante nella bozza: {name}", name)
                 for name in DRAFT_SECTIONS if name not in sections]
     cited: list[str] = []
     for src_id, anchor in sources.parse_citations(body):
@@ -207,8 +236,9 @@ def build_pack(root: Path, version: int) -> tuple[str, list[Detail]]:
         if problems:
             raise CheckFailed(problems)
         decisions_text, decisions = _decisions_section(root)
-        contracts_text, contracts = _contracts_section(root)
+        contracts_text, contracts, contract_warnings = _contracts_section(root)
         index_text, commit, warnings = _index_section(root)
+        warnings = contract_warnings + warnings
         sections = dict(sections, **{
             "Decisioni approvate": decisions_text or "Nessuna decisione attiva.",
             "Contratti": contracts_text or "Nessun contratto.",
@@ -228,6 +258,10 @@ def build_pack(root: Path, version: int) -> tuple[str, list[Detail]]:
         if invalid:
             raise CheckFailed(invalid)
         text = "".join(f"## {name}\n\n{sections[name]}\n\n" for name in PACK_SECTIONS)
+        found, open_fence = _split_sections(text)
+        if open_fence or tuple(n for n, _ in found) != PACK_SECTIONS:
+            raise CheckFailed([_fail("PACK_INVALID", "Il pacchetto assemblato non ha esattamente "
+                                     "le otto sezioni attese: nulla scritto")])
         write_entry(folder / f"{pack_id}.md", front, text.rstrip("\n") + "\n")
     return pack_id, warnings
 
@@ -253,9 +287,11 @@ def slice_cap(root: Path, max_tokens: int | None) -> int:
 
 
 def _task_files(root: Path, task: str | None) -> list[str]:
-    m = _TASK_ID.match(task) if task else None
-    if not m:
+    if not task:
         return []
+    m = _TASK_ID.match(task)
+    if not m:
+        raise AvtError("ARGS_INVALID", f"--task deve essere un task di wave (Wnn-Tnn): {task!r}")
     wave = waves.parse_wave(waves.find_wave(root, m.group(1)))
     if task not in wave.tasks:
         raise AvtError("TASK_NOT_FOUND", f"Il task {task} non è nella wave {m.group(1)}",
@@ -307,9 +343,7 @@ def make_slice(root: Path, agent: str, task: str | None, max_tokens: int | None)
         else:
             omitted = [n for n, _ in blocks[position:]]
             break
-    text = "\n\n".join(kept)
-    if text:
-        text += "\n"
+    text = "\n\n".join(kept)  # lo stesso testo la cui stima ha ammesso i blocchi
     return {"context_version": pack[1]["version"], "tokens": estimate_tokens(text),
             "included": included, "omitted": omitted, "slice": text}
 
