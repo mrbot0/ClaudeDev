@@ -41,8 +41,8 @@ _REST = r'(?P<arrow>->)|(?P<punct>[(){},=;])|(?P<word>(?:(?!->)[^\s"(){},=;])+)'
 _RX = {
     "mermaid": re.compile(r"(?P<title>^[ \t]*title\b[^\n]*)|(?P<comment>%%[^\n]*)|"
                           + _STR + "|" + _REST, re.M),
-    "structurizr": re.compile(r"(?P<bcomment>(?s:/\*.*?(?:\*/|\Z)))|(?P<comment>(?://|#)[^\n]*)|"
-                              + _STR + "|" + _REST),
+    "structurizr": re.compile(r"(?P<bcomment>(?s:/\*.*?(?:\*/|\Z)))|(?P<comment>^[ \t]*(?://|#)[^\n]*)|"
+                              + _STR + "|" + _REST, re.M),
 }
 
 
@@ -66,6 +66,7 @@ class Model:
     problems: list[Detail]
     duplicates: list[tuple[str, int]] = field(default_factory=list)
     where: str = ""
+    boundaries: set[str] = field(default_factory=set)
 
 
 def _unique(items):
@@ -83,7 +84,9 @@ class _Builder:
         self.relations: list[tuple[str, str, int]] = []
         self.problems: list[Detail] = []
         self.duplicates: list[tuple[str, int]] = []
-        self.stack: list[tuple[int, str | None]] = []  # (riga di apertura, elemento che contiene)
+        # (riga di apertura, elemento che contiene, elemento il cui blocco è aperto qui)
+        self.stack: list[tuple[int, str | None, str | None]] = []
+        self.boundaries: set[str] = set()
         self.skip = 0
 
     def err(self, line: int, message: str) -> None:
@@ -93,16 +96,22 @@ class _Builder:
     def current(self) -> str | None:
         return self.stack[-1][1] if self.stack else None
 
-    def add_element(self, alias, kind, label, external, tags, texts, line) -> None:
+    @property
+    def owner(self) -> str | None:
+        return self.stack[-1][2] if self.stack else None
+
+    def add_element(self, alias, kind, label, external, tags, texts, line) -> bool:
+        """True se l'elemento è nuovo; un alias ripetuto resta registrato in `duplicates`."""
         if not alias:
             self.err(line, "alias dell'elemento mancante")
-            return
-        if alias in self.elements:
+            return False
+        if alias in self.elements or alias in self.boundaries:
             self.duplicates.append((alias, line))
-            return
+            return False
         tags = _unique(tags)
         reqs = _unique(m for t in [*texts, *tags] for m in REQ_ID.findall(t))
         self.elements[alias] = Element(alias, kind, label, external, self.current, tags, reqs, line)
+        return True
 
     # --- tokenizzatore -------------------------------------------------------------------
     def tokenize(self, text: str) -> list[tuple[str, str, int]]:
@@ -137,10 +146,12 @@ class _Builder:
             info = ("block", None)
         kind, alias = info
         if kind == "skip":
-            self.stack.append((line, self.current))
+            self.stack.append((line, self.current, None))
             self.skip = 1
+        elif kind in ("element", "dup"):
+            self.stack.append((line, alias, alias if kind == "element" else None))
         else:
-            self.stack.append((line, alias if kind == "element" else self.current))
+            self.stack.append((line, self.current, None))
 
     def close_block(self, line: int) -> None:
         if self.skip:
@@ -183,7 +194,7 @@ class _Builder:
             else:
                 cur.append(tok)
         flush()
-        for opened, _ in self.stack:
+        for opened, _, _ in self.stack:
             self.err(opened, "graffa non chiusa")
 
     # --- Mermaid -------------------------------------------------------------------------
@@ -238,10 +249,16 @@ class _Builder:
             if kind is None:
                 if not alias:
                     self.err(line, "alias del confine mancante")
+                elif alias in self.elements or alias in self.boundaries:
+                    self.duplicates.append((alias, line))
+                else:
+                    self.boundaries.add(alias)
                 return ("boundary", None)
-            self.add_element(alias, kind, label, external, _split_tags(named.get("$tags", "")),
-                             [*pos[1:], *named.values()], line)
-            return ("element", alias) if name in _MM_BOUNDARIES and alias else None
+            added = self.add_element(alias, kind, label, external, _split_tags(named.get("$tags", "")),
+                                     [*pos[1:], *named.values()], line)
+            if name in _MM_BOUNDARIES and alias:
+                return ("element" if added else "dup", alias)
+            return None
         if _MM_REL.match(name):
             if len(pos) < 2 or not pos[0] or not pos[1]:
                 self.err(line, f"{name}: servono almeno due alias")
@@ -268,7 +285,7 @@ class _Builder:
                 self.err(line, "relazione senza elemento di arrivo")
                 return None
             self.relations.append((src, toks[i + 1][1], line))
-            return None
+            return ("relation", None)  # un blocco proprio della relazione non tocca gli elementi
         if kinds[0] != "word":
             self.err(line, f"istruzione non riconosciuta: {toks[0][1]!r}")
             return None
@@ -284,7 +301,7 @@ class _Builder:
             return ("skip", None)
         if word in _DSL_BLOCKS:
             return ("block", None)
-        cur = self.elements.get(self.current or "")
+        cur = self.elements.get(self.owner or "")
         if word == "tags":
             if cur:
                 for s in strings:
@@ -310,9 +327,22 @@ class _Builder:
         tag_index = 3 if kind in ("container", "component") else 2
         tags = _split_tags(strings[tag_index]) if len(strings) > tag_index else []
         alias = alias or label
-        self.add_element(alias, kind, label, any(t.lower() == "external" for t in tags), tags,
-                         strings[1:], line)
-        return ("element", alias) if alias else ("block", None)
+        added = self.add_element(alias, kind, label, any(t.lower() == "external" for t in tags), tags,
+                                 strings[1:], line)
+        if not alias:
+            return ("block", None)
+        return ("element" if added else "dup", alias)
+
+
+MAX_PROBLEMS = 100
+
+
+def _cap(problems: list[Detail], where: str) -> list[Detail]:
+    if len(problems) <= MAX_PROBLEMS:
+        return problems
+    rest = len(problems) - MAX_PROBLEMS
+    return problems[:MAX_PROBLEMS] + [Detail("PARSE_ERROR", "error",
+                                             f"altri {rest} problemi non mostrati", where)]
 
 
 def parse_text(text: str, fmt: str, where: str) -> Model:
@@ -325,11 +355,12 @@ def parse_text(text: str, fmt: str, where: str) -> Model:
         if not toks or toks[0][0] != "word" or toks[0][1] not in _HEADERS:
             b.err(toks[0][2] if toks else 1,
                   "intestazione C4 mancante (C4Context, C4Container o C4Component)")
-            return Model(fmt, {}, [], b.problems, where=where)
+            return Model(fmt, {}, [], _cap(b.problems, where), where=where)
         b.run(toks[1:], b.mermaid_unit)
     else:
         b.run(toks, b.dsl_unit)
-    return Model(fmt, b.elements, b.relations, b.problems, b.duplicates, where)
+    return Model(fmt, b.elements, b.relations, _cap(b.problems, where), b.duplicates, where,
+                 b.boundaries)
 
 
 def load(root: Path, arg: str) -> Model:
@@ -350,7 +381,8 @@ def load(root: Path, arg: str) -> Model:
                            f"{arg} supera {MAX_INPUT_BYTES} byte: non viene letto", status="fail")
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
-        raise AvtError("MODEL_UNREADABLE", f"Modello illeggibile: {arg} ({exc})", status="fail")
+        raise AvtError("MODEL_UNREADABLE", f"Modello illeggibile: {arg} ({exc})",
+                       status="fail") from exc
     return parse_text(text, fmt, arg)
 
 
@@ -362,7 +394,7 @@ def check(model: Model) -> list[Detail]:
                           f"{model.where}:{line}"))
     for src, dst, line in model.relations:
         for alias in (src, dst):
-            if alias not in model.elements:
+            if alias not in model.elements and alias not in model.boundaries:
                 out.append(Detail("ELEMENT_UNDEFINED", "error",
                                   f"Relazione verso un elemento non definito: {alias}",
                                   f"{model.where}:{line}"))

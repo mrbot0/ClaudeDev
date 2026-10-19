@@ -145,3 +145,49 @@ def test_cli_validate(run_script, project_root):
     (project_root / "g.mmd").write_text('C4Context\nRel(a, b, "x")\n', encoding="utf-8")
     code, out = run_script(SCRIPT, "--root", str(project_root), "g.mmd")
     assert code == 1 and {d["code"] for d in out["details"]} == {"ELEMENT_UNDEFINED"}
+
+
+def test_dsl_relationship_block_does_not_touch_elements():
+    text = ('workspace {\n model {\n  u = person "U"\n  s = softwareSystem "S" {\n   tags "a"\n'
+            '   g = container "G"\n  }\n  u -> s "x" {\n   tags "t"\n   description "REQ-0001"\n  }\n'
+            '  group "gr" {\n   tags "zz"\n  }\n }\n}\n')
+    m = archmodel.parse_text(text, "structurizr", "m.dsl")
+    assert archmodel.check(m) == [] and len(m.relations) == 1
+    assert m.elements["s"].tags == ["a"] and m.elements["s"].requirements == []
+    assert m.elements["u"].tags == []
+
+
+def test_dsl_duplicate_block_does_not_mutate_first():
+    text = 'workspace { model { a = person "A" { tags "x" }\n a = person "B" { tags "y" } } }'
+    m = archmodel.parse_text(text, "structurizr", "m.dsl")
+    assert m.elements["a"].tags == ["x"] and codes(m) == ["ELEMENT_DUPLICATE"]
+
+
+def test_dsl_inline_styles_with_colour():
+    text = ('workspace { model { a = person "A" }\n views{styles{ element "P" { background #08427b } }}'
+            ' }\n  # commento\n')
+    m = archmodel.parse_text(text, "structurizr", "m.dsl")
+    assert archmodel.check(m) == [] and set(m.elements) == {"a"}
+
+
+def test_generic_boundary():
+    ok = 'C4Context\nEnterprise_Boundary(e, "E") {\n Person(p, "P")\n}\nRel(p, e, "x")\n'
+    m = archmodel.parse_text(ok, "mermaid", "m.mmd")
+    assert archmodel.check(m) == [] and m.elements["p"].parent is None
+    dup = 'C4Context\nBoundary(e, "E") {\n}\nBoundary(e, "F") {\n}\nPerson(e, "P")\n'
+    d = archmodel.check(archmodel.parse_text(dup, "mermaid", "m.mmd"))
+    assert [x.code for x in d] == ["ELEMENT_DUPLICATE"] * 2
+
+
+def test_crlf_and_bom():
+    text = "\ufeff" + MERMAID.replace("\n", "\r\n")
+    m = archmodel.parse_text(text, "mermaid", "m.mmd")
+    assert archmodel.check(m) == [] and len(m.elements) == 5
+    d = DSL.replace("\n", "\r\n")
+    assert archmodel.check(archmodel.parse_text("\ufeff" + d, "structurizr", "m.dsl")) == []
+
+
+def test_problem_cap():
+    text = "C4Context\n" + "Foo(a)\n" * 500
+    m = archmodel.parse_text(text, "mermaid", "m.mmd")
+    assert len(m.problems) == 101 and "400" in m.problems[-1].message
