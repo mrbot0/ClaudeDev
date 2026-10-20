@@ -1,8 +1,8 @@
-# Agentic Virtual Team (fasi 1A, 1B, 1C-1 e 1C-2)
+# Agentic Virtual Team (fasi 1A, 1B, 1C-1, 1C-2 e 1C-3)
 
 ## Scopo
 
-Plugin `agentic-virtual-team` (sigla AVT). Fase 1A: fondamenta, cioè una libreria Python (`lib/avt`) e sette script a riga di comando che gestiscono memoria condivisa, prenotazione dei file, avanzamento, registro delle ondate, scheduler, scelta del modello e approvazioni dell'utente. Fase 1B: 26 agenti, 44 skill, 15 comandi e un hook di livello 1. Fase 1C-1: nove script del manager (profilo dei flussi, gate di fase, validazione dei piani di assegnazione, controllo dei contratti, brief e pacchetto di revisione dei task, instradamento dei revisori, gate di uscita della wave, budget). Fase 1C-2: 22 script di contesto e conoscenza (lettura e controllo dei documenti, registro delle ricerche, intake, indice del codice, pacchetti di contesto con fette e delta, diario delle decisioni, lezioni, metriche del team). Gli script non usano rete né input interattivo e scrivono solo nei comandi di scrittura espliciti.
+Plugin `agentic-virtual-team` (sigla AVT). Fase 1A: fondamenta, cioè una libreria Python (`lib/avt`) e sette script a riga di comando che gestiscono memoria condivisa, prenotazione dei file, avanzamento, registro delle ondate, scheduler, scelta del modello e approvazioni dell'utente. Fase 1B: 26 agenti, 44 skill, 15 comandi e un hook di livello 1. Fase 1C-1: nove script del manager (profilo dei flussi, gate di fase, validazione dei piani di assegnazione, controllo dei contratti, brief e pacchetto di revisione dei task, instradamento dei revisori, gate di uscita della wave, budget). Fase 1C-2: 22 script di contesto e conoscenza (lettura e controllo dei documenti, registro delle ricerche, intake, indice del codice, pacchetti di contesto con fette e delta, diario delle decisioni, lezioni, metriche del team). Fase 1C-3: 17 script di prodotto, architettura e pianificazione delle wave (documento dei requisiti, modello C4, ADR, contratti OpenAPI, grafo e dimensione delle wave). Gli script non usano rete né input interattivo e scrivono solo nei comandi di scrittura espliciti.
 
 Ogni script stampa su stdout **un solo** JSON con `tool`, `version`, `status`, `summary`, `details`, `duration_ms`. `status` è `pass` | `fail` | `error` | `not_run` con codici di uscita 0 | 1 | 2 | 3. Senza argomenti, o senza radice del progetto, lo script risponde con codice 2 e `ARGS_INVALID` / `ROOT_MISSING`.
 
@@ -12,7 +12,7 @@ Ogni script stampa su stdout **un solo** JSON con `tool`, `version`, `status`, `
 .claude-plugin/plugin.json   manifest del plugin
 agents/                      26 agenti
 hooks/hooks.json             hook di livello 1 (PostToolUse)
-tests/pending-scripts.yaml   script citati dalle skill e previsti nei piani 1C-3 e 1C-4
+tests/pending-scripts.yaml   script citati dalle skill e previsti nel piano 1C-4
 lib/avt/                     libreria condivisa (orario, ID, lock, percorsi, risultati, ...)
 skills/<skill>/scripts/      script a riga di comando
 tests/                       test pytest (pythonpath = lib, da pytest.ini nella radice del repository)
@@ -84,6 +84,48 @@ I 22 script seguenti si lanciano con `--root` prima del sottocomando, nella form
 | `skills/project-reporting/scripts/report-check.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/project-reporting/scripts/report-check.py" --root "${CLAUDE_PROJECT_DIR}" check messaggio.md --kind approval` | controlla un messaggio all'utente (`approval`, `notification`, `status`) |
 | `skills/team-evaluation/scripts/metrics.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/team-evaluation/scripts/metrics.py" --root "${CLAUDE_PROJECT_DIR}" --wave W01` | metriche per agente e modello |
 | `skills/team-evaluation/scripts/attribute-escapes.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/team-evaluation/scripts/attribute-escapes.py" --root "${CLAUDE_PROJECT_DIR}" --defects difetti.json` | attribuisce i difetti sfuggiti a sviluppatori e revisori |
+
+### Script di prodotto, architettura e wave (fase 1C-3)
+
+I 17 script seguenti (19 righe, perché `adr.py` ha tre sottocomandi) si lanciano con `--root` prima del sottocomando, nella forma esatta riportata. Scrivono file solo `req-id.py next` (contatore degli ID) e `adr.py new|supersede`; gli altri leggono e basta. I percorsi sono relativi alla radice del progetto oppure assoluti; i nomi di file sono esempi.
+
+| Script | Esempio | Che cosa fa |
+|---|---|---|
+| `skills/requirements-elicitation/scripts/req-doc.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-elicitation/scripts/req-doc.py" --root "${CLAUDE_PROJECT_DIR}" validate progetto/requisiti/requisiti.md` | controlla sezioni, ID, criteri di accettazione e misure del documento dei requisiti |
+| `skills/requirements-elicitation/scripts/req-id.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-elicitation/scripts/req-id.py" --root "${CLAUDE_PROJECT_DIR}" next REQ` | assegna il prossimo ID (`REQ` o `NFR`), oltre quelli già scritti nel documento; scrive il contatore |
+| `skills/requirements-elicitation/scripts/req-diff.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-elicitation/scripts/req-diff.py" --root "${CLAUDE_PROJECT_DIR}" 1 corrente` | requisiti aggiunti, rimossi e modificati tra due versioni (`N`, `corrente` o percorso) |
+| `skills/requirements-quality/scripts/req-lint.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-quality/scripts/req-lint.py" --root "${CLAUDE_PROJECT_DIR}" progetto/requisiti/requisiti.md` | TBD, verbi deboli, termini ambigui, numeri senza unità |
+| `skills/requirements-quality/scripts/req-coverage.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-quality/scripts/req-coverage.py" --root "${CLAUDE_PROJECT_DIR}" progetto/requisiti/requisiti.md --tags pii,payments` | categorie di NFR richieste dal tipo di progetto (`--tags`: `pii`, `payments`, `security`, `hot_path`, `ui`, `porting`) |
+| `skills/requirements-quality/scripts/req-refs.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-quality/scripts/req-refs.py" --root "${CLAUDE_PROJECT_DIR}" progetto/requisiti/requisiti.md` | ID citati ma non definiti, termini in corsivo fuori dal glossario |
+| `skills/requirements-quality/scripts/req-dup.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-quality/scripts/req-dup.py" --root "${CLAUDE_PROJECT_DIR}" progetto/requisiti/requisiti.md --threshold 0.8` | coppie di requisiti quasi uguali (soglia in `(0, 1]`, predefinita `requirements.duplicate_threshold` = 0,80) |
+| `skills/architecture-design/scripts/arch-model-validate.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/arch-model-validate.py" --root "${CLAUDE_PROJECT_DIR}" progetto/architettura/modello.mmd` | legge il modello C4 (Mermaid `.mmd` o Structurizr `.dsl`) e ne controlla alias e relazioni |
+| `skills/architecture-design/scripts/trace-matrix.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/trace-matrix.py" --root "${CLAUDE_PROJECT_DIR}" --requirements progetto/requisiti/requisiti.md --model progetto/architettura/modello.mmd` | matrice requisiti-componenti; requisiti scoperti e componenti orfani |
+| `skills/architecture-design/scripts/adr.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/adr.py" --root "${CLAUDE_PROJECT_DIR}" new --title "Monolite modulare" --requirements REQ-0014,NFR-0004` | scrive `progetto/adr/ADR-nnnn.md` in stato `proposed` |
+| `skills/architecture-design/scripts/adr.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/adr.py" --root "${CLAUDE_PROJECT_DIR}" list` | elenca gli ADR con stato, requisiti e sostituzioni |
+| `skills/architecture-design/scripts/adr.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/adr.py" --root "${CLAUDE_PROJECT_DIR}" supersede ADR-0001 --by ADR-0005` | il vecchio ADR diventa `superseded`, il nuovo (ancora `proposed`) riceve `supersedes` |
+| `skills/architecture-design/scripts/options-score.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/options-score.py" --root "${CLAUDE_PROJECT_DIR}" --options alternative.yaml --weights pesi.yaml` | punteggio pesato delle alternative (pesi sommati a 1, valutazioni 1-5 motivate) |
+| `skills/api-design/scripts/openapi-lint.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/openapi-lint.py" --root "${CLAUDE_PROJECT_DIR}" contratti/api.yaml --engine auto` | controlla il contratto OpenAPI; `--engine auto\|internal\|spectral` |
+| `skills/api-design/scripts/api-breaking.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/api-breaking.py" --root "${CLAUDE_PROJECT_DIR}" contratti/api-v1.yaml contratti/api-v2.yaml --engine auto` | modifiche incompatibili tra due contratti; `--engine auto\|internal\|oasdiff` |
+| `skills/api-design/scripts/api-trace.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/api-trace.py" --root "${CLAUDE_PROJECT_DIR}" --contract contratti/api.yaml --requirements progetto/requisiti/requisiti.md` | collega operazioni e requisiti; endpoint senza requisito e requisiti `API` senza endpoint |
+| `skills/wave-planning/scripts/wave-validate.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-validate.py" --root "${CLAUDE_PROJECT_DIR}" --waves docs/waves --requirements progetto/requisiti/requisiti.md` | controlla i file `wave-*.md`: grafo, file in conflitto, interfacce, requisiti, test, controllo di uscita |
+| `skills/wave-planning/scripts/wave-graph.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-graph.py" --root "${CLAUDE_PROJECT_DIR}" --waves docs/waves` | grafo Mermaid delle wave e percorso critico; non scrive file |
+| `skills/wave-planning/scripts/wave-size.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-size.py" --root "${CLAUDE_PROJECT_DIR}" --waves docs/waves` | rapporto tra righe di piano e righe di codice per wave |
+
+## Requisiti, architettura e wave
+
+**Documento dei requisiti.** `.team-memory/progetto/requisiti/requisiti.md` (versioni precedenti in `requisiti/versioni/vN.md`; modello in `skills/requirements-elicitation/references/template-requisiti.md`). Ha nove sezioni `## ` in quest'ordine: Obiettivi e misure di successo, Utenti e attori, Scenari, Requisiti funzionali, Requisiti non funzionali, Vincoli, Fuori ambito, Glossario, Domande aperte. Ogni requisito è un titolo `### REQ-nnnn — titolo` (i `NFR-nnnn` stanno sotto Requisiti non funzionali) seguito da campi `- **Etichetta:** valore`; sono accettati anche titoli con l'ID in grassetto, mentre altri livelli di titolo danno `ID_FORMAT`. Il campo facoltativo `Interfaccia` (`API`, `UI`, `nessuna`) dice a `api-trace.py` quali requisiti devono avere un endpoint. Uno stato come `rimosso — motivo` vale `rimosso`: il requisito resta definito ma non è più attivo. Gli ID si prendono da `req-id.py next`, che non collide mai con quelli scritti a mano.
+
+**Convenzione del corsivo.** I termini di dominio si scrivono in corsivo (`*ordine*` o `_ordine_`, senza spazi subito dentro i delimitatori, come in CommonMark) e devono stare nel Glossario: `req-refs.py` segnala `UNDEFINED_TERM` per gli altri. Il codice in linea è escluso da `UNDEFINED_TERM` e `UNDEFINED_ID`.
+
+**Controlli sui requisiti.** `req-lint.py` non guarda mai `Priorità`, titoli, Glossario, Fuori ambito e Domande aperte. `req-dup.py` stampa al massimo 100 coppie e il totale in `pairs_total`.
+
+**Modello C4.** `arch-model-validate.py` e `trace-matrix.py` leggono due formati dall'estensione: Mermaid C4 (`.mmd`, con `C4Context`, `C4Container` o `C4Component` come prima riga) e Structurizr DSL (`.dsl`, commenti `#` e `//` solo a inizio riga, blocchi `views`, `styles`, `configuration` e `properties` saltati). Gli ID `REQ-nnnn` e `NFR-nnnn` scritti nell'etichetta, nella descrizione o nei tag di un elemento lo collegano ai requisiti; `trace-matrix.py` segnala `REQ_UNCOVERED` e `COMPONENT_ORPHAN`.
+
+**ADR e sostituzione.** `adr.py new` crea l'ADR `proposed` con le quattro sezioni Contesto, Decisione, Alternative considerate, Conseguenze. `adr.py supersede ADR-n --by ADR-m` rende `superseded` il vecchio ADR (`superseded_by`) e scrive `supersedes` nel nuovo, che deve essere ancora `proposed`: un ADR approvato non si modifica (`ADR_ACTIVE_IMMUTABLE`). `options-score.py` calcola soltanto i punteggi: la scelta tra le alternative non è sua.
+
+**Contratti OpenAPI e motori facoltativi.** `openapi-lint.py` e `api-breaking.py` usano di norma le regole interne (`--engine auto`, predefinito, e `internal`). Spectral e oasdiff partono soltanto con `--engine spectral` o `--engine oasdiff` espliciti e, se non installati, danno `not_run` `TOOL_NOT_FOUND`. Quando partono usano le regole Spectral spedite con il plugin, una cartella di lavoro temporanea e una copia JSON canonica del contratto (mai il file dell'utente, con tetto di dimensione); un contratto con un `$ref` non locale non li fa partire (`not_run` `EXTERNAL_REF_PRESENT`). I test non richiedono nessuno dei due strumenti. In `api-breaking.py` una modifica dentro la destinazione di un `$ref` locale è riportata una volta sotto quel `$ref`, e ogni operazione riceve un puntatore `SCHEMA_CHANGED` per ogni schema condiviso che usa direttamente (con la direzione richiesta o risposta); l'uscita ha al massimo 1000 voci più un riepilogo con `changes_total`, e nomi ed etichette sono tagliati a 200 caratteri.
+
+**Wave.** `wave-validate.py` legge `docs/waves/wave-*.md` (cartella predefinita) e controlla grafo delle dipendenze, file in conflitto nella stessa wave, interfacce `Usa`/`Produce`, copertura dei requisiti approvati, test e controllo di uscita. `wave-graph.py` e `wave-size.py` richiedono `--waves`. `wave-size.py` misura il rapporto righe di piano / righe di codice solo per i file che esistono già: finché il codice non c'è dà `not_run` `CODE_NOT_AVAILABLE`, e il controllo si ripete dopo l'implementazione.
 
 ## Documenti e contesto
 
@@ -191,4 +233,4 @@ Il registro della wave (`ledger.py`) usa un formato a campi separati da ` | `:
 
 ## Script previsti
 
-Le skill citano alcuni script che saranno realizzati nei piani 1C-3 (prodotto, architettura, pianificazione delle wave) e 1C-4 (sviluppo, qualità e livelli 2-4 di `run-checks.py`). L'elenco, con il piano responsabile, è in `tests/pending-scripts.yaml`: una riga si toglie quando lo script esiste.
+Le skill citano alcuni script che saranno realizzati nel piano 1C-4 (sviluppo, qualità e livelli 2-4 di `run-checks.py`). L'elenco, con il piano responsabile, è in `tests/pending-scripts.yaml`: una riga si toglie quando lo script esiste.
