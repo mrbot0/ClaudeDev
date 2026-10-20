@@ -431,12 +431,16 @@ def _flatten(doc, node, budget: dict, cache: dict):
     return cache[id(node)]
 
 
-def _render(segs) -> str:
-    """Percorso di uno schema da segmenti `("p", nome)` / `("i",)`, in tempo lineare."""
-    parts = []
-    for seg in segs:
-        parts.append("[]" if seg[0] == "i" else (f".{seg[1]}" if parts else seg[1]))
-    return "".join(parts)
+MAX_NAME_CHARS = 200
+MAX_PATH_CHARS = 1000
+
+
+def _clip(value, limit: int = MAX_NAME_CHARS) -> str:
+    """Testo del documento come entra in una voce: al massimo `limit` caratteri, `…` se tagliato.
+    Si taglia senza copiare la stringa intera."""
+    if not isinstance(value, str):
+        value = str(value)
+    return value if len(value) <= limit else value[:limit - 1] + "…"
 
 
 _COMPONENT = "#/components/schemas/"
@@ -450,7 +454,9 @@ def _local_ref(raw):
 
 
 def _label_name(label: str) -> str:
-    return label[len(_COMPONENT):] if label.startswith(_COMPONENT) else label
+    """Nome mostrato di un confine: `X` per `#/components/schemas/X`, altrimenti il `$ref`; tagliato."""
+    start = len(_COMPONENT) if label.startswith(_COMPONENT) else 0
+    return _clip(label[start:start + MAX_NAME_CHARS + 1])
 
 
 def _media_with_boundary(doc, content, boundary):
@@ -515,7 +521,7 @@ class _PairGraph:
         n_type, n_props, n_req, n_items = _flatten(self.new_doc, n, budget, self.flat_new)
         own, pairs = [], []
         if o_type and n_type and o_type != n_type:
-            own.append(("TYPE_CHANGED", (), f"{o_type} -> {n_type}"))
+            own.append(("TYPE_CHANGED", (), (o_type, n_type)))  # testo reso solo se mostrato
         else:
             if request:
                 own.extend(("REQUEST_PROPERTY_REQUIRED_ADDED", (("p", name),), "")
@@ -560,15 +566,15 @@ class _PairGraph:
         self.reach = reach
 
     def report(self, root):
-        """`(testi, confini)` della parte inline sotto `root`, calcolato una volta per coppia radice.
+        """`(rilievi, confini)` della parte inline sotto `root`, calcolato una volta per coppia radice.
 
-        `testi` = `[(regola, testo)]` dei rilievi fino ai confini `$ref`; `confini` = le coppie
+        `rilievi` = le coppie con rilievi locali fino ai confini `$ref`; `confini` = le coppie
         etichettate raggiunte direttamente che portano a un rilievo. Si scende solo nelle coppie di
-        `reach`; il percorso si ricostruisce dai puntatori al genitore, solo per le coppie con
-        rilievi. Ogni coppia, arco e segmento reso costa un passo del budget."""
+        `reach`; si tengono i puntatori al genitore (nessun testo: il percorso si rende solo per le
+        voci mostrate, con `text`). Ogni coppia e arco costa un passo del budget."""
         hit = self._reports.get(root)
         if hit is not None:
-            return hit
+            return hit[0], hit[1]
         budget = self.budget
         found, used, used_seen = [], [], set()
         parent = {root: None}
@@ -589,32 +595,51 @@ class _PairGraph:
                 elif child not in parent:
                     parent[child] = (key, seg)
                     stack.append(child)
-        texts = []
-        for key in found:
-            segs, link = [], parent[key]
+        self._reports[root] = (found, used, parent)
+        return found, used
+
+    def text(self, root, pair, index) -> str:
+        """Testo del rilievo `index` della coppia `pair` sotto `root`, reso solo per una voce tenuta.
+
+        Il percorso si legge dalla foglia verso la radice e si ferma dopo `MAX_PATH_CHARS` caratteri
+        (poi `…` in testa); ogni nome e tagliato a `MAX_NAME_CHARS`. Al massimo `MAX_CHANGES` voci
+        di questa misura: il costo e limitato senza addebiti al budget."""
+        rule, local_segs, tail = self.local[pair][index]
+        parent = self._reports[root][2]
+
+        def upward():
+            yield from reversed(local_segs)
+            link = parent[pair]
             while link is not None:
-                segs.append(link[1])
+                yield link[1]
                 link = parent[link[0]]
-            _charge(budget, (len(segs) + 1) * len(self.local[key]))
-            segs = tuple(reversed(segs))
-            texts.extend((rule, _finding_text(rule, segs + local_segs, tail))
-                         for rule, local_segs, tail in self.local[key])
-        self._reports[root] = (texts, used)
-        return texts, used
 
-
-def _finding_text(rule, segs, tail):
-    place = _render(segs)
-    if rule == "TYPE_CHANGED":
-        return f"{place or '(radice)'}: {tail}"
-    if rule == "REQUEST_PROPERTY_REQUIRED_ADDED":
-        return f"{place} e ora obbligatoria"
-    return f"{place} non e piu nella risposta"
+        names, size, cut = [], 0, False
+        for seg in upward():
+            if size >= MAX_PATH_CHARS:
+                cut = True
+                break
+            name = None if seg[0] == "i" else _clip(seg[1])
+            names.append(name)
+            size += 2 if name is None else len(name) + 1
+        parts = ["…"] if cut else []
+        for name in reversed(names):
+            parts.append("[]" if name is None else (f".{name}" if parts else name))
+        place = "".join(parts)
+        if rule == "TYPE_CHANGED":
+            return f"{place or '(radice)'}: {_clip(tail[0])} -> {_clip(tail[1])}"
+        if rule == "REQUEST_PROPERTY_REQUIRED_ADDED":
+            return f"{place} e ora obbligatoria"
+        return f"{place} non e piu nella risposta"
 
 
 class _Changes:
     """Raccolta limitata: le prime `MAX_CHANGES` voci distinte, le altre solo contate.
-    Ogni voce proposta costa un passo del budget, quindi anche l'insieme dei duplicati e limitato."""
+
+    I duplicati si riconoscono da una chiave strutturale (regola, coppia, indice, operazione), fatta
+    di riferimenti a oggetti gia esistenti: nessun testo si costruisce per riconoscerli. Il testo
+    (`render`, stringa o funzione) si produce solo per le voci tenute. Ogni voce proposta costa un
+    passo del budget, quindi anche l'insieme delle chiavi e limitato."""
 
     def __init__(self, budget):
         self.budget = budget
@@ -622,14 +647,14 @@ class _Changes:
         self.total = 0
         self._marks: set = set()
 
-    def add(self, rule, method, path, detail):
+    def add(self, mark, rule, method, path, render):
         _charge(self.budget)
-        mark = (rule, method, path, detail)
         if mark in self._marks:
             return
         self._marks.add(mark)
         self.total += 1
         if len(self.kept) < MAX_CHANGES:
+            detail = render if isinstance(render, str) else render()
             self.kept.append({"rule": rule, "method": method, "path": path, "detail": detail})
 
 
@@ -642,7 +667,9 @@ def breaking_internal(old: dict, new: dict) -> tuple[list[dict], int]:
     `$ref`; ogni operazione che usa direttamente un confine con rilievi riceve una voce
     `SCHEMA_CHANGED` (richiesta e risposta distinte). I rilievi nella parte inline hanno
     `method`/`path` dell'operazione. Ordine: regole sulle operazioni, rilievi sui confini,
-    rilievi inline e voci `SCHEMA_CHANGED`. Un solo budget (`MAX_NODES`) per costruzione, visita e voci."""
+    rilievi inline e voci `SCHEMA_CHANGED`. Ogni testo preso dal documento (percorso, nome,
+    `$ref`, tipo, media type) entra in una voce tagliato a `MAX_NAME_CHARS` caratteri. Un solo
+    budget (`MAX_NODES`) per costruzione, visita e voci."""
     budget = {"steps": 0}
     out = _Changes(budget)
     add = out.add
@@ -654,54 +681,59 @@ def breaking_internal(old: dict, new: dict) -> tuple[list[dict], int]:
     new_paths = ({_normalized(str(p)) for p in new["paths"]}
                  if isinstance(new.get("paths"), dict) else set())
 
-    def compare(old_media, new_media, request, prefix, method, path):
+    def compare(old_media, new_media, request, prefix, method, key, shown):
         for media, (schema, boundary) in old_media.items():
             if media in new_media:
                 root = graph.add_root(schema, new_media[media][0], request, boundary)
                 if root is not None:
-                    jobs.append((method, path, prefix(media), root))
+                    jobs.append((method, key, shown, _clip(prefix(media)), root))
 
     for method, old_key, old_item, old_op in _iter_operations(old):
         old_key = str(old_key)
         norm = _normalized(old_key)
-        key = old_key
-
-        def emit(rule, detail, _m=method, _k=lambda: key):
-            add(rule, _m, _k(), detail)
 
         if (method, norm) not in new_ops:
+            shown_old = _clip(old_key)
             if norm not in new_paths:
-                emit("PATH_REMOVED", f"il percorso {old_key} non esiste piu")
+                add(("PATH_REMOVED", method, old_key), "PATH_REMOVED", method, shown_old,
+                    f"il percorso {shown_old} non esiste piu")
             else:
-                emit("OPERATION_REMOVED", f"{method} {old_key} non esiste piu")
+                add(("OPERATION_REMOVED", method, old_key), "OPERATION_REMOVED", method, shown_old,
+                    f"{method} {shown_old} non esiste piu")
             continue
         candidates = new_ops[(method, norm)]
         key, new_item, new_op = next((c for c in candidates if c[0] == old_key), candidates[0])
+        shown = _clip(key)
+
+        def emit(rule, tag, detail, _m=method, _key=key, _shown=shown):
+            add((rule, tag, _m, _key), rule, _m, _shown, detail)
 
         old_params = _params(old, old_item, old_op, old_key)
         new_params = _params(new, new_item, new_op, key)
         for pkey, param in new_params.items():
             before = old_params.get(pkey)
+            name = _clip(param["name"])
             if param.get("required") is True and (before is None or before.get("required") is not True):
-                emit("PARAM_REQUIRED_ADDED",
-                     f"il parametro {param['name']} ({pkey[1]}) e ora obbligatorio")
+                emit("PARAM_REQUIRED_ADDED", pkey,
+                     f"il parametro {name} ({_clip(pkey[1])}) e ora obbligatorio")
             if before is not None:
                 a = _type_of(resolve(old, before.get("schema")))
                 b = _type_of(resolve(new, param.get("schema")))
                 if a and b and a != b:
-                    emit("TYPE_CHANGED", f"il parametro {param['name']} passa da {a} a {b}")
+                    emit("TYPE_CHANGED", pkey,
+                         f"il parametro {name} passa da {_clip(a)} a {_clip(b)}")
 
         old_body = resolve(old, old_op.get("requestBody"))
         new_body = resolve(new, new_op.get("requestBody"))
         if isinstance(new_body, dict):
             was_required = isinstance(old_body, dict) and old_body.get("required") is True
             if new_body.get("required") is True and not was_required:
-                emit("REQUEST_BODY_REQUIRED", "il corpo della richiesta e ora obbligatorio")
+                emit("REQUEST_BODY_REQUIRED", None, "il corpo della richiesta e ora obbligatorio")
             if isinstance(old_body, dict):
                 compare(_media_with_boundary(old, old_body.get("content"),
                                              _local_ref(old_op.get("requestBody"))),
                         _media_with_boundary(new, new_body.get("content"), None),
-                        True, lambda media: media, method, key)
+                        True, lambda media: media, method, key, shown)
 
         old_resp = resolve(old, old_op.get("responses"))
         new_resp = resolve(new, new_op.get("responses"))
@@ -714,7 +746,7 @@ def breaking_internal(old: dict, new: dict) -> tuple[list[dict], int]:
             if not _SUCCESS.match(str(code)):
                 continue
             if str(code).upper() not in new_by_code:
-                emit("RESPONSE_REMOVED", f"la risposta {code} non esiste piu")
+                emit("RESPONSE_REMOVED", str(code).upper(), f"la risposta {code} non esiste piu")
                 continue
             before = resolve(old, raw)
             after = resolve(new, new_by_code[str(code).upper()])
@@ -723,7 +755,7 @@ def breaking_internal(old: dict, new: dict) -> tuple[list[dict], int]:
             compare(_media_with_boundary(old, before.get("content"),
                                          _local_ref(raw) or resp_boundary),
                     _media_with_boundary(new, after.get("content"), None),
-                    False, lambda _media, _c=str(code): _c, method, key)
+                    False, lambda _media, _c=str(code): _c, method, key, shown)
 
     graph.compute_reach()
     # prima i rilievi sui confini condivisi (la causa), poi le voci delle operazioni
@@ -731,19 +763,27 @@ def breaking_internal(old: dict, new: dict) -> tuple[list[dict], int]:
         if pair not in graph.reach:
             continue
         label = graph.label[pair]
-        texts, _used = graph.report(pair)
-        for rule, text in texts:
-            add(rule, "", label, f"{text} (schema {_label_name(label)})")
-    for method, path, prefix, root in jobs:
+        where, name = _clip(label), _label_name(label)
+        found, _used = graph.report(pair)
+        for member in found:
+            for index, (rule, _segs, _tail) in enumerate(graph.local[member]):
+                # richiesta e risposta della stessa coppia di nodi danno lo stesso rilievo una volta
+                add((rule, member[0], member[1], index, label), rule, "", where,
+                    lambda p=pair, m=member, i=index, n=name: f"{graph.text(p, m, i)} (schema {n})")
+    for method, key, shown, prefix, root in jobs:
         if root not in graph.reach:
             continue
-        texts, used = ((), (root,)) if graph.label.get(root) else graph.report(root)
-        for rule, text in texts:
-            add(rule, method, path, f"{prefix} {text}")
+        found, used = ((), (root,)) if graph.label.get(root) else graph.report(root)
+        for member in found:
+            for index, (rule, _segs, _tail) in enumerate(graph.local[member]):
+                add((rule, member, index, method, key), rule, method, shown,
+                    lambda r=root, m=member, i=index, x=prefix: f"{x} {graph.text(r, m, i)}")
         for child in used:
-            side = "nella richiesta" if child[2] else "nella risposta"
-            add("SCHEMA_CHANGED", method, path, f"usa lo schema {_label_name(graph.label[child])} "
-                f"{side}, che ha modifiche incompatibili")
+            label, request = graph.label[child], child[2]
+            side = "nella richiesta" if request else "nella risposta"
+            add(("SCHEMA_CHANGED", label, request, method, key), "SCHEMA_CHANGED", method, shown,
+                lambda n=label, s=side: f"usa lo schema {_label_name(n)} {s}, "
+                                        "che ha modifiche incompatibili")
     return out.kept, out.total
 
 
