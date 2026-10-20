@@ -89,6 +89,7 @@ class _Builder:
         self.stack: list[tuple[int, str | None, str | None]] = []
         self.boundaries: set[str] = set()
         self.skip = 0
+        self.seen_sets: dict[str, tuple[set, set]] = {}
 
     def err(self, line: int, message: str) -> None:
         self.problems.append(Detail("PARSE_ERROR", "error", message, f"{self.where}:{line}"))
@@ -305,18 +306,36 @@ class _Builder:
         cur = self.elements.get(self.owner or "")
         if word == "tags":
             if cur:
+                seen_tags, seen_reqs = self._seen(cur)
                 for s in strings:
-                    cur.tags.extend(t for t in _split_tags(s) if t not in cur.tags)
-                    cur.requirements.extend(r for r in REQ_ID.findall(s) if r not in cur.requirements)
+                    for t in _split_tags(s):
+                        if t not in seen_tags:
+                            seen_tags.add(t)
+                            cur.tags.append(t)
+                    self._add_reqs(cur, seen_reqs, s)
                 cur.external = any(t.lower() == "external" for t in cur.tags)
             return None
         if word in _DSL_ATTRS:
             if cur:
-                cur.requirements.extend(r for s in strings for r in REQ_ID.findall(s)
-                                        if r not in cur.requirements)
+                seen_reqs = self._seen(cur)[1]
+                for s in strings:
+                    self._add_reqs(cur, seen_reqs, s)
             return None
         self.err(line, f"istruzione non riconosciuta: {toks[0][1]!r}")
         return None
+
+    def _seen(self, cur):
+        """Gli insiemi di tag e ID gia presenti nell'elemento (accanto alle liste: ricerca O(1))."""
+        if cur.alias not in self.seen_sets:
+            self.seen_sets[cur.alias] = (set(cur.tags), set(cur.requirements))
+        return self.seen_sets[cur.alias]
+
+    @staticmethod
+    def _add_reqs(cur, seen_reqs, text):
+        for r in REQ_ID.findall(text):
+            if r not in seen_reqs:
+                seen_reqs.add(r)
+                cur.requirements.append(r)
 
     def dsl_element(self, alias, keyword, rest, line):
         kind = _DSL_KINDS.get(keyword.lower())

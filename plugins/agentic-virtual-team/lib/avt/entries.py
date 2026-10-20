@@ -72,10 +72,37 @@ def _plain(value):
     return value
 
 
+class EntryTooLarge(Exception):
+    """Il testo della voce supera il tetto durante la scrittura (il dump si ferma subito)."""
+
+
+class _Capped:
+    """Un flusso di testo che si ferma (`EntryTooLarge`) oltre `limit` caratteri."""
+
+    def __init__(self, limit: int | None):
+        self.limit, self.size, self.chunks = limit, 0, []
+
+    def write(self, chunk: str) -> None:
+        self.size += len(chunk)
+        if self.limit is not None and self.size > self.limit:
+            raise EntryTooLarge
+        self.chunks.append(chunk)
+
+
+def render_entry(meta: dict, body: str = "", limit: int | None = None) -> str:
+    """Il testo di una voce (`---`, YAML, `---`, corpo), com'è scritto da `write_entry`.
+
+    Con `limit` (caratteri, corpo compreso) il dump si ferma con `EntryTooLarge` appena lo
+    supera: gli alias YAML si scrivono per intero e una voce piccola puo diventare enorme."""
+    out = _Capped(None if limit is None else limit - len(body))
+    yaml.safe_dump(_plain(meta), out, allow_unicode=True, sort_keys=False)
+    dumped = "".join(out.chunks)
+    return f"---\n{dumped}---\n{body}"
+
+
 def write_entry(path: Path, meta: dict, body: str = "") -> None:
     """Scrive una voce in modo atomico (`---`, YAML, `---`, corpo)."""
-    dumped = yaml.safe_dump(_plain(meta), allow_unicode=True, sort_keys=False)
-    atomic_write_text(Path(path), f"---\n{dumped}---\n{body}")
+    atomic_write_text(Path(path), render_entry(meta, body))
 
 
 def _bad(field: str, message: str) -> Detail:

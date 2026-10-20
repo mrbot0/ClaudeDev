@@ -245,3 +245,41 @@ def test_linked_adr_is_skipped(project_root, monkeypatch):
     with pytest.raises(AvtError) as err:
         adr.supersede(project_root, "ADR-0001", "ADR-0002")
     assert err.value.code == "ADR_UNREADABLE"
+
+
+def _alias_bomb(adr_id, copies=150):
+    big = "x" * (1024 * 1024)
+    return "\n".join(["---", "schema_version: 1", f"id: {adr_id}", "type: adr", "level: project",
+                      "author: ArchitectureModeling", 'created: "2026-10-16T09:00:00+02:00"',
+                      "status: proposed", "requirements: []", f'x: &a "{big}"',
+                      "z: [" + ", ".join(["*a"] * copies) + "]", "---", f"# {adr_id} — T", ""])
+
+
+def test_supersede_refuses_oversized_rendered_entry(project_root):
+    import time
+    _write(project_root, 1)
+    (_adr_dir(project_root) / "ADR-0002.md").write_text(_alias_bomb("ADR-0002"),
+                                                        encoding="utf-8", newline="\n")
+    before = _snapshot(project_root)
+    start = time.monotonic()
+    with pytest.raises(AvtError) as err:
+        adr.supersede(project_root, "ADR-0001", "ADR-0002")
+    assert err.value.code == "INPUT_TOO_LARGE" and err.value.status == "fail"
+    assert time.monotonic() - start < 10
+    assert _snapshot(project_root) == before
+    _write(project_root, 3)
+    adr.supersede(project_root, "ADR-0001", "ADR-0003")
+    assert "superseded" in (_adr_dir(project_root) / "ADR-0001.md").read_text(encoding="utf-8")
+
+
+def test_oversized_adr_file_is_not_read(project_root):
+    _write(project_root, 1)
+    huge = _adr_dir(project_root) / "ADR-0002.md"
+    huge.write_text("---\nid: ADR-0002\n---\n" + "a" * (5 * 1024 * 1024 + 10), encoding="utf-8")
+    adrs, details = adr.list_adrs(project_root)
+    assert [a["id"] for a in adrs] == ["ADR-0001"]
+    assert [(d.code, d.severity, d.where) for d in details] == [
+        ("ADR_UNREADABLE", "warning", "ADR-0002.md")]
+    with pytest.raises(AvtError) as err:
+        adr.supersede(project_root, "ADR-0001", "ADR-0002")
+    assert err.value.code == "INPUT_TOO_LARGE" and err.value.status == "fail"

@@ -338,3 +338,19 @@ def test_cli_validate_details_are_capped(run_script, project_root):
     code, out = run_script(SCRIPT, "--root", str(project_root), "m.mmd")
     assert code == 1 and len(out["details"]) == 1001 and out["summary"].startswith("5000 ")
     assert out["details"][-1]["code"] == "DETAILS_TRUNCATED" and "su 5000" in out["details"][-1]["message"]
+
+
+def test_structurizr_many_tags_and_requirements_linear():
+    import time
+    tags = ",".join(f"t{i}" for i in range(100_000))
+    # gli ID sono a 4 cifre: 10000 REQ + 10000 NFR sono tutti gli ID distinti possibili
+    ids = [f"{p}-{i:04d}" for p in ("REQ", "NFR") for i in range(10_000)]
+    reqs = " ".join(ids * 3)
+    dsl = ('workspace {\n model {\n  s = softwareSystem "S" {\n   tags "' + tags + '"\n'
+           '   description "' + reqs + '"\n  }\n }\n}\n')
+    start = time.monotonic()
+    m = archmodel.parse_text(dsl, "structurizr", "m.dsl")
+    assert time.monotonic() - start < 30
+    el = m.elements["s"]
+    assert el.tags == [f"t{i}" for i in range(100_000)]
+    assert el.requirements == ids

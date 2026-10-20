@@ -4,12 +4,13 @@ import re
 from pathlib import Path
 
 from avt import clock, links
-from avt.entries import read_entry, validate_entry, write_entry
+from avt.entries import EntryTooLarge, read_entry, render_entry, validate_entry, write_entry
 from avt.errors import AvtError
 from avt.ids import ID_PATTERN, next_id
 from avt.locking import atomic_write_text, file_lock
 from avt.paths import area_path
 from avt.options import MAX_NODES, count_nodes
+from avt.requirements import MAX_INPUT_BYTES
 from avt.result import Detail
 from avt.text import clip
 
@@ -106,6 +107,17 @@ def _text(value) -> str | None:
     return clip(value) if isinstance(value, str) else None
 
 
+def _check_size(path: Path) -> None:
+    """Un ADR oltre `MAX_INPUT_BYTES` non si legge (INPUT_TOO_LARGE)."""
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return
+    if size > MAX_INPUT_BYTES:
+        raise AvtError("INPUT_TOO_LARGE",
+                       f"{path.name} supera {MAX_INPUT_BYTES} byte: non viene letto", "fail")
+
+
 def list_adrs(root: Path) -> tuple[list[dict], list[Detail]]:
     """Gli ADR in ordine di ID; un file illeggibile è un `ADR_UNREADABLE` (warning)."""
     folder = area_path(root, "adr")
@@ -119,6 +131,7 @@ def list_adrs(root: Path) -> tuple[list[dict], list[Detail]]:
                                   path.name))
             continue
         try:
+            _check_size(path)
             meta, body = read_entry(path)
             if meta.get("id") != adr_id:
                 raise AvtError("SCHEMA_INVALID", f"L'id nel frontmatter non è {adr_id}")
@@ -141,6 +154,7 @@ def _load(folder: Path, adr_id: str) -> tuple[Path, dict, str]:
                        f"{adr_id}.md e un collegamento simbolico o una giunzione: non si segue")
     if not path.is_file():
         raise AvtError("ADR_NOT_FOUND", f"ADR inesistente: {adr_id}", "fail")
+    _check_size(path)
     try:
         meta, body = read_entry(path)
     except (AvtError, UnicodeError) as exc:
@@ -181,6 +195,14 @@ def supersede(root: Path, old: str, new: str) -> None:
             problems = validate_entry(meta, root)
             if problems:
                 raise AvtError("ADR_UNREADABLE", problems[0].message)
+        try:
+            for meta, body in ((old_updated, old_body), (new_updated, new_body)):
+                if len(render_entry(meta, body, MAX_INPUT_BYTES).encode("utf-8")) > MAX_INPUT_BYTES:
+                    raise EntryTooLarge
+        except EntryTooLarge:
+            raise AvtError("INPUT_TOO_LARGE",
+                           f"La voce riscritta supera {MAX_INPUT_BYTES} byte: nessun file modificato",
+                           "fail") from None
         original = old_path.read_text(encoding="utf-8")
         write_entry(old_path, old_updated, old_body)
         try:
