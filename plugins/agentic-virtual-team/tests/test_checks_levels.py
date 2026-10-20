@@ -604,3 +604,228 @@ def test_level3_interrupted_run_leaves_not_run(project_root, monkeypatch):
     for name in ("pytest", "vitest"):
         data = json.loads((_tools_dir(project_root) / f"{name}.json").read_text(encoding="utf-8"))
         assert data["status"] == "not_run" and data["details"][0]["code"] == "RUN_INCOMPLETE"
+
+
+# --- Fix round 1 (Task 2) ----------------------------------------------------------------------
+
+PROD = "https://app.example.com"
+
+
+@pytest.mark.parametrize("candidate", [
+    "https://app.example.com:443",
+    "https://x@app.example.com",
+    "https://app.example.com/altro/percorso",
+    "https://app.example.com./",
+    "http://app.example.com",
+    "http://app.example.com:80/",
+    "https://app.example.com?x=1",
+    "https://APP.example.COM",
+    "https://app.example.com\\@evil.test",
+    "https://app.example.com:99999",
+    "https://[::1",
+    "ftp://staging.example.test",
+    "https://user:pw@staging.example.test",
+])
+def test_level4_production_guard_bypasses(project_root, monkeypatch, candidate):
+    envs = {"production": PROD, "cand": candidate}
+    _config(project_root, {"level4": ["syft"]},
+            {"environments": envs, "dast_allowlist": [candidate, PROD]})
+    fake = FakeRunner(monkeypatch).set("syft")
+    status, details, results = checks.run_level4(project_root, "cand", 600)
+    assert status == Status.FAIL and results == [] and fake.calls == []
+    assert [d.code for d in details] == ["TARGET_NOT_ALLOWED"]
+
+
+def test_level4_production_guard_idna(project_root, monkeypatch):
+    fake = FakeRunner(monkeypatch).set("syft")
+    for prod, cand in (("https://bücher.example", "https://xn--bcher-kva.example"),
+                       ("https://xn--bcher-kva.example", "https://BÜCHER.example./x")):
+        _config(project_root, {"level4": ["syft"]},
+                {"environments": {"production": prod, "cand": cand}, "dast_allowlist": [cand]})
+        status, details, _ = checks.run_level4(project_root, "cand", 600)
+        assert status == Status.FAIL and details[0].code == "TARGET_NOT_ALLOWED"
+    assert fake.calls == []
+
+
+@pytest.mark.parametrize("envs", [
+    {"production": {"url": PROD}, "staging": "https://staging.example.test"},
+    {"production": "non un url", "staging": "https://staging.example.test"},
+    {"Production": 42, "staging": "https://staging.example.test"},
+    {"Production": "https://staging.example.test:443/", "staging": "https://staging.example.test"},
+])
+def test_level4_production_entry_unusable_or_recased(project_root, monkeypatch, envs):
+    _config(project_root, {"level4": ["syft"]},
+            {"environments": envs, "dast_allowlist": ["https://staging.example.test"]})
+    fake = FakeRunner(monkeypatch).set("syft")
+    status, details, _ = checks.run_level4(project_root, "staging", 600)
+    assert status == Status.FAIL and details[0].code == "TARGET_NOT_ALLOWED"
+    assert fake.calls == []
+
+
+def test_level4_production_by_name_any_case(project_root, monkeypatch):
+    _config(project_root, {"level4": ["syft"]},
+            {"environments": {"PRODUCTION": "https://other.example.test"},
+             "dast_allowlist": ["https://other.example.test"]})
+    fake = FakeRunner(monkeypatch).set("syft")
+    status, details, _ = checks.run_level4(project_root, "PRODUCTION", 600)
+    assert status == Status.FAIL and details[0].code == "TARGET_NOT_ALLOWED"
+    assert fake.calls == []
+
+
+def test_level4_allowlist_by_scheme_host_port(project_root, monkeypatch):
+    envs = {"production": PROD, "staging": "https://Staging.example.test./api?v=1",
+            "other": "https://staging.example.test:8443"}
+    _config(project_root, {"level4": ["syft"]},
+            {"environments": envs, "dast_allowlist": ["https://staging.example.test:443/"]})
+    fake = FakeRunner(monkeypatch).set("syft")
+    status, _, _ = checks.run_level4(project_root, "staging", 600)
+    assert status == Status.PASS and len(fake.calls) == 1
+    status, details, _ = checks.run_level4(project_root, "other", 600)
+    assert status == Status.FAIL and details[0].code == "TARGET_NOT_ALLOWED"
+    assert len(fake.calls) == 1
+
+
+def test_level4_zap_exit_codes(project_root, monkeypatch):
+    _config(project_root, {"level4": ["zap-baseline"]},
+            {"environments": ENVS, "dast_allowlist": ALLOW})
+    fake = FakeRunner(monkeypatch)
+    for rc, status, codes in ((0, Status.PASS, []),
+                              (1, Status.FAIL, ["CHECK_FAILED"]),
+                              (2, Status.PASS, ["WARNINGS_FOUND"]),
+                              (3, Status.ERROR, ["TOOL_ERROR"])):
+        fake.set("zap-baseline", returncode=rc, stdout=f"esito {rc}")
+        got, details, results = checks.run_level4(project_root, "staging", 600)
+        assert got == status and [d.code for d in details] == codes, rc
+        if rc == 2:
+            assert details[0].severity == "warning" and "esito 2" in details[0].message
+            assert results[0]["status"] == "pass"
+
+
+def test_level4_custom_entry_has_no_exit_map(project_root, monkeypatch):
+    _config(project_root, {"level4": [{"name": "zap-baseline", "command": ["myzap", "{url}"]}]},
+            {"environments": ENVS, "dast_allowlist": ALLOW})
+    FakeRunner(monkeypatch).set("myzap", returncode=2)
+    status, details, _ = checks.run_level4(project_root, "staging", 600)
+    assert status == Status.FAIL and [d.code for d in details] == ["CHECK_FAILED"]
+
+
+def test_level3_osv_exit_codes(project_root, monkeypatch):
+    import json
+    _config(project_root, {"level3": ["osv-scanner"]})
+    fake = FakeRunner(monkeypatch)
+    for rc, status, codes in ((0, Status.PASS, []), (1, Status.FAIL, ["CHECK_FAILED"]),
+                              (128, Status.NOT_RUN, ["NO_PACKAGE_SOURCES"]),
+                              (2, Status.FAIL, ["CHECK_FAILED"])):
+        fake.set("osv-scanner", returncode=rc, stdout="x")
+        got, details, _ = checks.run_level3(project_root, None, "W01", 600)
+        assert got == status and [d.code for d in details] == codes, rc
+    data = json.loads((_tools_dir(project_root) / "osv-scanner.json").read_text(encoding="utf-8"))
+    assert data["status"] == "fail"
+    assert set(checks.EXIT_CODES) == {"zap-baseline", "osv-scanner"}
+
+
+def test_level3_openapi_lint_deadline(project_root, monkeypatch):
+    _config(project_root, {"level3": ["openapi-lint"]})
+    _write(project_root, ".team-memory/progetto/contratti/api.yaml", GOOD_CONTRACT)
+    FakeRunner(monkeypatch)
+    status, details, results = checks.run_level3(project_root, None, "W01", 0.0)
+    assert status == Status.ERROR and results[0]["output"] == "TOOL_TIMEOUT"
+    assert [d.code for d in details] == ["TOOL_TIMEOUT"]
+
+
+def test_level3_openapi_lint_bounded_and_clipped(project_root, monkeypatch):
+    from avt.text import MAX_TEXT_CHARS
+    _config(project_root, {"level3": ["openapi-lint"]})
+    for i in range(40):
+        _write(project_root, f".team-memory/progetto/contratti/c{i:02d}.yaml",
+               "openapi: 3.0.3\n" + "x" * 5000 + ": [\n")
+    seen = []
+    real = checks._trim
+    monkeypatch.setattr(checks, "_trim", lambda text: seen.append(text) or real(text))
+    FakeRunner(monkeypatch)
+    status, _, results = checks.run_level3(project_root, None, None, 600)
+    assert status == Status.FAIL
+    lines = seen[0].splitlines()
+    assert len(lines) <= checks._MAX_LINES
+    assert all(len(line) <= 2 * MAX_TEXT_CHARS + 40 for line in lines)
+
+
+def test_level3_openapi_key_top_level_only(project_root, monkeypatch):
+    _config(project_root, {"level3": ["openapi-lint"]})
+    base = ".team-memory/progetto/contratti/"
+    _write(project_root, base + "schema.yaml", "type: object\nproperties:\n  openapi: {type: string}\n")
+    _write(project_root, base + "schema.json",
+           '{\n  "type": "object",\n  "properties": {\n    "openapi": {"type": "string"}\n  }\n}')
+    FakeRunner(monkeypatch)
+    status, details, results = checks.run_level3(project_root, None, None, 600)
+    assert status == Status.NOT_RUN and [d.code for d in details] == ["NO_CHECKS_CONFIGURED"]
+    _write(project_root, base + "api.json", '{\n  "openapi": "3.0.3"\n}')
+    status, _, results = checks.run_level3(project_root, None, None, 600)
+    assert results[0]["files"] == [base + "api.json"]
+
+
+def test_level2_error_then_timeout_reports_timeout(project_root, monkeypatch):
+    from avt import tools
+    _project(project_root, {"python": ["mypy"]})
+    rels = _many_files(project_root)
+    fake = FakeRunner(monkeypatch).set("mypy")
+    seen = []
+
+    def runner(argv, cwd, timeout_s, env=None):
+        seen.append(argv)
+        run = fake(argv, cwd, timeout_s, env)
+        if len(seen) == 1:
+            run.returncode, run.stderr = None, "Avvio non riuscito"
+        else:
+            run.returncode, run.timed_out = None, True
+        return run
+    monkeypatch.setattr(tools, "run", runner)
+    status, details, results = checks.run_level2(project_root, rels, 300)
+    assert status == Status.ERROR and results[0]["timed_out"] is True
+    assert [d.code for d in details] == ["TOOL_ERROR", "TOOL_TIMEOUT"]
+
+
+def test_level4_relative_launcher_resolved_against_root(project_root, monkeypatch):
+    from pathlib import Path
+
+    from avt import tools
+    _config(project_root, {"level4": ["zap-baseline"]},
+            {"environments": ENVS, "dast_allowlist": ALLOW,
+             "tools": {"zap-baseline": ["bin/zap"]}})
+    seen = []
+
+    def fake_resolve(program, cwd):
+        seen.append((program, Path(cwd)))
+        return str(Path(cwd) / program) if Path(cwd) == project_root else None
+    monkeypatch.setattr(tools, "resolve", fake_resolve)
+    fake = FakeRunner(monkeypatch).set("zap")
+    status, _, _ = checks.run_level4(project_root, "staging", 600)
+    assert status == Status.PASS
+    argv, cwd = fake.calls[0]
+    assert Path(argv[0]) == project_root / "bin/zap" and cwd != project_root
+    assert seen[0] == ("bin/zap", project_root)
+
+
+def test_cli_target_clipped(project_root, run_script):
+    long = "p" * 5000
+    _config(project_root, {"level4": ["syft"]},
+            {"environments": {long: "https://x.example.test"}, "dast_allowlist": []})
+    code, out = run_script(SCRIPT, "--root", str(project_root),
+                           "run", "--level", "4", "--target", long)
+    assert code == 1 and out["details"][0]["code"] == "TARGET_NOT_ALLOWED"
+    assert len(out["summary"]) < 400 and len(out["details"][0]["message"]) < 600
+
+
+def test_level1_uses_overall(project_root, monkeypatch):
+    calls = []
+    real = checks._overall
+    monkeypatch.setattr(checks, "_overall", lambda results: calls.append(results) or real(results))
+    cfg = project_root / ".team-memory/config"
+    cfg.mkdir(parents=True, exist_ok=True)
+    (cfg / "project.yaml").write_text(yaml.safe_dump(
+        {"schema_version": 1, "checks": {"level1": {"python": [
+            {"name": "ok", "command": [sys.executable, "-c", "pass", "{file}"]}]}}}),
+        encoding="utf-8")
+    _write(project_root, "src/a.py")
+    status, _, results = checks.run_level1(project_root, ["src/a.py"], 60)
+    assert status == Status.PASS and calls == [results]

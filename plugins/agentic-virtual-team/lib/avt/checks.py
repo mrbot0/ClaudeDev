@@ -14,7 +14,7 @@ import tempfile
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 from avt import config, locking, openapi, paths, tools, waves
 from avt.errors import AvtError
@@ -64,6 +64,14 @@ LEVEL4_TOOLS: dict[str, list[str]] = {
     "cosign": ["cosign", "verify-blob", "--key", "{key}", "--signature", "{signature}",
                "{artifact}"],
 }
+# Codici di uscita propri di uno strumento noto: codice -> (stato, codice del dettaglio o None).
+# Gli altri codici seguono `tools.status_of` (0 -> pass, altro -> fail).
+EXIT_CODES: dict[str, dict[int, tuple[str, str | None]]] = {
+    # zap-baseline: 1 avvisi di livello FAIL, 2 solo WARN, 3 altro errore (bersaglio, docker)
+    "zap-baseline": {1: ("fail", None), 2: ("pass", "WARNINGS_FOUND"), 3: ("error", "TOOL_ERROR")},
+    # osv-scanner: 1 vulnerabilita trovate, 128 nessun file di dipendenze da analizzare
+    "osv-scanner": {1: ("fail", None), 128: ("not_run", "NO_PACKAGE_SOURCES")},
+}
 RESULTS_VERSION = "1.0.0"
 _ADAPTERS = ("semgrep", "gitleaks")
 _ENTRY_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -72,7 +80,9 @@ _RESERVED_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)),
                    *(f"lpt{i}" for i in range(10))}
 _MAX_CONTRACTS = 1000
 _MAX_COSIGN = 100
-_OPENAPI_KEY = re.compile(r"""(^\s*["']?openapi["']?\s*:)|([{,]\s*"openapi"\s*:)""", re.M)
+# chiave `openapi` di primo livello in YAML: a inizio riga, senza rientro
+_OPENAPI_KEY = re.compile(r"""^["']?openapi["']?[ \t]*:""", re.M)
+_DEFAULT_PORTS = {"http": 80, "https": 443}
 _MAX_RESULT_FILES = 20
 _MAX_LINES = 20
 _MAX_CHARS = 2000
@@ -231,11 +241,7 @@ def run_level1(root: Path, files: list[str], timeout_s: float = DEFAULT_TOTAL_TI
         details.append(Detail("NO_CHECKS_CONFIGURED", "warning",
                               "Nessuno strumento di livello 1 configurato per questi file."))
         return Status.NOT_RUN, details, results
-    statuses = {r["status"] for r in results}
-    for st, out in (("fail", Status.FAIL), ("error", Status.ERROR), ("not_run", Status.NOT_RUN)):
-        if st in statuses:
-            return out, details, results
-    return Status.PASS, details, results
+    return _overall(results), details, results
 
 
 def _checks_section(project: dict) -> dict:
@@ -390,18 +396,30 @@ def _level2_commands(root: Path, project: dict, name: str, command: list[str] | 
             for tsconfig, group in groups.items()]
 
 
-def _run_status(run: "tools.ToolRun | None") -> str:
-    return "error" if run is None else tools.status_of(run)
+def _run_status(run: "tools.ToolRun | None", exit_map: dict | None = None) -> str:
+    if run is None:
+        return "error"
+    status = tools.status_of(run)
+    if exit_map and status in ("pass", "fail") and run.returncode in exit_map:
+        return exit_map[run.returncode][0]
+    return status
 
 
 def _run_command(name: str, cmd: _Command, root: Path, deadline: float,
-                 cwd: Path | None = None, env: dict | None = None) -> dict:
+                 cwd: Path | None = None, env: dict | None = None,
+                 exit_map: dict | None = None) -> dict:
     """Esegue un comando in uno o piu gruppi di file e ne aggrega l'esito: un gruppo fallito ->
     `fail`, altrimenti uno in errore -> `error`, uno mancante -> `not_run`. Argomenti non
     ammessi (`ARGS_INVALID`) -> `error` per questo solo strumento. Un fallimento seguito dal
-    tempo scaduto resta `fail` con `timed_out: true` (file rimasti senza controllo)."""
+    tempo scaduto resta `fail` con `timed_out: true` (file rimasti senza controllo).
+    `exit_map` (da `EXIT_CODES`) da a certi codici di uscita uno stato e un dettaglio propri
+    (`note`). Un programma con percorso relativo si risolve sempre rispetto alla radice, anche
+    quando lo strumento gira in un'altra cartella."""
     prefix, items, suffix, involved = cmd
     cwd = root if cwd is None else cwd
+    first = str(prefix[0])
+    if cwd != root and ("/" in first or "\\" in first) and not os.path.isabs(first):
+        prefix = [tools.resolve(first, root) or str(Path(root) / first)] + list(prefix[1:])
     res: dict = {"tool": name, "files": involved[:_MAX_RESULT_FILES]}
     if len(involved) > _MAX_RESULT_FILES:
         res["files_total"] = len(involved)
@@ -419,17 +437,22 @@ def _run_command(name: str, cmd: _Command, root: Path, deadline: float,
             raise
         res.update(status="error", output=clip(exc.message, _MAX_CHARS))
         return res
-    statuses = [_run_status(r) for r in runs]
+    statuses = [_run_status(r, exit_map) for r in runs]
     status = next((s for s in ("fail", "error", "not_run") if s in statuses), "pass")
     run = runs[statuses.index(status)]
     res["status"] = status
+    noted = [exit_map[r.returncode][1] for r in runs if exit_map and r is not None
+             and not r.missing and not r.timed_out and r.returncode in exit_map
+             and exit_map[r.returncode][1]]
+    if noted:
+        res["note"] = noted[0]
     if len(runs) > 1:
         res["batches"] = len(runs)
     if run is None or run.timed_out:
         res["output"] = "TOOL_TIMEOUT"
-    elif status == "pass":
+    elif status == "pass" and not noted:
         res["output"] = ""
-    elif status == "not_run":
+    elif status == "not_run" and not noted:
         res["output"] = f"{clip(run.argv[0])} non installato"
     else:
         res["output"] = _trim(run.stdout.strip() or run.stderr.strip()) or (
@@ -443,22 +466,28 @@ def _run_command(name: str, cmd: _Command, root: Path, deadline: float,
 
 def _result_details(name: str, res: dict, where: str | None, timeout_s: float) -> list[Detail]:
     """Dettagli di un risultato di strumento (livelli 2-4)."""
-    status, output = res["status"], res.get("output", "")
+    status, output, note = res["status"], res.get("output", ""), res.get("note")
     over = f"{name} oltre il tempo totale di {timeout_s:g} secondi"
+    out: list[Detail] = []
     if status == "fail":
-        out = [Detail("CHECK_FAILED", "error", f"{name} ha trovato problemi: {output}", where)]
-        if res.get("timed_out"):
-            out.append(Detail("TOOL_TIMEOUT", "error",
-                              f"{over}: alcuni file sono rimasti non controllati", where))
-        return out
-    if status == "not_run":
-        return [Detail("TOOL_NOT_INSTALLED", "warning",
-                       f"{name} non installato: controllo non eseguito", where)]
-    if status == "error" and output == "TOOL_TIMEOUT":
-        return [Detail("TOOL_TIMEOUT", "error", over, where)]
-    if status == "error":
-        return [Detail("TOOL_ERROR", "error", f"{name} in errore: {output}", where)]
-    return []
+        out.append(Detail("CHECK_FAILED", "error", f"{name} ha trovato problemi: {output}", where))
+    elif status == "not_run" and note == "NO_PACKAGE_SOURCES":
+        out.append(Detail(note, "warning",
+                          f"{name}: nessun file di dipendenze da analizzare: controllo non "
+                          "eseguito", where))
+    elif status == "not_run":
+        out.append(Detail("TOOL_NOT_INSTALLED", "warning",
+                          f"{name} non installato: controllo non eseguito", where))
+    elif status == "error" and output == "TOOL_TIMEOUT":
+        out.append(Detail("TOOL_TIMEOUT", "error", over, where))
+    elif status == "error":
+        out.append(Detail("TOOL_ERROR", "error", f"{name} in errore: {output}", where))
+    elif status == "pass" and note == "WARNINGS_FOUND":
+        out.append(Detail(note, "warning", f"{name} ha trovato solo avvisi: {output}", where))
+    if res.get("timed_out"):  # dopo un gruppo fallito o in errore e scaduto il tempo
+        out.append(Detail("TOOL_TIMEOUT", "error",
+                          f"{over}: alcuni file sono rimasti non controllati", where))
+    return out
 
 
 def _overall(results: list[dict]) -> Status:
@@ -580,17 +609,27 @@ def _contracts(root: Path) -> list[str]:
 
 
 def _is_openapi(path: Path) -> bool:
+    """Contratto OpenAPI: `openapi` come chiave di primo livello (JSON: della radice letta;
+    YAML: a inizio riga, senza rientro)."""
     try:
         if path.stat().st_size > MAX_INPUT_BYTES:
             return True  # openapi.load lo rifiuta con INPUT_TOO_LARGE
-        return _OPENAPI_KEY.search(path.read_text(encoding="utf-8", errors="replace")) is not None
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return True  # openapi.load segnala il file illeggibile
+    if path.suffix.lower() == ".json":
+        try:
+            data = json.loads(text)
+        except (ValueError, RecursionError):
+            return True  # openapi.load segnala il JSON non valido
+        return isinstance(data, dict) and "openapi" in data
+    return _OPENAPI_KEY.search(text) is not None
 
 
-def _openapi_lint(root: Path) -> dict:
+def _openapi_lint(root: Path, deadline: float) -> dict:
     """Regole interne di `openapi-lint.py` (piano 1C-3) su ogni contratto: un contratto con
-    errori -> `fail`; nessun contratto -> `not_run`."""
+    errori -> `fail`; nessun contratto -> `not_run`; tempo finito prima di un contratto ->
+    `TOOL_TIMEOUT` (come per gli strumenti esterni)."""
     contracts = _contracts(root)
     res: dict = {"tool": "openapi-lint", "files": contracts[:_MAX_RESULT_FILES]}
     if len(contracts) > _MAX_RESULT_FILES:
@@ -600,18 +639,33 @@ def _openapi_lint(root: Path) -> dict:
         return res
     statuses: list[str] = []
     problems: list[str] = []
+    timed_out = False
+
+    def note(line: str) -> None:
+        if len(problems) < _MAX_LINES:  # mai oltre il tetto dell'uscita; una riga ciascuno
+            problems.append(" ".join(line.split()))
     for rel in contracts:
+        if time.monotonic() >= deadline:
+            timed_out = True
+            break
         try:
             doc = openapi.load(root, rel)
         except AvtError as exc:
             statuses.append(exc.status if exc.status in ("fail", "not_run") else "error")
-            problems.append(f"{rel}: {exc.code} {exc.message}")
+            note(f"{clip(rel)}: {exc.code} {clip(exc.message)}")
             continue
         blocking = [d for d in openapi.lint_internal(doc) if d.severity == "error"]
         statuses.append("fail" if blocking else "pass")
-        problems.extend(f"{rel}: {d.code} {d.message}" for d in blocking[:_MAX_LINES])
-    res["status"] = next((s for s in ("fail", "error", "not_run") if s in statuses), "pass")
-    res["output"] = "" if res["status"] == "pass" else _trim("\n".join(problems))
+        for d in blocking[:_MAX_LINES]:
+            note(f"{clip(rel)}: {d.code} {clip(d.message)}")
+    status = next((s for s in ("fail", "error", "not_run") if s in statuses), "pass")
+    if timed_out and status in ("pass", "not_run"):
+        res.update(status="error", output="TOOL_TIMEOUT")
+        return res
+    res["status"] = status
+    res["output"] = "" if status == "pass" else _trim("\n".join(problems))
+    if timed_out:
+        res["timed_out"] = True
     return res
 
 
@@ -656,18 +710,15 @@ def run_level3(root: Path, files: list[str] | None, wave: str | None,
                           f"{name}: l'adattatore non è ancora disponibile (piano 1C-4, Task 9): "
                           "controllo non eseguito")]
         elif name == "openapi-lint":
-            res = _openapi_lint(root)
-            if res["status"] == "not_run":
-                own = [Detail("NO_CHECKS_CONFIGURED", "warning",
-                              "openapi-lint: nessun contratto OpenAPI in progetto/contratti/")]
-            elif res["status"] == "pass":
-                own = []
+            res = _openapi_lint(root, deadline)
+            if res["status"] == "not_run":  # nessun contratto, o nessuno controllabile
+                own = [Detail("NO_CHECKS_CONFIGURED", "warning", f"openapi-lint: {res['output']}")]
             else:
-                own = [Detail("CHECK_FAILED", "error",
-                              f"openapi-lint ha trovato problemi: {res['output']}")]
+                own = _result_details(name, res, None, timeout_s)
         else:
             argv = _known_argv(project, LEVEL3_TOOLS[name] or [name], name)
-            res = _run_command(name, (argv, [], [], []), root, deadline)
+            res = _run_command(name, (argv, [], [], []), root, deadline,
+                               exit_map=EXIT_CODES.get(name))
             res.pop("files", None)  # suite intera: nessun elenco di file
             own = _result_details(name, res, None, timeout_s)
         results.append(res)
@@ -677,39 +728,77 @@ def run_level3(root: Path, files: list[str] | None, wave: str | None,
     return _overall(results), cap_details(details), results
 
 
-def _norm_url(url: str) -> str | None:
+def _endpoint(url) -> tuple[str, str, int] | None:
+    """(schema, host, porta effettiva) di un URL http/https: host in IDNA, minuscolo, senza punto
+    finale; porta predefinita 80/443. `None` se non e un testo, non si legge, ha credenziali
+    (`user@`), una barra rovesciata, spazi o caratteri di controllo."""
+    if not isinstance(url, str):
+        return None
+    url = url.strip()
+    if not url or "\\" in url or any(ord(c) < 33 or ord(c) == 127 for c in url):
+        return None
     try:
-        parts = urlsplit(url.strip())
+        parts = urlsplit(url)
+        port = parts.port
+        host = parts.hostname
     except ValueError:
         return None
-    if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+    scheme = parts.scheme.lower()
+    if scheme not in _DEFAULT_PORTS or "@" in parts.netloc or not host:
         return None
-    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip("/"),
-                       parts.query, ""))
+    host = host.rstrip(".")
+    try:
+        host = host.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        return None
+    if not host:
+        return None
+    return scheme, host, _DEFAULT_PORTS[scheme] if port is None else port
+
+
+def _same_service(a: tuple[str, str, int], b: tuple[str, str, int]) -> bool:
+    """Stesso host e stessa porta; le porte web predefinite (80 e 443) contano come una sola,
+    perche http e https dello stesso host sono di norma lo stesso servizio."""
+    if a[1] != b[1]:
+        return False
+    return a[2] == b[2] or {a[2], b[2]} <= set(_DEFAULT_PORTS.values())
 
 
 def target_url(project: dict, target: str) -> tuple[str | None, str | None]:
     """(URL ammesso, None) oppure (None, motivo del rifiuto). Ambiente sconosciuto ->
-    `ARGS_INVALID`. Mai `production` (per nome o per URL), solo http/https, solo URL in
+    `ARGS_INVALID`. Rifiutati: un ambiente che si chiama `production` (senza distinguere le
+    maiuscole) o che punta allo stesso host e porta di uno di questi; una `production` che non
+    e un URL leggibile (non si potrebbe escluderla); un URL non http/https, con credenziali,
+    barra rovesciata o illeggibile; un URL il cui schema, host e porta non sono in
     `dast_allowlist`."""
     envs = project.get("environments")
     if not isinstance(target, str) or not isinstance(envs, dict) or target not in envs:
         known = ", ".join(map(str, envs)) if isinstance(envs, dict) else "nessuno"
         raise AvtError("ARGS_INVALID",
                        f"Ambiente sconosciuto: {clip(target)} (environments: {clip(known)})")
+    name = clip(target)
+    prod_names = [k for k in envs if isinstance(k, str) and k.strip().lower() == "production"]
+    if target in prod_names:
+        return None, f"{name} è l'ambiente di produzione: mai controlli di livello 4"
+    production = []
+    for key in prod_names:
+        endpoint = _endpoint(envs[key])
+        if endpoint is None:
+            return None, (f"l'URL di {clip(key)} non è un indirizzo http/https leggibile: "
+                          "impossibile escludere la produzione")
+        production.append(endpoint)
     url = envs[target]
-    norm = _norm_url(url) if isinstance(url, str) else None
-    if norm is None:
-        return None, f"l'URL di {clip(target)} non è un indirizzo http o https"
-    production = envs.get("production")
-    if target == "production" or (isinstance(production, str)
-                                  and _norm_url(production) == norm):
-        return None, f"{clip(target)} è l'ambiente di produzione: mai controlli di livello 4"
+    endpoint = _endpoint(url)
+    if endpoint is None:
+        return None, (f"l'URL di {name} non è un indirizzo http o https leggibile senza "
+                      "credenziali né barre rovesciate")
+    if any(_same_service(endpoint, p) for p in production):
+        return None, f"{name} punta allo stesso host e porta della produzione"
     allow = project.get("dast_allowlist")
-    allowed = {_norm_url(a) for a in allow if isinstance(a, str)} if isinstance(allow, list) \
+    allowed = {e for e in map(_endpoint, allow) if e is not None} if isinstance(allow, list) \
         else set()
-    if norm not in allowed:
-        return None, f"l'URL di {clip(target)} non è in dast_allowlist di project.yaml"
+    if endpoint not in allowed:
+        return None, f"l'URL di {name} non è in dast_allowlist di project.yaml"
     return url.strip(), None
 
 
@@ -787,10 +876,11 @@ def run_level4(root: Path, target: str, timeout_s: float = LEVEL4_TIMEOUT_S
         return Status.NOT_RUN, details, results
     # un processo rimasto vivo puo tenere aperto un report: la pulizia non deve fallire
     with tempfile.TemporaryDirectory(prefix="avt-l4-", ignore_cleanup_errors=True) as out_dir:
-        planned = [(name, _level4_commands(root, project, name, command, url, out_dir))
+        planned = [(name, command, _level4_commands(root, project, name, command, url, out_dir))
                    for name, command in specs]
         deadline = time.monotonic() + timeout_s
-        for name, commands in planned:
+        for name, command, commands in planned:
+            exit_map = EXIT_CODES.get(name) if command is None else None
             if not commands:
                 key = "checks.k6_script" if name == "k6" else "checks.cosign"
                 results.append({"tool": name, "status": "not_run",
@@ -800,7 +890,7 @@ def run_level4(root: Path, target: str, timeout_s: float = LEVEL4_TIMEOUT_S
                                       "eseguito"))
                 continue
             for argv, cwd, env in commands:
-                res = _run_command(name, (argv, [], [], []), root, deadline, cwd, env)
+                res = _run_command(name, (argv, [], [], []), root, deadline, cwd, env, exit_map)
                 res.pop("files", None)
                 results.append(res)
                 details.extend(_result_details(name, res, None, timeout_s))
