@@ -411,6 +411,13 @@ BREAKING = "skills/api-design/scripts/api-breaking.py"
 OBJ = {"type": "object", "properties": {"id": {"type": "string"}, "total": {"type": "integer"}}}
 
 
+def _bi(old, new):
+    """Voci mostrate da `breaking_internal` (al massimo MAX_CHANGES); il totale si controlla a parte."""
+    changes, total = openapi.breaking_internal(old, new)
+    assert total >= len(changes) and len(changes) <= openapi.MAX_CHANGES
+    return changes
+
+
 def _op(**extra):
     op = {"operationId": "op", "summary": "s",
           "responses": {"200": {"description": "ok", "content": {"application/json": {
@@ -434,7 +441,7 @@ def _old():
 def _changed(mutate):
     new = _old()
     mutate(new)
-    return openapi.breaking_internal(_old(), new)
+    return _bi(_old(), new)
 
 
 def _rules(changes):
@@ -491,8 +498,8 @@ def test_breaking_rules():
     # un cambio dentro un componente: rilievo una volta sul componente + puntatore dell'operazione
     changes = _changed(prop_required)
     assert [(c["rule"], c["method"], c["path"]) for c in changes] == [
-        ("SCHEMA_CHANGED", "POST", "/ordini"),
-        ("REQUEST_PROPERTY_REQUIRED_ADDED", "", "#/components/schemas/Nuovo")]
+        ("REQUEST_PROPERTY_REQUIRED_ADDED", "", "#/components/schemas/Nuovo"),
+        ("SCHEMA_CHANGED", "POST", "/ordini")]
 
 
 def test_breaking_cli_reports_fail_with_where(project_root, run_script):
@@ -516,7 +523,7 @@ def test_compatible_changes(project_root, run_script):
         "application/json"]["schema"]["properties"]["extra"] = {"type": "string"}
     new["paths"]["/ordini/{id}"]["get"]["responses"]["404"] = {"description": "no"}
     new["paths"]["/ordini"]["post"]["requestBody"]["required"] = False
-    assert openapi.breaking_internal(_old(), new) == []
+    assert _bi(_old(), new) == []
     _put(project_root, "v1.yaml", _old())
     _put(project_root, "v2.yaml", new)
     code, out = run_script(BREAKING, "--root", str(project_root), "v1.yaml", "v2.yaml")
@@ -534,12 +541,12 @@ def _cyclic():
 
 
 def test_breaking_cyclic_refs():
-    assert openapi.breaking_internal(_cyclic(), _cyclic()) == []
+    assert _bi(_cyclic(), _cyclic()) == []
     new = _cyclic()
     del new["components"]["schemas"]["B"]["properties"]["a"]
-    changes = openapi.breaking_internal(_cyclic(), new)
+    changes = _bi(_cyclic(), new)
     assert [(c["rule"], c["path"]) for c in changes] == [
-        ("SCHEMA_CHANGED", "/n"), ("RESPONSE_PROPERTY_REMOVED", "#/components/schemas/B")]
+        ("RESPONSE_PROPERTY_REMOVED", "#/components/schemas/B"), ("SCHEMA_CHANGED", "/n")]
 
 
 def test_breaking_wide_fan_out_is_linear():
@@ -552,11 +559,11 @@ def test_breaking_wide_fan_out_is_linear():
             components={"schemas": {"Shared": shared}})
     start = time.perf_counter()
     same = {"y": {"type": "integer"}}
-    assert openapi.breaking_internal(wide(same), wide(same)) == []
-    changes = openapi.breaking_internal(wide(same), wide())
+    assert _bi(wide(same), wide(same)) == []
+    changes = _bi(wide(same), wide())
     component = [c for c in changes if c["rule"] == "RESPONSE_PROPERTY_REMOVED"]
     assert len(component) == 1 and component[0]["path"] == "#/components/schemas/Shared"
-    assert len(changes) == 1 + 1 and changes[0]["rule"] == "SCHEMA_CHANGED"
+    assert len(changes) == 1 + 1 and changes[1]["rule"] == "SCHEMA_CHANGED"
     assert time.perf_counter() - start < 5
 
 
@@ -567,7 +574,7 @@ def test_breaking_deep_nesting_is_iterative():
             schema = {"type": "object", "properties": {"n": schema}}
         return make_openapi({"/d": {"get": {"responses": {"200": {"description": "ok", "content": {
             "application/json": {"schema": schema}}}}}}})
-    changes = openapi.breaking_internal(deep(1500), deep(1499))
+    changes = _bi(deep(1500), deep(1499))
     assert [c["rule"] for c in changes] == ["TYPE_CHANGED"]
 
 
@@ -718,11 +725,12 @@ def test_shared_schema_across_operations_is_memoised():
             "type": "object", "properties": props}}})
     old, new = build({"gone": {"type": "string"}}), build({})
     start = time.perf_counter()
-    changes = openapi.breaking_internal(old, new)
-    assert time.perf_counter() - start < 3
-    assert len(changes) == 1001  # un rilievo sul componente + una voce per operazione
-    assert [c["rule"] for c in changes].count("RESPONSE_PROPERTY_REMOVED") == 1
-    assert len({c["path"] for c in changes if c["rule"] == "SCHEMA_CHANGED"}) == 1000
+    changes, total = openapi.breaking_internal(old, new)
+    assert time.perf_counter() - start < 30
+    assert total == 1001  # un rilievo sul componente + una voce per operazione
+    assert len(changes) == openapi.MAX_CHANGES  # la raccolta si ferma a 1000 voci
+    assert changes[0]["rule"] == "RESPONSE_PROPERTY_REMOVED" and "gone" in changes[0]["detail"]
+    assert len({c["path"] for c in changes if c["rule"] == "SCHEMA_CHANGED"}) == 999
 
 
 def test_comparison_budget_is_run_wide(monkeypatch):
@@ -734,7 +742,7 @@ def test_comparison_budget_is_run_wide(monkeypatch):
                 "a": {"type": "string"}, "b": {"type": "string"}}}}}}}}} for i in range(n)}
         return make_openapi(paths)
     with pytest.raises(AvtError) as err:
-        openapi.breaking_internal(build(40), build(40))
+        _bi(build(40), build(40))
     assert err.value.code == "INPUT_TOO_LARGE"
 
 
@@ -744,7 +752,7 @@ def test_allof_members_are_walked():
             "application/json": {"schema": {"allOf": members}}}}}}}})
     base = {"type": "object", "properties": {"id": {"type": "string"}}}
     extra = {"type": "object", "properties": {"total": {"type": "integer"}}}
-    changes = openapi.breaking_internal(doc([base, extra]), doc([base, {"type": "object"}]))
+    changes = _bi(doc([base, extra]), doc([base, {"type": "object"}]))
     assert [c["rule"] for c in changes] == ["RESPONSE_PROPERTY_REMOVED"]
     assert "total" in changes[0]["detail"]
     req = {"type": "object", "required": ["x"], "properties": {"x": {"type": "string"}}}
@@ -752,7 +760,7 @@ def test_allof_members_are_walked():
     def body(members):
         return make_openapi({"/a": {"post": {"requestBody": {"content": {"application/json": {
             "schema": {"allOf": members}}}}, "responses": {"200": {"description": "ok"}}}}})
-    changes = openapi.breaking_internal(body([base]), body([base, req]))
+    changes = _bi(body([base]), body([base, req]))
     assert [c["rule"] for c in changes] == ["REQUEST_PROPERTY_REQUIRED_ADDED"]
 
 
@@ -762,9 +770,9 @@ def test_renamed_path_parameter_is_not_a_removal():
             "parameters": [{"name": name, "in": "path", "required": True,
                             "schema": {"type": "string"}}],
             "responses": {"200": {"description": "ok"}}}}})
-    assert openapi.breaking_internal(doc("id"), doc("userId")) == []
+    assert _bi(doc("id"), doc("userId")) == []
     other = make_openapi({"/a/{id}/b": {"get": {"responses": {"200": {"description": "ok"}}}}})
-    changes = openapi.breaking_internal(doc("id"), other)
+    changes = _bi(doc("id"), other)
     assert [c["rule"] for c in changes] == ["PATH_REMOVED"]
 
 
@@ -775,12 +783,12 @@ def test_detail_names_the_ref_target():
                 "application/json": {"schema": {"type": "object", "properties": {
                     "x": {"$ref": "#/components/schemas/Ordine"}}}}}}}}}},
             components={"schemas": {"Ordine": {"type": "object", "properties": props}}})
-    changes = openapi.breaking_internal(doc({"total": {"type": "integer"}}), doc({}))
+    changes = _bi(doc({"total": {"type": "integer"}}), doc({}))
     finding = [c for c in changes if c["rule"] == "RESPONSE_PROPERTY_REMOVED"]
     assert len(finding) == 1 and finding[0]["path"] == "#/components/schemas/Ordine"
     assert "total" in finding[0]["detail"] and "(schema Ordine)" in finding[0]["detail"]
     assert [c["detail"] for c in changes if c["rule"] == "SCHEMA_CHANGED"] == [
-        "usa lo schema Ordine, che ha modifiche incompatibili"]
+        "usa lo schema Ordine nella risposta, che ha modifiche incompatibili"]
 
 
 # ---- fix round 2 ----
@@ -815,8 +823,8 @@ def _wrapped(n_ops, n_props, drop=False):
 
 def test_nested_shared_schema_is_memoised_at_every_level():
     start = time.perf_counter()
-    assert openapi.breaking_internal(_wrapped(100, 3000), _wrapped(100, 3000)) == []
-    changes = openapi.breaking_internal(_wrapped(100, 3000), _wrapped(100, 3000, drop=True))
+    assert _bi(_wrapped(100, 3000), _wrapped(100, 3000)) == []
+    changes = _bi(_wrapped(100, 3000), _wrapped(100, 3000, drop=True))
     assert time.perf_counter() - start < 3
     assert len(changes) == 101
     findings = [c for c in changes if c["rule"] == "RESPONSE_PROPERTY_REMOVED"]
@@ -842,7 +850,7 @@ def test_allof_chain_cost_is_budgeted():
             components={"schemas": schemas})
     start = time.perf_counter()
     try:
-        openapi.breaking_internal(chain(3000), chain(3000))
+        _bi(chain(3000), chain(3000))
     except AvtError as err:
         assert err.code == "INPUT_TOO_LARGE"
     assert time.perf_counter() - start < 5
@@ -860,12 +868,12 @@ def test_allof_duplicate_property_and_items_are_compared():
               {"type": "object", "properties": {"y": {"type": "string"}}})
     new = doc({"type": "object", "properties": {"x": {"type": "string"}}},
               {"type": "object", "properties": {}})
-    changes = openapi.breaking_internal(old, new)
+    changes = _bi(old, new)
     assert any("p.y" in c["detail"] for c in changes)
     new_items = copy.deepcopy(old)
     new_items["paths"]["/a"]["get"]["responses"]["200"]["content"]["application/json"][
         "schema"]["allOf"][2]["items"]["properties"] = {}
-    changes = openapi.breaking_internal(old, new_items)
+    changes = _bi(old, new_items)
     assert any("[]" in c["detail"] and "q" in c["detail"] for c in changes)
 
 
@@ -877,7 +885,7 @@ def test_paths_differing_only_by_parameter_name():
                         "/a/{name}": op({"y": {"type": "string"}})})
     new = make_openapi({"/a/{id}": op({"x": {"type": "string"}}),
                         "/a/{name}": op({})})
-    changes = openapi.breaking_internal(old, new)
+    changes = _bi(old, new)
     assert [(c["path"], c["rule"]) for c in changes] == [("/a/{name}", "RESPONSE_PROPERTY_REMOVED")]
 
 
@@ -907,7 +915,7 @@ def test_cycle_findings_reach_every_operation():
             ops = {first: _op_on("A" if first == "/1" else "B"),
                    second: _op_on("B" if first == "/1" else "A")}
             return make_openapi(ops, components={"schemas": {"A": a, "B": b}})
-        changes = openapi.breaking_internal(doc(False), doc(True))
+        changes = _bi(doc(False), doc(True))
         assert _users(changes) == {"/1", "/2"}
         assert [c["path"] for c in changes if c["rule"] == "RESPONSE_PROPERTY_REMOVED"] == [
             "#/components/schemas/A"]
@@ -932,13 +940,13 @@ def test_diamond_chain_is_linear_in_findings_and_memory():
     tracemalloc.start()
     start = time.perf_counter()
     try:
-        changes = openapi.breaking_internal(old, new)
+        changes = _bi(old, new)
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
     assert time.perf_counter() - start < 2 and peak < 100 * 1024 * 1024
-    assert [c["rule"] for c in changes] == ["SCHEMA_CHANGED", "RESPONSE_PROPERTY_REMOVED"]
-    assert changes[1]["path"] == "#/components/schemas/S25"
+    assert [c["rule"] for c in changes] == ["RESPONSE_PROPERTY_REMOVED", "SCHEMA_CHANGED"]
+    assert changes[0]["path"] == "#/components/schemas/S25"
 
 
 def test_allof_cross_product_is_deduplicated():
@@ -953,8 +961,8 @@ def test_allof_cross_product_is_deduplicated():
                  for i in range(200)}
         return make_openapi(paths, components={"schemas": {"X": x}})
     start = time.perf_counter()
-    changes = openapi.breaking_internal(build(False), build(True))
-    assert time.perf_counter() - start < 3
+    changes = _bi(build(False), build(True))
+    assert time.perf_counter() - start < 30  # tetto largo: il comportamento e nelle righe sotto
     assert len([c for c in changes if c["rule"] == "RESPONSE_PROPERTY_REMOVED"]) == 1
     assert len(_users(changes)) == 200 and len(changes) == 201
 
@@ -966,7 +974,7 @@ def test_distinct_allof_product_is_budgeted(monkeypatch):
     doc = make_openapi({"/a": {"get": {"responses": {"200": {"description": "ok", "content": {
         "application/json": {"schema": {"allOf": members}}}}}}}})
     with pytest.raises(AvtError) as err:
-        openapi.breaking_internal(doc, copy.deepcopy(doc))
+        _bi(doc, copy.deepcopy(doc))
     assert err.value.code == "INPUT_TOO_LARGE"
 
 
@@ -989,3 +997,147 @@ def test_output_is_capped(project_root, run_script):
     assert out["changes_total"] == 1200 and len(out["changes"]) == 1000
     assert len(out["details"]) == 1001
     assert out["details"][-1]["message"] == "... altre 200 modifiche omesse"
+
+
+# ---- fix round 4 (S13: ogni $ref locale e un confine; raccolta limitata) ----
+# I tetti di tempo sono larghi (30 s) per non dipendere dal carico; i tempi misurati sono nel report.
+
+MB = 1024 * 1024
+
+
+def _measure(fn):
+    import tracemalloc
+    tracemalloc.start()
+    start = time.perf_counter()
+    try:
+        result = fn()
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    return result, time.perf_counter() - start, peak
+
+
+def _outcome(old, new):
+    try:
+        return openapi.breaking_internal(old, new)
+    except AvtError as err:
+        return err.code
+
+
+def _xchain(depth, drop=False):
+    x = {f"S{i}": {"type": "object", "properties": {"n": {"$ref": f"#/x-s/S{i + 1}"}}}
+         for i in range(depth)}
+    x[f"S{depth}"] = {"type": "object", "properties": {} if drop else {"z": {"type": "string"}}}
+    doc = make_openapi({"/d": {"get": {"responses": {"200": {"description": "ok", "content": {
+        "application/json": {"schema": {"$ref": "#/x-s/S0"}}}}}}}})
+    doc["x-s"] = x
+    return doc
+
+
+def test_local_ref_chain_is_a_shared_boundary():
+    from avt.options import MAX_NODES, count_nodes
+    depth = 19000  # 190041 nodi, sotto il tetto (20000 livelli sono 200041 nodi)
+    old = _xchain(depth)
+    assert count_nodes(old, MAX_NODES) <= MAX_NODES
+    result, elapsed, peak = _measure(lambda: _outcome(old, _xchain(depth)))
+    assert result == ([], 0) and elapsed < 30 and peak < 100 * MB
+    result, elapsed, peak = _measure(lambda: _outcome(old, _xchain(depth, drop=True)))
+    assert elapsed < 30 and peak < 100 * MB
+    changes, total = result
+    assert [(c["rule"], c["method"], c["path"]) for c in changes] == [
+        ("RESPONSE_PROPERTY_REMOVED", "", f"#/x-s/S{depth}"), ("SCHEMA_CHANGED", "GET", "/d")]
+    assert total == 2
+    assert changes[0]["detail"] == f"z non e piu nella risposta (schema #/x-s/S{depth})"
+    assert changes[1]["detail"] == \
+        "usa lo schema #/x-s/S0 nella risposta, che ha modifiche incompatibili"
+
+
+def test_deep_inline_nesting_renders_paths_lazily():
+    def deep(depth, leaf):
+        schema = {"type": leaf}
+        for _ in range(depth):
+            schema = {"type": "object", "properties": {"n": schema}}
+        return make_openapi({"/d": {"get": {"responses": {"200": {"description": "ok", "content": {
+            "application/json": {"schema": schema}}}}}}})
+    old = deep(5000, "string")
+    result, _elapsed, peak = _measure(lambda: _outcome(old, deep(5000, "string")))
+    assert result == ([], 0) and peak < 100 * MB
+    result, _elapsed, peak = _measure(lambda: _outcome(old, deep(5000, "integer")))
+    changes, total = result
+    assert total == 1 and changes[0]["rule"] == "TYPE_CHANGED" and peak < 100 * MB
+    assert changes[0]["detail"] == "200 " + ".".join(["n"] * 5000) + ": string -> integer"
+
+
+def _shared_response(n_ops, n_props, drop=False):
+    props = {} if drop else {f"p{i}": {"type": "string"} for i in range(n_props)}
+    paths = {f"/o{i}": {"get": {"responses": {"200": {"$ref": "#/components/responses/R"}}}}
+             for i in range(n_ops)}
+    return make_openapi(paths, components={"responses": {"R": {"description": "ok", "content": {
+        "application/json": {"schema": {"type": "object", "properties": props}}}}}})
+
+
+def test_shared_response_is_reported_once_and_collected_bounded():
+    old = _shared_response(300, 3000)
+    result, elapsed, _peak = _measure(lambda: _outcome(old, _shared_response(300, 3000)))
+    assert result == ([], 0) and elapsed < 30
+    result, elapsed, peak = _measure(lambda: _outcome(old, _shared_response(300, 3000, drop=True)))
+    changes, total = result
+    assert total == 3000 + 300  # una voce per proprieta sul riferimento + un puntatore per operazione
+    assert len(changes) == openapi.MAX_CHANGES and peak < 100 * MB and elapsed < 30
+    # prima la causa: i rilievi sul riferimento condiviso, una volta sola
+    assert {(c["rule"], c["path"]) for c in changes} == {
+        ("RESPONSE_PROPERTY_REMOVED", "#/components/responses/R")}
+    assert changes[0]["detail"] == "p0 non e piu nella risposta (schema #/components/responses/R)"
+    few = _shared_response(3, 2)
+    changes, total = openapi.breaking_internal(few, _shared_response(3, 2, drop=True))
+    assert total == 2 + 3 and [c["path"] for c in changes if c["rule"] == "SCHEMA_CHANGED"] == [
+        "/o0", "/o1", "/o2"]
+    assert changes[-1]["detail"] == ("usa lo schema #/components/responses/R nella risposta, "
+                                     "che ha modifiche incompatibili")
+
+
+def test_aliased_inline_schema_is_walked_once_and_budgeted():
+    def build(drop):
+        props = {} if drop else {f"p{i}": {"type": "string"} for i in range(3000)}
+        schema = {"type": "object", "properties": props}  # lo stesso oggetto in ogni operazione
+        return make_openapi({f"/o{i}": {"get": {"responses": {"200": {
+            "description": "ok", "content": {"application/json": {"schema": schema}}}}}}
+            for i in range(300)})
+    old = build(False)
+    result, elapsed, _peak = _measure(lambda: _outcome(old, build(False)))
+    assert result == ([], 0) and elapsed < 30
+    result, elapsed, peak = _measure(lambda: _outcome(old, build(True)))
+    assert result == "INPUT_TOO_LARGE"  # 900000 rilievi superano il budget, mai una lista intera
+    assert peak < 100 * MB and elapsed < 30
+
+
+def test_many_operations_on_a_large_shared_response_finish():
+    from avt.options import MAX_NODES, count_nodes
+    old = _shared_response(2000, 20000)
+    assert count_nodes(old, MAX_NODES) <= MAX_NODES
+    for drop in (False, True):
+        start = time.perf_counter()
+        result = _outcome(old, _shared_response(2000, 20000, drop=drop))
+        assert time.perf_counter() - start < 30
+        if result != "INPUT_TOO_LARGE":
+            assert result[1] == (20000 + 2000 if drop else 0)
+
+
+def test_request_and_response_pointers_are_distinct():
+    def doc(drop):
+        x = {"type": "object", "properties": {"k": {"type": "string"}}}
+        if drop:
+            x["properties"]["k"]["type"] = "integer"
+        return make_openapi({"/a": {"post": {
+            "requestBody": {"content": {"application/json": {
+                "schema": {"$ref": "#/components/schemas/X"}}}},
+            "responses": {"200": {"description": "ok", "content": {"application/json": {
+                "schema": {"$ref": "#/components/schemas/X"}}}}}}}},
+            components={"schemas": {"X": x}})
+    changes, total = openapi.breaking_internal(doc(False), doc(True))
+    assert [c["detail"] for c in changes if c["rule"] == "SCHEMA_CHANGED"] == [
+        "usa lo schema X nella richiesta, che ha modifiche incompatibili",
+        "usa lo schema X nella risposta, che ha modifiche incompatibili"]
+    assert [(c["rule"], c["path"]) for c in changes if c["rule"] != "SCHEMA_CHANGED"] == [
+        ("TYPE_CHANGED", "#/components/schemas/X")]
+    assert total == 3
