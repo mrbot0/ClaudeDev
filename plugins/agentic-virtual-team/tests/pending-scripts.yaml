@@ -8,7 +8,6 @@ skills/playwright-testing/scripts/pw-run.py: 1C-4
 skills/playwright-testing/scripts/pw-flaky.py: 1C-4
 skills/playwright-testing/scripts/pw-lint.py: 1C-4
 skills/playwright-testing/scripts/pw-trace-summary.py: 1C-4
-skills/review-protocol/scripts/findings.py: 1C-4
 skills/review-protocol/scripts/dedupe-findings.py: 1C-4
 skills/review-best-practices/scripts/practice-rule.py: 1C-4
 skills/practice-brief/scripts/practice-brief.py: 1C-4

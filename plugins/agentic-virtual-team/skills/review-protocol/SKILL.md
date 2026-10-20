@@ -61,7 +61,7 @@ duplicate_of: null
 
 **Nessun rilievo senza prova**: `evidence` è obbligatoria, e `file:riga` anche.
 
-Passa il rilievo YAML direttamente a `findings.py add` con un here-document di `Bash`: `--file -` legge da stdin (UTF-8), senza file temporanei. `findings.py` arriva con il piano 1C-4 e deve accettare `--file -` come `memory.py`; `add` valida il rilievo prima di scriverlo.
+Passa il rilievo YAML direttamente a `findings.py add` con un here-document di `Bash`: `--file -` legge da stdin (UTF-8), senza file temporanei, come `memory.py`. `add` valida il rilievo prima di scriverlo: un rilievo rifiutato non scrive nulla e non consuma l'ID. Non mettere `id` nel YAML (`ARGS_INVALID`): `type`, `schema_version` e `created` li imposta lo script.
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" add --file - <<'EOF'
@@ -94,10 +94,12 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root
 ```
 
 - `EVIDENCE_MISSING`: manca la prova. Aggiungila o scarta il rilievo.
-- `LOCATION_MISSING`: mancano file o riga. Cercali nel diff; se non esistono, non è un rilievo.
+- `LOCATION_MISSING`: mancano file o riga (`line` deve essere un intero maggiore o uguale a 1). Cercali nel diff; se non esistono, non è un rilievo. Eccezione: per i rilievi di progetto, la cui categoria finisce in `-design` (per esempio `api-design`), scrivi `line: null`.
 - `SEVERITY_INVALID`: la gravità non è `critical`, `important` o `minor`.
 
-I rilievi li scrivi **solo** con `findings.py`. Non cambi lo stato dei rilievi altrui (`set-status` spetta al responsabile e a chi li chiude dopo la correzione).
+`list` restituisce al massimo 1000 rilievi e il `total` vero: se `total` supera quanto elencato, restringi con `--status` o `--wave`.
+
+I rilievi li scrivi **solo** con `findings.py`. Non cambi lo stato dei rilievi altrui (`set-status` spetta al responsabile e a chi li chiude dopo la correzione). `parked` e `rejected` richiedono `--resolution "<decisione> — <motivo>"` (altrimenti `ARGS_INVALID`); un rilievo con `duplicate_of` non si lavora (`FINDING_IS_DUPLICATE`): si lavora sull'originale.
 
 ## 4. Gravità
 
@@ -141,8 +143,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/dedupe-findings.py"
 |---|---|---|
 | `findings.py add --file rilievo.yaml` (`-` = stdin) | registra il rilievo e restituisce l'ID `FND-n` | `EVIDENCE_MISSING`, `LOCATION_MISSING`, `SEVERITY_INVALID` |
 | `findings.py validate <file>` | valida il formato del rilievo | `EVIDENCE_MISSING`, `LOCATION_MISSING`, `SEVERITY_INVALID` |
-| `findings.py list --task T [--status S]` | elenca i rilievi del task | n/d |
-| `findings.py set-status --id FND-n --status S --resolution R` | cambia lo stato (responsabile) | n/d |
+| `findings.py list --task T [--status S] [--wave W]` | elenca i rilievi del task (massimo 1000, con `total`) | `ARGS_INVALID` |
+| `findings.py set-status --id FND-n --status S --resolution R` | cambia lo stato (responsabile) | `ARGS_INVALID`, `FINDING_NOT_FOUND`, `FINDING_IS_DUPLICATE` |
 | `dedupe-findings.py --task T` (o `--wave W`) | coppie uguali: il secondo diventa `duplicate_of` | n/d |
 
-Gli script sono in consegna nel piano 1C-4. Se `findings.py` o `dedupe-findings.py` mancano o danno `not_run`, dichiaralo nel `summary` e scrivi i rilievi nel formato `FND` nel messaggio finale: non è mai un successo.
+`dedupe-findings.py` è in consegna nel piano 1C-4. Se `findings.py` o `dedupe-findings.py` mancano o danno `not_run`, dichiaralo nel `summary` e scrivi i rilievi nel formato `FND` nel messaggio finale: non è mai un successo.
