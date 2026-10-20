@@ -17,10 +17,10 @@ Gli adattatori sono il runner dei test del progetto, la copertura e il confronto
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 2 --files <file1> <file2>
-python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 3 --files <file1> <file2>
+python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 3 --wave <W>
 ```
 
-- Il livello 2 controlla i tipi ed esegue i test collegati ai file cambiati, il livello 3 la suite intera. Il livello 3 oggi può dare `LEVEL_NOT_AVAILABLE` e ogni livello dà `not_run` se manca uno strumento: dichiaralo nel verdetto ("test non eseguiti da me"). Non è un successo e non puoi dedurre l'esito.
+- Il livello 2 controlla i tipi ed esegue i test collegati ai file cambiati, il livello 3 la suite intera. Ogni livello dà `not_run` se manca uno strumento (al livello 3 anche `NOT_AVAILABLE_YET` per `semgrep` e `gitleaks`): dichiaralo nel verdetto ("test non eseguiti da me"). Non è un successo e non puoi dedurre l'esito.
 - **Non rieseguire** i test che l'implementatore ha già eseguito sullo stesso codice: usa il suo risultato (nel report del task). Esegui solo ciò che è nuovo: la copertura, il confronto con il codice di base, o i test dopo una modifica successiva al suo run.
 
 ## 2. Checklist (le sei competenze)
@@ -53,7 +53,7 @@ Un comportamento che dipende da test o moduli fuori dal diff, o da altri task de
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `run-checks.py run --level 2 --files F...` (skill `deterministic-checks`) | controllo dei tipi sui file cambiati | `LEVEL_NOT_AVAILABLE` (oggi `not_run`), `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT` |
-| `run-checks.py run --level 3 --files F...` (skill `deterministic-checks`) | test collegati ai file cambiati | `LEVEL_NOT_AVAILABLE` (oggi `not_run`), `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT` |
+| `run-checks.py run --level 2 --files F...` (skill `deterministic-checks`) | controllo dei tipi sui file cambiati | `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT` |
+| `run-checks.py run --level 3 --wave W` (skill `deterministic-checks`) | suite intera e scansioni, risultati per il gate della wave | `NOT_AVAILABLE_YET` (`not_run`), `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT` |
 
-I livelli 2-3 sono in consegna nel piano 1C-4. Se danno `not_run`, dichiaralo nel verdetto: non è mai un successo.
+Se un livello dà `not_run`, dichiaralo nel verdetto: non è mai un successo.

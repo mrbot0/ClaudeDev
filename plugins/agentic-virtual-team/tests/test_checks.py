@@ -99,8 +99,8 @@ def test_known_tool_specs():
 
 def test_cli_levels(project_root, run_script):
     script = "skills/deterministic-checks/scripts/run-checks.py"
-    code, out = run_script(script, "run", "--level", "3")
-    assert code == 3 and out["details"][0]["code"] == "LEVEL_NOT_AVAILABLE"
+    code, out = run_script(script, "run", "--level", "4")
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
     code, out = run_script(script, "run", "--level", "1")
     assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
 

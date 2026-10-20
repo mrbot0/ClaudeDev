@@ -15,10 +15,8 @@ Quando serve verificare in modo deterministico il codice cambiato, prima di chie
 
 1. **Livello 1**: formatter in sola verifica e linter sul singolo file (`ruff-format`, `ruff`, `prettier`, `eslint` o comandi propri in `checks.level1.<linguaggio>` di `project.yaml`).
 2. **Livello 2**: controllo dei tipi e test collegati ai file cambiati (strumenti in `checks.level2.<linguaggio>` di `project.yaml`).
-3. **Livello 3**: suite intera e scansioni del codice.
-4. **Livello 4**: build e scansioni di sicurezza.
-
-I livelli 3-4 restituiscono `LEVEL_NOT_AVAILABLE` (stato `not_run`) finché il piano 1C-4 non li realizza: dichiaralo nel report, non trattarlo come successo.
+3. **Livello 3**: suite intera e scansioni del codice (strumenti in `checks.level3` di `project.yaml`); con `--wave W` scrive i risultati per il gate della wave.
+4. **Livello 4**: scansioni dinamiche, carico, SBOM e firme verso un ambiente ammesso (strumenti in `checks.level4`).
 
 ## Livello 2
 
@@ -29,7 +27,32 @@ Nomi noti in `checks.level2.<linguaggio>`:
 - `tsc`: `tsc --noEmit -p <tsconfig.json più vicino>` per i file TypeScript; senza `tsconfig.json` → `NO_CHECKS_CONFIGURED` (avviso).
 - `vitest-module`: `vitest related --run <file>`.
 
-Una voce `{name: <nome>, command: [<comando>, ..., "{files}"]}` aggiunge un comando proprio (stessa chiave del livello 1; `cmd` è accettato come sinonimo, mai insieme a `command`): l'elemento `"{files}"` diventa l'elenco dei file cambiati. Se l'elenco è lungo, i file si dividono in più chiamate dello stesso strumento sotto il limite della riga di comando (8000 caratteri per i lanciatori `.cmd`/`.bat`, 30000 negli altri casi) e l'esito si aggrega: una chiamata fallita dà `fail`. Uno strumento che non parte (riga di comando troppo lunga, argomenti non ammessi) dà `TOOL_ERROR` per quello strumento soltanto; `TOOL_NOT_INSTALLED` vale solo quando l'eseguibile non si trova. Se `project.yaml` dichiara `tools.<strumento>` come lista (per esempio `tools: {pytest: [python, -m, pytest]}`), i nomi noti usano quel comando. Gli strumenti girano nella radice del progetto, senza shell; un'uscita diversa da 0 dà `CHECK_FAILED`. Il tempo massimo è uno solo per tutti gli strumenti della chiamata: 300 secondi al livello 2 (`AVT_CHECK_TIMEOUT_S` lo cambia); oltre → `TOOL_TIMEOUT` e l'albero dei processi viene chiuso. L'uscita di ogni strumento è catturata fino a 2 MB per flusso (`truncated: true` se tagliata).
+Una voce `{name: <nome>, command: [<comando>, ..., "{files}"]}` aggiunge un comando proprio (stessa chiave del livello 1; `cmd` è accettato come sinonimo, mai insieme a `command`): l'elemento `"{files}"` diventa l'elenco dei file cambiati. Se l'elenco è lungo, i file si dividono in più chiamate dello stesso strumento sotto il limite della riga di comando (7000 caratteri per i lanciatori `.cmd`/`.bat`, 30000 negli altri casi) e l'esito si aggrega: una chiamata fallita dà `fail` (se poi scade il tempo, anche `TOOL_TIMEOUT`: alcuni file sono rimasti non controllati). Uno strumento che non parte (riga di comando troppo lunga, argomenti non ammessi) dà `TOOL_ERROR` per quello strumento soltanto; `TOOL_NOT_INSTALLED` vale solo quando l'eseguibile non si trova. Se `project.yaml` dichiara `tools.<strumento>` come lista (per esempio `tools: {pytest: [python, -m, pytest]}`), i nomi noti usano quel comando. Gli strumenti girano nella radice del progetto, senza shell; un'uscita diversa da 0 dà `CHECK_FAILED`. Il tempo massimo è uno solo per tutti gli strumenti della chiamata: 300 secondi al livello 2 (`AVT_CHECK_TIMEOUT_S` lo cambia); oltre → `TOOL_TIMEOUT` e l'albero dei processi viene chiuso. L'uscita di ogni strumento è catturata fino a 2 MB per flusso (`truncated: true` se tagliata).
+
+## Livello 3
+
+`run --level 3 [--wave W] [--files F...]` esegue gli strumenti di `checks.level3` (lista di nomi noti o voci proprie) sull'intero progetto, nella radice, con un solo tempo massimo per tutti: 1800 secondi (`AVT_CHECK_TIMEOUT_S` lo cambia). Nomi noti:
+
+- `pytest`: la suite intera (`pytest`).
+- `vitest`: `vitest run`.
+- `osv-scanner`: `osv-scanner --format json -r .`.
+- `openapi-lint`: le regole interne di `openapi-lint.py` (skill `api-design`) su ogni contratto OpenAPI (YAML o JSON con la chiave `openapi`) in `progetto/contratti/`; un contratto con errori dà `CHECK_FAILED`; nessun contratto dà `NO_CHECKS_CONFIGURED` (`not_run`).
+- `semgrep`, `gitleaks`: oggi `NOT_AVAILABLE_YET` (`not_run`): passeranno dagli adattatori della skill `review-security-sast` (piano 1C-4, Task 9).
+
+Una voce `{name: <nome>, command: [...]}` funziona come al livello 2: `"{files}"` diventa l'elenco di `--files` (senza `--files` l'elemento si toglie). Il nome è fatto di lettere, cifre, `.`, `_`, `-` (diventa il nome del file del risultato), non è un nome di dispositivo di Windows (`con`, `nul`, `com1`, …) e non si ripete; `"{files}"` non può essere il primo elemento del comando.
+
+Con `--wave W` (forma `Wnn`, controllata prima di costruire qualunque percorso: altrimenti `ARGS_INVALID`) ogni strumento scrive `stato/wave/<W>.tools/<nome>.json`, un JSON del contratto degli script (`tool`, `version`, `status`, `summary`, `details`, `duration_ms`, più `output`, `level`, `wave`): lo legge `wave-gate.py`. Prima di avviare gli strumenti ognuno riceve un risultato `not_run` `RUN_INCOMPLETE`, poi sostituito dal suo esito: un'esecuzione interrotta non lascia al gate un `pass` vecchio. Si scrive anche `not_run` ed `error`, che per il gate restano `REQUIRED_TOOL_NOT_RUN`. `checks.level3` vuoto dà `NO_CHECKS_CONFIGURED` (`not_run`) e non scrive nulla. Un collegamento nel percorso dei risultati dà `CONFIG_INVALID`.
+
+## Livello 4
+
+`run --level 4 --target <ambiente>`: `<ambiente>` è un nome di `environments` di `project.yaml` (sconosciuto → `ARGS_INVALID`). Prima di avviare qualunque strumento si controlla l'URL: deve essere http o https, stare in `dast_allowlist` e non essere quello di `production` (né per nome né per URL); altrimenti `TARGET_NOT_ALLOWED` (`fail`) e nessuno strumento parte. Poi si preparano tutti i comandi (una configurazione non valida dà `CONFIG_INVALID` prima di avviare qualcosa). Nomi noti in `checks.level4`:
+
+- `zap-baseline`: `zap-baseline.py -t <url> -J report.json`, in una cartella temporanea.
+- `k6`: `k6 run --out json=<cartella temporanea>/k6.json <checks.k6_script>`; lo script legge l'URL ammesso da `__ENV.AVT_TARGET_URL`. Senza `checks.k6_script` → `NO_CHECKS_CONFIGURED` (`not_run`).
+- `syft`: `syft dir:. -o json` (SBOM del progetto).
+- `cosign`: `cosign verify-blob --key <key> --signature <signature> <artifact>` per ogni voce di `checks.cosign` (`[{artifact, signature, key}]`, al massimo 100). Senza `checks.cosign` → `NO_CHECKS_CONFIGURED` (`not_run`).
+
+I percorsi di `checks.k6_script` e `checks.cosign` sono relativi alla radice, dentro il progetto, file esistenti e non collegamenti (altrimenti `CONFIG_INVALID`). Una voce propria `{name, command}` può usare `"{url}"`, che diventa l'URL ammesso. Tempo massimo: 1800 secondi per tutti gli strumenti (`AVT_CHECK_TIMEOUT_S`). `zap-baseline` e `k6` raggiungono l'URL ammesso; la rete la usano anche `osv-scanner` (livello 3, database OSV) e `cosign` se la verifica lo richiede.
 
 ## Solo i file cambiati
 
@@ -40,13 +63,15 @@ Passa a `--files` soltanto i file toccati dal tuo compito. I file fuori dal prog
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 1 --files src/a.py src/b.py
 python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 2 --files src/a.py src/b.py
+python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 3 --wave W03
+python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 4 --target staging
 ```
 
 ## Come leggere il JSON
 
 - `status`: `pass` (uscita 0), `fail` (1, un controllo ha trovato problemi), `error` (2, strumento in errore o oltre il tempo: `TOOL_TIMEOUT`, `TOOL_ERROR`), `not_run` (3).
-- `details[].code`: `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT`, `TOOL_ERROR`, `FILE_SKIPPED`, `NO_CHECKS_CONFIGURED`, `NO_RELATED_TESTS` (livello 2), `LEVEL_NOT_AVAILABLE`.
-- `results[]`: per ogni strumento, `tool`, `status` e `output` (le prime 20 righe); al livello 1 anche `file`, al livello 2 `files` (al massimo 20, `files_total` se di più) e `truncated` se l'uscita è stata tagliata.
+- `details[].code`: `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT`, `TOOL_ERROR`, `FILE_SKIPPED`, `NO_CHECKS_CONFIGURED`, `NO_RELATED_TESTS` (livello 2), `NOT_AVAILABLE_YET` e `RUN_INCOMPLETE` (livello 3), `TARGET_NOT_ALLOWED` (livello 4), `ARGS_INVALID`, `CONFIG_INVALID`.
+- `results[]`: per ogni strumento, `tool`, `status` e `output` (le prime 20 righe); al livello 1 anche `file`, ai livelli 2 e 3 `files` (al massimo 20, `files_total` se di più), `truncated` se l'uscita è stata tagliata e `timed_out` se dopo un fallimento è scaduto il tempo. Al livello 3 con `--wave` il JSON ha anche `wave`.
 
 ## Strumenti mancanti
 

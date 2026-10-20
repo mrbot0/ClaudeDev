@@ -22,7 +22,9 @@ from avt.links import is_link
 from avt.openapi import check_argv
 
 MAX_TOOL_OUTPUT = 2 * 1024 * 1024
-CMD_LINE_LIMIT = 8000       # lanciatori .cmd/.bat (cmd.exe: 8191)
+# Lanciatori .cmd/.bat (cmd.exe: 8191). Margine per gli shim di npm, che ripetono nella riga
+# il percorso del programma (_prog): righe di circa 7990 caratteri escono con codice 255.
+CMD_LINE_LIMIT = 7000
 LINE_LIMIT = 30000          # altri eseguibili (CreateProcess: 32767)
 _CHUNK = 64 * 1024
 # Dopo la fine del processo (o la sua chiusura) si aspetta al massimo questo per svuotare le pipe.
@@ -86,14 +88,15 @@ def is_cmd_launcher(program: str) -> bool:
 
 
 def batches(argv_prefix: list[str], items: list[str], launcher: str | None = None,
-            suffix: list[str] | tuple = ()) -> list[list[str]]:
+            suffix: list[str] | tuple = (), cwd: Path | str | None = None) -> list[list[str]]:
     """Divide `items` in comandi `prefix + gruppo + suffix` che restano sotto il limite della
     riga di comando: `CMD_LINE_LIMIT` per un lanciatore `.cmd`/`.bat` (`launcher`, predefinito
-    l'eseguibile trovato per `argv_prefix[0]`), `LINE_LIMIT` altrimenti. Senza elementi: un solo
+    l'eseguibile che `resolve` trova per `argv_prefix[0]` rispetto a `cwd`, la cartella corrente
+    se assente), `LINE_LIMIT` altrimenti. Senza elementi: un solo
     comando. Un elemento che da solo supera il limite -> `AvtError` `ARGS_INVALID`."""
     prefix, tail = [str(a) for a in argv_prefix], [str(a) for a in suffix]
     if launcher is None:
-        launcher = shutil.which(prefix[0]) or prefix[0]
+        launcher = resolve(prefix[0], cwd if cwd is not None else os.getcwd()) or prefix[0]
     limit = CMD_LINE_LIMIT if is_cmd_launcher(launcher) else LINE_LIMIT
     fixed = len(subprocess.list2cmdline([launcher] + prefix[1:] + tail))
     if not items:
@@ -180,6 +183,8 @@ def run(argv: list[str], cwd: Path, timeout_s: float, env: dict | None = None) -
         return ToolRun(name, argv, returncode, stdout, stderr, timed_out, truncated, missing,
                        int((time.monotonic() - start) * 1000))
 
+    if "\x00" in argv[0]:  # un nome con NUL non e "mancante": e un avvio non riuscito
+        return _result(None, stderr="Avvio non riuscito: carattere NUL nel nome del programma")
     exe = resolve(argv[0], cwd)
     if exe is None:
         return _result(None, missing=True)

@@ -208,3 +208,38 @@ def test_declared_command():
     with pytest.raises(AvtError) as exc:
         tools.declared_command("mypy", {"tools": {"mypy": ["my\x00py"]}})
     assert exc.value.code == "CONFIG_INVALID"
+
+
+# --- Task 2: correzioni minori del Task 1 ------------------------------------------------------
+
+def test_cmd_line_limit_leaves_room_for_npm_shims():
+    # Gli shim npm (.cmd) aggiungono un _prog lungo: 7990 caratteri falliscono con uscita 255.
+    assert tools.CMD_LINE_LIMIT == 7000
+    import subprocess
+    items = [f"src/f_{i:04d}_" + "x" * 60 + ".ts" for i in range(300)]
+    for group in tools.batches(["tsc"], items, "C:/n/tsc.cmd"):
+        assert len(subprocess.list2cmdline(["C:/n/tsc.cmd"] + group[1:])) <= 7000
+
+
+def test_batches_without_launcher_uses_resolve(tmp_path, monkeypatch):
+    seen = []
+
+    def fake_resolve(program, cwd):
+        seen.append((program, cwd))
+        return "C:/proj/bin/tool.cmd"
+    monkeypatch.setattr(tools, "resolve", fake_resolve)
+    monkeypatch.setattr(tools.shutil, "which", lambda *a, **k: None)
+    items = ["x" * 100] * 200
+    groups = tools.batches(["bin/tool"], items, cwd=tmp_path)
+    assert seen == [("bin/tool", tmp_path)]
+    import subprocess
+    assert len(groups) > 1  # limite dei lanciatori .cmd, non quello generale
+    for g in groups:
+        line = subprocess.list2cmdline(["C:/proj/bin/tool.cmd"] + g[1:])
+        assert len(line) <= tools.CMD_LINE_LIMIT
+
+
+def test_nul_in_program_is_error_not_missing(tmp_path):
+    run = tools.run(["py\x00thon", "-c", "pass"], tmp_path, 30)
+    assert run.missing is False and run.returncode is None
+    assert tools.status_of(run) == "error" and "NUL" in run.stderr

@@ -54,9 +54,13 @@ def _tool_details(root: Path, wave_id: str) -> tuple[list[Detail], list[Detail]]
     tools = checks.get("level3") if isinstance(checks, dict) else None
     if not tools:
         return [], [_detail("REQUIRED_TOOL_NOT_RUN", "nessuno strumento di livello 3 configurato")]
+    if not isinstance(tools, list):
+        raise AvtError("CONFIG_INVALID", "checks.level3 deve essere una lista.")
     base = paths.area_path(root, "wave") / f"{wave_id}.tools"
     failing, not_run = [], []
-    for tool in map(str, tools):
+    # una voce propria `{name, command}` scrive il risultato con il suo `name` (run-checks.py)
+    names = [entry.get("name") if isinstance(entry, dict) else entry for entry in tools]
+    for tool in map(str, names):
         if Path(tool).name != tool or tool in ("", ".", ".."):
             raise AvtError("CONFIG_INVALID",
                            f"checks.level3: nome di strumento non valido: {tool!r}")

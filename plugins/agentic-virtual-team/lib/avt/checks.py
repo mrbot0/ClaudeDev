@@ -1,9 +1,12 @@
-"""Controlli deterministici sui file cambiati: livello 1 (e risposta del hook PostToolUse) e
-livello 2 (tipi e test collegati, tramite `avt.tools`)."""
+"""Controlli deterministici: livello 1 (e risposta del hook PostToolUse), livello 2 (tipi e test
+collegati), livello 3 (suite intera e scansioni, con i risultati per il gate della wave) e
+livello 4 (DAST, carico, SBOM e firme verso un ambiente ammesso). Dal livello 2 ogni processo
+passa da `avt.tools`."""
 
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -11,11 +14,13 @@ import tempfile
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
-from avt import config, tools
+from avt import config, locking, openapi, paths, tools, waves
 from avt.errors import AvtError
 from avt.links import is_link
-from avt.result import Detail, Status
+from avt.requirements import MAX_INPUT_BYTES
+from avt.result import Detail, Result, Status
 from avt.text import cap_details, clip
 
 LANGUAGES = {
@@ -36,6 +41,38 @@ HOOK_TOOLS = {"Write", "Edit"}
 DEFAULT_TOTAL_TIMEOUT_S = 25.0
 LEVEL2_TIMEOUT_S = 300.0
 LEVEL2_TOOLS = ("pytest-module", "mypy", "tsc", "vitest-module")
+LEVEL3_TIMEOUT_S = 1800.0
+LEVEL4_TIMEOUT_S = 1800.0
+# Livello 3 (K3): nome noto -> argv (il primo elemento si sostituisce con `tools.<nome>` di
+# project.yaml se dichiarato). `None`: non e un processo lanciato da qui. `semgrep` e `gitleaks`
+# passeranno dagli adattatori (Task 9): oggi `not_run` `NOT_AVAILABLE_YET`. `openapi-lint` usa
+# nel processo le regole interne dello script del piano 1C-3 su ogni contratto OpenAPI.
+LEVEL3_TOOLS: dict[str, list[str] | None] = {
+    "pytest": ["pytest"],
+    "vitest": ["vitest", "run"],
+    "semgrep": None,
+    "gitleaks": None,
+    "osv-scanner": ["osv-scanner", "--format", "json", "-r", "."],
+    "openapi-lint": None,
+}
+# Livello 4 (K4): `{url}` e l'URL ammesso di --target, `{out}` una cartella temporanea,
+# `{script}` `checks.k6_script`, `{key}`/`{signature}`/`{artifact}` una voce di `checks.cosign`.
+LEVEL4_TOOLS: dict[str, list[str]] = {
+    "zap-baseline": ["zap-baseline.py", "-t", "{url}", "-J", "report.json"],
+    "k6": ["k6", "run", "--out", "json={out}", "{script}"],
+    "syft": ["syft", "dir:.", "-o", "json"],
+    "cosign": ["cosign", "verify-blob", "--key", "{key}", "--signature", "{signature}",
+               "{artifact}"],
+}
+RESULTS_VERSION = "1.0.0"
+_ADAPTERS = ("semgrep", "gitleaks")
+_ENTRY_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+# nomi di dispositivo di Windows: non possono essere nomi di file dei risultati
+_RESERVED_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)),
+                   *(f"lpt{i}" for i in range(10))}
+_MAX_CONTRACTS = 1000
+_MAX_COSIGN = 100
+_OPENAPI_KEY = re.compile(r"""(^\s*["']?openapi["']?\s*:)|([{,]\s*"openapi"\s*:)""", re.M)
 _MAX_RESULT_FILES = 20
 _MAX_LINES = 20
 _MAX_CHARS = 2000
@@ -201,41 +238,61 @@ def run_level1(root: Path, files: list[str], timeout_s: float = DEFAULT_TOTAL_TI
     return Status.PASS, details, results
 
 
-def level2_specs(project: dict, language: str) -> list[tuple[str, list[str] | None]]:
-    """Voci di `checks.level2.<linguaggio>`: `(nome noto, None)` oppure `(nome, command)`.
-    Una voce propria usa la chiave `command` del livello 1; `cmd` e un sinonimo; entrambe ->
-    `CONFIG_INVALID`."""
+def _checks_section(project: dict) -> dict:
     checks = project.get("checks")
-    level2 = checks.get("level2") if isinstance(checks, dict) else None
-    entries = level2.get(language) if isinstance(level2, dict) else None
-    if not entries:
+    return checks if isinstance(checks, dict) else {}
+
+
+def _entry_specs(entries, where: str, known, placeholder: str, level: int,
+                 unique: bool = False) -> list[tuple[str, list[str] | None]]:
+    """Voci di una lista di strumenti (livelli 2-4): `(nome noto, None)` oppure
+    `(nome, command)`. Una voce propria usa la chiave `command` del livello 1, `cmd` e un
+    sinonimo (entrambe -> `CONFIG_INVALID`); il nome e una parola semplice (diventa un nome di
+    file al livello 3); `placeholder` compare al massimo una volta e mai come primo elemento.
+    Con `unique` due voci con lo stesso nome (senza distinguere maiuscole) -> `CONFIG_INVALID`."""
+    if entries is None or entries == []:
         return []
     if not isinstance(entries, list):
-        raise AvtError("CONFIG_INVALID", f"checks.level2.{language} deve essere una lista.")
+        raise AvtError("CONFIG_INVALID", f"{where} deve essere una lista.")
     specs: list[tuple[str, list[str] | None]] = []
     for entry in entries:
         if isinstance(entry, str):
-            if entry not in LEVEL2_TOOLS:
+            if entry not in known:
                 raise AvtError("TOOL_UNKNOWN",
-                               f"Strumento di livello 2 sconosciuto: {clip(entry)}")
+                               f"Strumento di livello {level} sconosciuto: {clip(entry)}")
             specs.append((entry, None))
             continue
         invalid = AvtError(
             "CONFIG_INVALID",
-            f"checks.level2.{language}: una voce deve essere un nome noto "
-            f"({', '.join(LEVEL2_TOOLS)}) oppure {{name, command}} con command lista di testi "
-            "senza NUL e al massimo un \"{files}\" (`cmd` è un sinonimo di `command`; "
-            "non usarli insieme).")
+            f"{where}: una voce deve essere un nome noto ({', '.join(known)}) oppure "
+            f"{{name, command}} con name di lettere, cifre, '.', '_' o '-' e command lista di "
+            f"testi senza NUL, con al massimo un \"{placeholder}\" e mai come primo elemento "
+            "(`cmd` è un sinonimo di `command`; non usarli insieme).")
         if not isinstance(entry, dict) or ("command" in entry and "cmd" in entry):
             raise invalid
         name = entry.get("name")
         command = entry.get("command", entry.get("cmd"))
-        if (not isinstance(name, str) or not name or not isinstance(command, list) or not command
+        if (not isinstance(name, str) or not _ENTRY_NAME.fullmatch(name)
+                or name.split(".")[0].lower() in _RESERVED_NAMES
+                or not isinstance(command, list) or not command
                 or not all(isinstance(a, str) and a and "\x00" not in a for a in command)
-                or command.count("{files}") > 1):
+                or command.count(placeholder) > 1 or command[0] == placeholder):
             raise invalid
         specs.append((name, list(command)))
+    if unique:
+        seen: set[str] = set()
+        for name, _ in specs:
+            if name.lower() in seen:
+                raise AvtError("CONFIG_INVALID", f"{where}: strumento ripetuto: {name}")
+            seen.add(name.lower())
     return specs
+
+
+def level2_specs(project: dict, language: str) -> list[tuple[str, list[str] | None]]:
+    """Voci di `checks.level2.<linguaggio>`: `(nome noto, None)` oppure `(nome, command)`."""
+    level2 = _checks_section(project).get("level2")
+    entries = level2.get(language) if isinstance(level2, dict) else None
+    return _entry_specs(entries or [], f"checks.level2.{language}", LEVEL2_TOOLS, "{files}", 2)
 
 
 def _base_command(project: dict, name: str) -> list[str]:
@@ -296,14 +353,20 @@ def _nearest_tsconfig(root: Path, rel: str) -> str | None:
 _Command = tuple[list[str], list[str], list[str], list[str]]
 
 
+def _custom_command(command: list[str], rels: list[str]) -> _Command:
+    """Una voce `{name, command}`: `"{files}"` diventa l'elenco dei file (diviso in gruppi);
+    senza file l'elemento si toglie."""
+    if "{files}" not in command:
+        return (list(command), [], [], rels)
+    at = command.index("{files}")
+    return (command[:at], rels, command[at + 1:], rels)
+
+
 def _level2_commands(root: Path, project: dict, name: str, command: list[str] | None,
                      rels: list[str], details: list[Detail]) -> list[_Command]:
     """Comandi di una voce del livello 2; l'elenco dei file si divide poi con `tools.batches`."""
     if command is not None:
-        if "{files}" not in command:
-            return [(list(command), [], [], rels)]
-        at = command.index("{files}")
-        return [(command[:at], rels, command[at + 1:], rels)]
+        return [_custom_command(command, rels)]
     if name == "pytest-module":
         tests, orphans = _related_tests(root, rels)
         for rel in orphans:
@@ -331,20 +394,23 @@ def _run_status(run: "tools.ToolRun | None") -> str:
     return "error" if run is None else tools.status_of(run)
 
 
-def _run_command(name: str, cmd: _Command, root: Path, deadline: float) -> dict:
+def _run_command(name: str, cmd: _Command, root: Path, deadline: float,
+                 cwd: Path | None = None, env: dict | None = None) -> dict:
     """Esegue un comando in uno o piu gruppi di file e ne aggrega l'esito: un gruppo fallito ->
     `fail`, altrimenti uno in errore -> `error`, uno mancante -> `not_run`. Argomenti non
-    ammessi (`ARGS_INVALID`) -> `error` per questo solo strumento."""
+    ammessi (`ARGS_INVALID`) -> `error` per questo solo strumento. Un fallimento seguito dal
+    tempo scaduto resta `fail` con `timed_out: true` (file rimasti senza controllo)."""
     prefix, items, suffix, involved = cmd
+    cwd = root if cwd is None else cwd
     res: dict = {"tool": name, "files": involved[:_MAX_RESULT_FILES]}
     if len(involved) > _MAX_RESULT_FILES:
         res["files_total"] = len(involved)
     runs: list = []
     try:
-        launcher = tools.resolve(prefix[0], root) or prefix[0]
+        launcher = tools.resolve(prefix[0], cwd) or prefix[0]
         for argv in tools.batches(prefix, items, launcher, suffix):
             remaining = deadline - time.monotonic()
-            run = tools.run(argv, root, remaining) if remaining > 0 else None
+            run = tools.run(argv, cwd, remaining, env) if remaining > 0 else None
             runs.append(run)
             if run is None or run.missing or run.timed_out:
                 break
@@ -370,19 +436,45 @@ def _run_command(name: str, cmd: _Command, root: Path, deadline: float) -> dict:
             f"uscita {run.returncode}" if run.returncode is not None else "avvio non riuscito")
     if any(r is not None and r.truncated for r in runs):
         res["truncated"] = True
+    if res["output"] != "TOOL_TIMEOUT" and any(r is None or r.timed_out for r in runs):
+        res["timed_out"] = True
     return res
 
 
-def run_level2(root: Path, files: list[str], timeout_s: float = LEVEL2_TIMEOUT_S
-               ) -> tuple[Status, list[Detail], list[dict]]:
-    """Livello 2 (K2): per linguaggio, gli strumenti di `checks.level2.<linguaggio>` sui file
-    cambiati, con una sola scadenza per tutti; ogni processo passa da `tools.run`."""
-    root = Path(root)
-    project = config.load_project(root)
-    details: list[Detail] = []
-    results: list[dict] = []
-    by_language: dict[str, list[str]] = {}
+def _result_details(name: str, res: dict, where: str | None, timeout_s: float) -> list[Detail]:
+    """Dettagli di un risultato di strumento (livelli 2-4)."""
+    status, output = res["status"], res.get("output", "")
+    over = f"{name} oltre il tempo totale di {timeout_s:g} secondi"
+    if status == "fail":
+        out = [Detail("CHECK_FAILED", "error", f"{name} ha trovato problemi: {output}", where)]
+        if res.get("timed_out"):
+            out.append(Detail("TOOL_TIMEOUT", "error",
+                              f"{over}: alcuni file sono rimasti non controllati", where))
+        return out
+    if status == "not_run":
+        return [Detail("TOOL_NOT_INSTALLED", "warning",
+                       f"{name} non installato: controllo non eseguito", where)]
+    if status == "error" and output == "TOOL_TIMEOUT":
+        return [Detail("TOOL_TIMEOUT", "error", over, where)]
+    if status == "error":
+        return [Detail("TOOL_ERROR", "error", f"{name} in errore: {output}", where)]
+    return []
+
+
+def _overall(results: list[dict]) -> Status:
+    statuses = {r["status"] for r in results}
+    for st, out in (("fail", Status.FAIL), ("error", Status.ERROR), ("not_run", Status.NOT_RUN)):
+        if st in statuses:
+            return out
+    return Status.PASS if results else Status.NOT_RUN
+
+
+def _project_rels(root: Path, files: list[str], details: list[Detail]) -> list[str]:
+    """Percorsi relativi (senza doppioni) dei file esistenti dentro la radice; gli altri ->
+    `FILE_SKIPPED`."""
     base = root.resolve()
+    rels: list[str] = []
+    seen: set[str] = set()
     for raw in files:
         p = Path(raw)
         p = p if p.is_absolute() else root / p
@@ -394,13 +486,26 @@ def run_level2(root: Path, files: list[str], timeout_s: float = LEVEL2_TIMEOUT_S
             details.append(Detail("FILE_SKIPPED", "info",
                                   f"File inesistente: {clip(raw)}", clip(raw)))
             continue
-        language = language_of(str(p))
-        if language is None:
-            continue
         rel = p.resolve().relative_to(base).as_posix()
-        bucket = by_language.setdefault(language, [])
-        if rel not in bucket:
-            bucket.append(rel)
+        if rel not in seen:
+            seen.add(rel)
+            rels.append(rel)
+    return rels
+
+
+def run_level2(root: Path, files: list[str], timeout_s: float = LEVEL2_TIMEOUT_S
+               ) -> tuple[Status, list[Detail], list[dict]]:
+    """Livello 2 (K2): per linguaggio, gli strumenti di `checks.level2.<linguaggio>` sui file
+    cambiati, con una sola scadenza per tutti; ogni processo passa da `tools.run`."""
+    root = Path(root)
+    project = config.load_project(root)
+    details: list[Detail] = []
+    results: list[dict] = []
+    by_language: dict[str, list[str]] = {}
+    for rel in _project_rels(root, files, details):
+        language = language_of(rel)
+        if language is not None:
+            by_language.setdefault(language, []).append(rel)
     configured = False
     deadline = time.monotonic() + timeout_s
     for language, rels in by_language.items():
@@ -409,31 +514,297 @@ def run_level2(root: Path, files: list[str], timeout_s: float = LEVEL2_TIMEOUT_S
             for cmd in _level2_commands(root, project, name, command, rels, details):
                 res = _run_command(name, cmd, root, deadline)
                 results.append(res)
-                where = clip(", ".join(cmd[3])) or None
-                if res["status"] == "fail":
-                    details.append(Detail("CHECK_FAILED", "error",
-                                          f"{name} ha trovato problemi: {res['output']}", where))
-                elif res["status"] == "not_run":
-                    details.append(Detail("TOOL_NOT_INSTALLED", "warning",
-                                          f"{name} non installato: controllo non eseguito", where))
-                elif res["status"] == "error" and res["output"] == "TOOL_TIMEOUT":
-                    details.append(Detail("TOOL_TIMEOUT", "error",
-                                          f"{name} oltre il tempo totale di {timeout_s:g} secondi",
-                                          where))
-                elif res["status"] == "error":
-                    details.append(Detail("TOOL_ERROR", "error",
-                                          f"{name} in errore: {res['output']}", where))
+                details.extend(_result_details(name, res, clip(", ".join(cmd[3])) or None,
+                                               timeout_s))
     if not configured:
         details.append(Detail("NO_CHECKS_CONFIGURED", "warning",
                               "Nessuno strumento di livello 2 configurato per questi file."))
-    details = cap_details(details)
-    if not results:
+    return _overall(results), cap_details(details), results
+
+
+def _known_argv(project: dict, argv: list[str], name: str) -> list[str]:
+    """argv di uno strumento noto, con `tools.<nome>` di project.yaml al posto del programma."""
+    return (tools.declared_command(name, project) or [argv[0]]) + list(argv[1:])
+
+
+def _results_dir(root: Path, wave: str) -> Path:
+    """`stato/wave/<W>.tools` (la legge `wavegate`); nessun tratto puo essere un collegamento."""
+    target = paths.area_path(root, "wave") / f"{wave}.tools"
+    current = Path(root)
+    for part in target.relative_to(root).parts:
+        current = current / part
+        if is_link(current):
+            raise AvtError("CONFIG_INVALID",
+                           f"Collegamento non ammesso nel percorso dei risultati: {clip(current)}")
+    return target
+
+
+def _write_result(out_dir: Path, wave: str, res: dict, own: list[Detail],
+                  duration_ms: int) -> None:
+    """Un JSON del contratto degli script (7.1) per strumento, scritto sotto lock."""
+    name = res["tool"]
+    summaries = {"pass": f"{name}: controlli superati", "fail": f"{name}: controlli falliti",
+                 "error": f"{name}: strumento in errore o oltre il tempo",
+                 "not_run": f"{name}: controlli non eseguiti"}
+    extra = {k: v for k, v in res.items() if k not in ("tool", "status")}
+    extra.update(level=3, wave=wave)
+    data = Result(name, RESULTS_VERSION, Status(res["status"]), summaries[res["status"]],
+                  cap_details(own), duration_ms, extra).to_dict()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"{name}.json"
+    if is_link(path):
+        raise AvtError("CONFIG_INVALID", f"Collegamento non ammesso: {clip(path)}")
+    with locking.file_lock(path):
+        locking.atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+def _contracts(root: Path) -> list[str]:
+    """Contratti OpenAPI (YAML o JSON con la chiave `openapi`) in `progetto/contratti/`,
+    senza collegamenti; oltre `_MAX_CONTRACTS` -> `CONFIG_INVALID`."""
+    base = paths.area_path(root, "contratti")
+    if not base.is_dir() or is_link(base):
+        return []
+    found: list[str] = []
+    for current, dirs, filenames in os.walk(base, followlinks=False):
+        dirs[:] = sorted(d for d in dirs if not is_link(Path(current) / d))
+        for filename in sorted(filenames):
+            path = Path(current) / filename
+            if path.suffix.lower() not in (".yaml", ".yml", ".json") or is_link(path):
+                continue
+            if len(found) >= _MAX_CONTRACTS:
+                raise AvtError("CONFIG_INVALID",
+                               f"Oltre {_MAX_CONTRACTS} contratti in progetto/contratti/")
+            if _is_openapi(path):
+                found.append(path.relative_to(root).as_posix())
+    return found
+
+
+def _is_openapi(path: Path) -> bool:
+    try:
+        if path.stat().st_size > MAX_INPUT_BYTES:
+            return True  # openapi.load lo rifiuta con INPUT_TOO_LARGE
+        return _OPENAPI_KEY.search(path.read_text(encoding="utf-8", errors="replace")) is not None
+    except OSError:
+        return True  # openapi.load segnala il file illeggibile
+
+
+def _openapi_lint(root: Path) -> dict:
+    """Regole interne di `openapi-lint.py` (piano 1C-3) su ogni contratto: un contratto con
+    errori -> `fail`; nessun contratto -> `not_run`."""
+    contracts = _contracts(root)
+    res: dict = {"tool": "openapi-lint", "files": contracts[:_MAX_RESULT_FILES]}
+    if len(contracts) > _MAX_RESULT_FILES:
+        res["files_total"] = len(contracts)
+    if not contracts:
+        res.update(status="not_run", output="nessun contratto OpenAPI in progetto/contratti/")
+        return res
+    statuses: list[str] = []
+    problems: list[str] = []
+    for rel in contracts:
+        try:
+            doc = openapi.load(root, rel)
+        except AvtError as exc:
+            statuses.append(exc.status if exc.status in ("fail", "not_run") else "error")
+            problems.append(f"{rel}: {exc.code} {exc.message}")
+            continue
+        blocking = [d for d in openapi.lint_internal(doc) if d.severity == "error"]
+        statuses.append("fail" if blocking else "pass")
+        problems.extend(f"{rel}: {d.code} {d.message}" for d in blocking[:_MAX_LINES])
+    res["status"] = next((s for s in ("fail", "error", "not_run") if s in statuses), "pass")
+    res["output"] = "" if res["status"] == "pass" else _trim("\n".join(problems))
+    return res
+
+
+def run_level3(root: Path, files: list[str] | None, wave: str | None,
+               timeout_s: float = LEVEL3_TIMEOUT_S) -> tuple[Status, list[Detail], list[dict]]:
+    """Livello 3 (K3): gli strumenti di `checks.level3` sull'intero progetto, con una sola
+    scadenza. Con `wave` ogni risultato si scrive in `stato/wave/<W>.tools/<nome>.json` per il
+    gate della wave; `files` vale per le voci `{files}` (e per gli adattatori del Task 9)."""
+    root = Path(root)
+    if wave is not None and (not isinstance(wave, str) or not waves.WAVE_ID.fullmatch(wave)):
+        raise AvtError("ARGS_INVALID", f"Wave non valida: {clip(wave)} (forma Wnn)")
+    project = config.load_project(root)
+    specs = _entry_specs(_checks_section(project).get("level3"), "checks.level3",
+                         tuple(LEVEL3_TOOLS), "{files}", 3, unique=True)
+    details: list[Detail] = []
+    results: list[dict] = []
+    if not specs:
+        details.append(Detail("NO_CHECKS_CONFIGURED", "warning",
+                              "Nessuno strumento di livello 3 configurato (checks.level3)."))
         return Status.NOT_RUN, details, results
-    statuses = {r["status"] for r in results}
-    for st, out in (("fail", Status.FAIL), ("error", Status.ERROR), ("not_run", Status.NOT_RUN)):
-        if st in statuses:
-            return out, details, results
-    return Status.PASS, details, results
+    out_dir = _results_dir(root, wave) if wave is not None else None
+    if out_dir is not None:
+        # Prima dei controlli ogni strumento riceve `not_run`: un'esecuzione interrotta non
+        # lascia al gate un `pass` di un'esecuzione precedente.
+        for name, _ in specs:
+            pending = {"tool": name, "status": "not_run",
+                       "output": "esecuzione del livello 3 in corso o interrotta"}
+            _write_result(out_dir, wave, pending,
+                          [Detail("RUN_INCOMPLETE", "warning",
+                                  f"{name}: esecuzione del livello 3 non conclusa")], 0)
+    rels = _project_rels(root, files or [], details)
+    deadline = time.monotonic() + timeout_s
+    for name, command in specs:
+        started = time.monotonic()
+        if command is not None:
+            cmd = _custom_command(command, rels)
+            res = _run_command(name, cmd, root, deadline)
+            own = _result_details(name, res, clip(", ".join(cmd[3])) or None, timeout_s)
+        elif name in _ADAPTERS:
+            res = {"tool": name, "status": "not_run", "output": "adattatore non ancora disponibile"}
+            own = [Detail("NOT_AVAILABLE_YET", "warning",
+                          f"{name}: l'adattatore non è ancora disponibile (piano 1C-4, Task 9): "
+                          "controllo non eseguito")]
+        elif name == "openapi-lint":
+            res = _openapi_lint(root)
+            if res["status"] == "not_run":
+                own = [Detail("NO_CHECKS_CONFIGURED", "warning",
+                              "openapi-lint: nessun contratto OpenAPI in progetto/contratti/")]
+            elif res["status"] == "pass":
+                own = []
+            else:
+                own = [Detail("CHECK_FAILED", "error",
+                              f"openapi-lint ha trovato problemi: {res['output']}")]
+        else:
+            argv = _known_argv(project, LEVEL3_TOOLS[name] or [name], name)
+            res = _run_command(name, (argv, [], [], []), root, deadline)
+            res.pop("files", None)  # suite intera: nessun elenco di file
+            own = _result_details(name, res, None, timeout_s)
+        results.append(res)
+        details.extend(own)
+        if out_dir is not None:
+            _write_result(out_dir, wave, res, own, int((time.monotonic() - started) * 1000))
+    return _overall(results), cap_details(details), results
+
+
+def _norm_url(url: str) -> str | None:
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+        return None
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip("/"),
+                       parts.query, ""))
+
+
+def target_url(project: dict, target: str) -> tuple[str | None, str | None]:
+    """(URL ammesso, None) oppure (None, motivo del rifiuto). Ambiente sconosciuto ->
+    `ARGS_INVALID`. Mai `production` (per nome o per URL), solo http/https, solo URL in
+    `dast_allowlist`."""
+    envs = project.get("environments")
+    if not isinstance(target, str) or not isinstance(envs, dict) or target not in envs:
+        known = ", ".join(map(str, envs)) if isinstance(envs, dict) else "nessuno"
+        raise AvtError("ARGS_INVALID",
+                       f"Ambiente sconosciuto: {clip(target)} (environments: {clip(known)})")
+    url = envs[target]
+    norm = _norm_url(url) if isinstance(url, str) else None
+    if norm is None:
+        return None, f"l'URL di {clip(target)} non è un indirizzo http o https"
+    production = envs.get("production")
+    if target == "production" or (isinstance(production, str)
+                                  and _norm_url(production) == norm):
+        return None, f"{clip(target)} è l'ambiente di produzione: mai controlli di livello 4"
+    allow = project.get("dast_allowlist")
+    allowed = {_norm_url(a) for a in allow if isinstance(a, str)} if isinstance(allow, list) \
+        else set()
+    if norm not in allowed:
+        return None, f"l'URL di {clip(target)} non è in dast_allowlist di project.yaml"
+    return url.strip(), None
+
+
+def _project_file(root: Path, raw, key: str) -> str:
+    """Percorso relativo di un file dichiarato in project.yaml: dentro la radice, esistente,
+    non collegamento e non scambiabile per un'opzione; altrimenti `CONFIG_INVALID`."""
+    bad = AvtError("CONFIG_INVALID", f"{key}: serve il percorso relativo di un file del progetto "
+                                     f"(non collegamento): {clip(raw)}")
+    if not isinstance(raw, str) or not raw or "\x00" in raw or Path(raw).is_absolute():
+        raise bad
+    path = root / raw
+    if not is_inside(path, root) or is_link(path) or not path.is_file():
+        raise bad
+    rel = path.resolve().relative_to(root.resolve()).as_posix()
+    if rel.startswith("-"):
+        raise bad
+    return rel
+
+
+def _level4_commands(root: Path, project: dict, name: str, command: list[str] | None,
+                     url: str, out_dir: str) -> list[tuple[list[str], Path | None, dict | None]]:
+    """Comandi `(argv, cwd, env)` di una voce del livello 4; `[]` se manca la configurazione."""
+    checks_cfg = _checks_section(project)
+    if command is not None:
+        return [([url if a == "{url}" else a for a in command], None, None)]
+    argv = _known_argv(project, LEVEL4_TOOLS[name], name)
+    if name == "zap-baseline":  # report.json nella cartella temporanea, non nel progetto
+        return [([url if a == "{url}" else a for a in argv], Path(out_dir), None)]
+    if name == "syft":
+        return [(argv, None, None)]
+    if name == "k6":
+        raw = checks_cfg.get("k6_script")
+        if raw is None or raw == "":
+            return []
+        script = _project_file(root, raw, "checks.k6_script")
+        out = os.path.join(out_dir, "k6.json")
+        return [([{"json={out}": f"json={out}", "{script}": script}.get(a, a) for a in argv],
+                 None, {"AVT_TARGET_URL": url})]
+    entries = checks_cfg.get("cosign")  # cosign
+    if entries is None or entries == []:
+        return []
+    if not isinstance(entries, list) or len(entries) > _MAX_COSIGN:
+        raise AvtError("CONFIG_INVALID", f"checks.cosign deve essere una lista di al massimo "
+                                         f"{_MAX_COSIGN} voci {{artifact, signature, key}}.")
+    commands = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise AvtError("CONFIG_INVALID",
+                           "checks.cosign: ogni voce è {artifact, signature, key}.")
+        values = {f"{{{k}}}": _project_file(root, entry.get(k), f"checks.cosign.{k}")
+                  for k in ("artifact", "signature", "key")}
+        commands.append(([values.get(a, a) for a in argv], None, None))
+    return commands
+
+
+def run_level4(root: Path, target: str, timeout_s: float = LEVEL4_TIMEOUT_S
+               ) -> tuple[Status, list[Detail], list[dict]]:
+    """Livello 4 (K4): prima si controlla `target` (mai produzione, URL in `dast_allowlist`:
+    altrimenti `fail` `TARGET_NOT_ALLOWED` e nessuno strumento parte), poi si preparano tutti i
+    comandi (configurazione non valida -> `CONFIG_INVALID` prima di avviare qualcosa) e si
+    eseguono con una sola scadenza."""
+    root = Path(root)
+    project = config.load_project(root)
+    url, refused = target_url(project, target)
+    if refused is not None:
+        return Status.FAIL, [Detail("TARGET_NOT_ALLOWED", "error",
+                                    f"Destinazione non ammessa: {refused}", clip(target))], []
+    specs = _entry_specs(_checks_section(project).get("level4"), "checks.level4",
+                         tuple(LEVEL4_TOOLS), "{url}", 4)
+    details: list[Detail] = []
+    results: list[dict] = []
+    if not specs:
+        details.append(Detail("NO_CHECKS_CONFIGURED", "warning",
+                              "Nessuno strumento di livello 4 configurato (checks.level4)."))
+        return Status.NOT_RUN, details, results
+    # un processo rimasto vivo puo tenere aperto un report: la pulizia non deve fallire
+    with tempfile.TemporaryDirectory(prefix="avt-l4-", ignore_cleanup_errors=True) as out_dir:
+        planned = [(name, _level4_commands(root, project, name, command, url, out_dir))
+                   for name, command in specs]
+        deadline = time.monotonic() + timeout_s
+        for name, commands in planned:
+            if not commands:
+                key = "checks.k6_script" if name == "k6" else "checks.cosign"
+                results.append({"tool": name, "status": "not_run",
+                                "output": f"{key} non configurato"})
+                details.append(Detail("NO_CHECKS_CONFIGURED", "warning",
+                                      f"{name}: manca {key} in project.yaml: controllo non "
+                                      "eseguito"))
+                continue
+            for argv, cwd, env in commands:
+                res = _run_command(name, (argv, [], [], []), root, deadline, cwd, env)
+                res.pop("files", None)
+                results.append(res)
+                details.extend(_result_details(name, res, None, timeout_s))
+    return _overall(results), cap_details(details), results
 
 
 def _context(text: str) -> dict:
