@@ -216,3 +216,58 @@ def test_cli_too_large_file(project_root, run_script, monkeypatch):
     code, out = run_script(SCRIPT, "--options", "grande.yaml", "--weights", "p.yaml")
     assert code == 1 and out["details"][0]["code"] == "INPUT_TOO_LARGE"
     assert json.dumps(out)
+
+
+# ---- revisione finale ----
+
+def _measure(fn):
+    import time
+    import tracemalloc
+    tracemalloc.start()
+    start = time.perf_counter()
+    try:
+        result = fn()
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    return result, time.perf_counter() - start, peak
+
+
+def test_aliased_document_text_is_clipped():
+    crit = "c" * 100_000
+    name = {"n": ["x" * 1000] * 1000}
+    opts = {"options": [{"id": f"O{i}", "name": name,
+                         "ratings": {crit: {"value": 3, "reason": "r"},
+                                     "NFR-0004": {"value": 3, "reason": "r"}}}
+                        for i in range(1000)]}
+    weights = {"weights": {"NFR-0004": 1.0}}
+    (data, details), elapsed, peak = _measure(lambda: options.score(opts, weights))
+    out = json.dumps([d.__dict__ for d in details]) + json.dumps(data)
+    assert {d.code for d in details} == {"RATING_UNWEIGHTED"} and len(details) == 1000
+    assert len(out) < 1024 * 1024 and peak < 50 * 1024 * 1024 and elapsed < 5
+    assert data["scores"][0]["name"] == "<dict>"
+
+    weights = {"weights": {crit: 1.0}}
+    opts = {"options": [{"id": "x" * 300_000, "name": "n", "ratings": {crit: {
+        "value": 3, "reason": "r"}}}]}
+    data, _details = options.score(opts, weights)
+    assert len(json.dumps(data)) < 2000
+
+
+def test_huge_integers_are_invalid_not_internal_errors():
+    _data, details = _score(weights={"weights": {"NFR-0004": 10 ** 400, "NFR-0007": 0.4}})
+    assert "WEIGHTS_NOT_NORMALIZED" in _codes(details)
+    bad = copy.deepcopy(OPTIONS)
+    bad["options"][0]["ratings"]["NFR-0004"]["value"] = 10 ** 400
+    _data, details = _score(opts=bad)
+    assert _codes(details) == ["RATING_INVALID"]
+
+
+def test_cli_details_are_capped(project_root, run_script):
+    opts = {"options": [{"id": f"O{i}", "name": "n", "ratings": {}} for i in range(2500)]}
+    _put(project_root, "a.yaml", yaml.safe_dump(opts))
+    _put(project_root, "p.yaml", yaml.safe_dump({"weights": {"a": 0.5, "b": 0.5}}))
+    code, out = run_script(SCRIPT, "--options", "a.yaml", "--weights", "p.yaml")
+    assert code == 1 and len(out["details"]) == 1001
+    assert out["details"][-1]["code"] == "DETAILS_TRUNCATED"
+    assert "su 5000" in out["details"][-1]["message"] and out["summary"].startswith("5000 ")

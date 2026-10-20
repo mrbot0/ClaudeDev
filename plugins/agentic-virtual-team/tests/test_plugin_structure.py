@@ -140,3 +140,33 @@ def test_flow_commands_load_manager_skills(name):
     _, body = pc.parse_frontmatter(PLUGIN_ROOT / "skills" / name / "SKILL.md")
     for s in ("team-protocol", "orchestrate-flow", "team-scheduler"):
         assert f"agentic-virtual-team:{s}" in body
+
+
+def test_pending_header_names_only_open_plans():
+    first = (TESTS / "pending-scripts.yaml").read_text(encoding="utf-8").splitlines()[0]
+    assert "1C-4" in first and "1C-3" not in first
+
+
+def test_readme_1c3_examples_use_team_memory_paths():
+    import re
+    text = (PLUGIN_ROOT / "README.md").read_text(encoding="utf-8")
+    section = text.split("### Script di prodotto, architettura e wave", 1)[1].split("\n## ", 1)[0]
+    bare = re.findall(r"(?<![\w./-])progetto/\S+", section)
+    assert bare == []
+    assert ".team-memory/progetto/requisiti/requisiti.md" in section
+    assert ".team-memory/progetto/architettura/modello.mmd" in section
+
+
+def test_wave_planning_rows_list_loading_codes():
+    text = (PLUGIN_ROOT / "skills/wave-planning/SKILL.md").read_text(encoding="utf-8")
+    rows = [line for line in text.splitlines()
+            if line.startswith(("| `wave-graph.py", "| `wave-size.py"))]
+    assert len(rows) == 2
+    for row in rows:
+        assert "`WAVES_NOT_FOUND`" in row and "`WAVE_INVALID`" in row
+        assert "`--waves` obbligatorio" in row
+
+
+def test_api_design_says_strings_are_clipped():
+    text = (PLUGIN_ROOT / "skills/api-design/SKILL.md").read_text(encoding="utf-8")
+    assert "non limita la dimensione dell'uscita" in text and "200 caratteri" in text

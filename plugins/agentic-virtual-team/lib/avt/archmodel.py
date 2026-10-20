@@ -11,6 +11,7 @@ from pathlib import Path
 from avt.errors import AvtError
 from avt.requirements import MAX_INPUT_BYTES, Document
 from avt.result import Detail
+from avt.text import clip
 
 REQ_ID = re.compile(r"\b(?:REQ|NFR)-\d{4}\b")
 EXTENSIONS = {".mmd": "mermaid", ".dsl": "structurizr"}
@@ -327,8 +328,9 @@ class _Builder:
         tag_index = 3 if kind in ("container", "component") else 2
         tags = _split_tags(strings[tag_index]) if len(strings) > tag_index else []
         alias = alias or label
+        # il nome (prima stringa) e l'etichetta dell'elemento: i suoi ID contano (H9)
         added = self.add_element(alias, kind, label, any(t.lower() == "external" for t in tags), tags,
-                                 strings[1:], line)
+                                 strings, line)
         if not alias:
             return ("block", None)
         return ("element" if added else "dup", alias)
@@ -390,13 +392,13 @@ def check(model: Model) -> list[Detail]:
     """H10: problemi di lettura, alias definiti due volte, relazioni verso alias non definiti."""
     out = list(model.problems)
     for alias, line in model.duplicates:
-        out.append(Detail("ELEMENT_DUPLICATE", "error", f"Alias definito più volte: {alias}",
+        out.append(Detail("ELEMENT_DUPLICATE", "error", f"Alias definito più volte: {clip(alias)}",
                           f"{model.where}:{line}"))
     for src, dst, line in model.relations:
         for alias in (src, dst):
             if alias not in model.elements and alias not in model.boundaries:
                 out.append(Detail("ELEMENT_UNDEFINED", "error",
-                                  f"Relazione verso un elemento non definito: {alias}",
+                                  f"Relazione verso un elemento non definito: {clip(alias)}",
                                   f"{model.where}:{line}"))
     return out
 
@@ -408,16 +410,26 @@ def components(model: Model) -> list[Element]:
     return found or [e for e in internal if e.kind == "system"]
 
 
-def _ancestors(model: Model, element: Element):
-    seen, parent = set(), element.parent
-    while parent and parent not in seen and parent in model.elements:
-        seen.add(parent)
-        yield parent
-        parent = model.elements[parent].parent
+def _cites_below(model: Model) -> set[str]:
+    """Gli alias che contengono (a qualunque livello) un elemento che cita requisiti.
+
+    Una sola passata dal basso: da ogni elemento che cita si risale ai genitori e ci si ferma al
+    primo gia segnato, cosi ogni elemento si segna una volta (tempo lineare, anche con cicli)."""
+    marked: set[str] = set()
+    for element in model.elements.values():
+        if not element.requirements:
+            continue
+        parent = element.parent
+        while parent and parent not in marked and parent in model.elements:
+            marked.add(parent)
+            parent = model.elements[parent].parent
+    return marked
 
 
 def trace(doc: Document, model: Model) -> tuple[dict[str, list[str]], list[Detail]]:
-    """H10: matrice requisito -> componenti e problemi (`REQ_UNCOVERED`, `COMPONENT_ORPHAN`).
+    """H10: matrice requisito -> componenti (alias in ordine) e problemi (`REQ_UNCOVERED`,
+    `COMPONENT_ORPHAN`; `UNDEFINED_ID` warning per un ID citato da un componente che il documento
+    non definisce o ha rimosso, una volta per ID).
 
     Con problemi di lettura del modello la matrice è vuota; alias duplicati o relazioni verso
     alias non definiti sono riportati ma la matrice si calcola lo stesso."""
@@ -425,17 +437,26 @@ def trace(doc: Document, model: Model) -> tuple[dict[str, list[str]], list[Detai
     if model.problems:
         return {}, details
     active = [r.id for r in doc.requirements if r.active]
+    removed = {r.id for r in doc.requirements if not r.active} - set(active)
     comps = components(model)
-    matrix = {rid: [] for rid in sorted(active)}
+    matrix: dict[str, dict[str, None]] = {rid: {} for rid in sorted(active)}
+    unknown: dict[str, list] = {}
     for comp in comps:
         for rid in comp.requirements:
-            if rid in matrix and comp.alias not in matrix[rid]:
-                matrix[rid].append(comp.alias)
-    cites_below = {a for e in model.elements.values() if e.requirements for a in _ancestors(model, e)}
+            if rid in matrix:
+                matrix[rid][clip(comp.alias)] = None
+            else:
+                seen = unknown.setdefault(rid, [comp.alias, 0])
+                seen[1] += 1
+    cites_below = _cites_below(model)
     details += [Detail("REQ_UNCOVERED", "error", f"Nessun componente cita il requisito {rid}", rid)
                 for rid in active if not matrix[rid]]
     details += [Detail("COMPONENT_ORPHAN", "error",
-                       f"Il componente {c.alias} non cita requisiti e non ne contiene che li citino",
-                       c.alias)
+                       f"Il componente {clip(c.alias)} non cita requisiti e non ne contiene che "
+                       "li citino", clip(c.alias))
                 for c in comps if not c.requirements and c.alias not in cites_below]
-    return {rid: aliases for rid, aliases in matrix.items() if aliases}, details
+    details += [Detail("UNDEFINED_ID", "warning",
+                       f"{rid} {'e rimosso' if rid in removed else 'non e definito'} nel documento "
+                       f"dei requisiti (citato da {count} componenti)", clip(first))
+                for rid, (first, count) in unknown.items()]
+    return {rid: sorted(aliases) for rid, aliases in matrix.items() if aliases}, details

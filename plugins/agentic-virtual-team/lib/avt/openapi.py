@@ -11,7 +11,9 @@ from .errors import AvtError
 from .options import MAX_NODES, count_nodes
 from .requirements import MAX_INPUT_BYTES
 from .result import Detail
+from .text import MAX_TEXT_CHARS, clip as _clip
 
+MAX_PATH_CHARS = 1000
 METHODS = ("get", "put", "post", "delete", "patch", "head", "options", "trace")
 TOOL_TIMEOUT = 120
 _PATH_PARAM = re.compile(r"\{([^{}]+)\}")
@@ -131,10 +133,17 @@ def _walk_refs(doc: dict, strict: bool = False):
 
 
 def _where(node_id: int, parents) -> str | None:
+    """Percorso del contenitore con le chiavi tagliate; si legge dalla foglia verso la radice e si
+    ferma dopo `MAX_PATH_CHARS` caratteri (poi `…` in testa)."""
     keys = []
+    size = 0
     while parents[node_id] is not None:
+        if size >= MAX_PATH_CHARS:
+            keys.append("…")
+            break
         node_id, key = parents[node_id]
-        keys.append(str(key))
+        keys.append(_clip(key))
+        size += len(keys[-1]) + 1
     return ".".join(reversed(keys)) or None
 
 
@@ -203,8 +212,8 @@ def _missing_examples(doc, content, where: str) -> list[Detail]:
     content = resolve(doc, content)
     if not isinstance(content, dict):
         return []
-    return [Detail("EXAMPLE_MISSING", "error", f"Nessun esempio per il contenuto {media}",
-                   f"{where}.content.{media}")
+    return [Detail("EXAMPLE_MISSING", "error", f"Nessun esempio per il contenuto {_clip(media)}",
+                   f"{where}.content.{_clip(media)}")
             for media, body in content.items() if not _has_example(doc, body)]
 
 
@@ -212,7 +221,7 @@ def example_details(doc: dict) -> list[Detail]:
     """`EXAMPLE_MISSING` per ogni contenuto di `requestBody` o risposta 2xx senza esempio (ogni motore)."""
     details: list[Detail] = []
     for method, key, _item, op in _iter_operations(doc):
-        where = f"paths.{key}.{method.lower()}"
+        where = f"paths.{_clip(key, MAX_PATH_CHARS)}.{method.lower()}"
         body = resolve(doc, op.get("requestBody"))
         if isinstance(body, dict):
             details.extend(_missing_examples(doc, body.get("content"), f"{where}.requestBody"))
@@ -224,7 +233,7 @@ def example_details(doc: dict) -> list[Detail]:
                 response = resolve(doc, raw)
                 if isinstance(response, dict):
                     details.extend(_missing_examples(doc, response.get("content"),
-                                                     f"{where}.responses.{code}"))
+                                                     f"{where}.responses.{_clip(code)}"))
     return details
 
 
@@ -232,9 +241,9 @@ def lint_internal(doc: dict) -> list[Detail]:
     """Regole interne di H13; nessuna rete, nessuna ricorsione."""
     details: list[Detail] = []
     version = doc.get("openapi")
-    if not str(version).startswith("3."):
+    if not _clip(version).startswith("3."):
         details.append(Detail("LINT_ERROR", "error",
-                              f"Versione OpenAPI {version!r} non supportata: serve 3.x", "openapi"))
+                              f"Versione OpenAPI {_clip(version)!r} non supportata: serve 3.x", "openapi"))
     info = doc.get("info") if isinstance(doc.get("info"), dict) else {}
     for key in ("title", "version"):
         if info.get(key) in (None, ""):
@@ -246,13 +255,13 @@ def lint_internal(doc: dict) -> list[Detail]:
         place = _where(node_id, parents)
         if not ref.startswith("#"):
             details.append(Detail("LINT_WARNING", "warning",
-                                  f"$ref esterno non seguito: {ref}", place))
+                                  f"$ref esterno non seguito: {_clip(ref)}", place))
         elif not _lookup(doc, ref)[0]:
-            details.append(Detail("LINT_ERROR", "error", f"$ref non risolto: {ref}", place))
+            details.append(Detail("LINT_ERROR", "error", f"$ref non risolto: {_clip(ref)}", place))
 
     seen_ids: dict[str, str] = {}
     for method, key, item, op in _iter_operations(doc):
-        where = f"paths.{key}.{method.lower()}"
+        where = f"paths.{_clip(key, MAX_PATH_CHARS)}.{method.lower()}"
         responses = resolve(doc, op.get("responses"))
         if not isinstance(responses, dict) or not responses:
             details.append(Detail("LINT_ERROR", "error", "Operazione senza 'responses'", where))
@@ -262,7 +271,7 @@ def lint_internal(doc: dict) -> list[Detail]:
             details.append(Detail("LINT_WARNING", "warning", "Operazione senza operationId", where))
         elif op_id in seen_ids:
             details.append(Detail("LINT_ERROR", "error",
-                                  f"operationId duplicato: {op_id} (gia in {seen_ids[op_id]})", where))
+                                  f"operationId duplicato: {_clip(op_id)} (gia in {seen_ids[op_id]})", where))
         else:
             seen_ids[op_id] = where
         if not (op.get("summary") or op.get("description")):
@@ -272,7 +281,7 @@ def lint_internal(doc: dict) -> list[Detail]:
         for name in _PATH_PARAM.findall(str(key)):
             if name not in declared:
                 details.append(Detail("LINT_ERROR", "error",
-                                      f"Parametro di percorso {{{name}}} non dichiarato "
+                                      f"Parametro di percorso {{{_clip(name)}}} non dichiarato "
                                       "con in: path e required: true", where))
     details.extend(example_details(doc))
     return details
@@ -313,6 +322,18 @@ def run_tool(argv: list[str], cwd: str | None = None) -> str:
     return proc.stdout
 
 
+def _joined(parts: list) -> str:
+    """Parti unite con `.`, ognuna tagliata; dopo `MAX_PATH_CHARS` caratteri si chiude con `…`."""
+    out, size = [], 0
+    for part in parts:
+        if size >= MAX_PATH_CHARS:
+            out.append("…")
+            break
+        out.append(_clip(part))
+        size += len(out[-1]) + 1
+    return ".".join(out)
+
+
 def spectral_details(json_text: str) -> list[Detail]:
     """Converte l'uscita JSON di `spectral lint -f json`: severity 0 errore, 1 avviso, altre ignorate."""
     if not json_text.strip():
@@ -331,10 +352,10 @@ def spectral_details(json_text: str) -> list[Detail]:
         if isinstance(severity, bool) or severity not in (0, 1):
             continue
         path = item.get("path")
-        where = ".".join(str(p) for p in path) if isinstance(path, list) and path else None
+        where = _joined(path) if isinstance(path, list) and path else None
         code = item.get("code")
-        message = str(item.get("message", ""))
-        text = f"{message} ({code})" if code not in (None, "") else message
+        message = _clip(item.get("message", ""), MAX_PATH_CHARS)
+        text = f"{message} ({_clip(code)})" if code not in (None, "") else message
         if severity == 0:
             details.append(Detail("LINT_ERROR", "error", text, where))
         else:
@@ -362,7 +383,8 @@ def _params(doc, item, op, path: str) -> dict[tuple, dict]:
         for raw in source:
             param = resolve(doc, raw)
             if isinstance(param, dict) and isinstance(param.get("name"), str):
-                where = str(param.get("in"))
+                where = param.get("in")
+                where = _clip(where) if isinstance(where, str) else ""
                 ident = names.index(param["name"]) if where == "path" and param["name"] in names \
                     else param["name"]
                 found[(ident, where)] = param
@@ -431,16 +453,7 @@ def _flatten(doc, node, budget: dict, cache: dict):
     return cache[id(node)]
 
 
-MAX_NAME_CHARS = 200
-MAX_PATH_CHARS = 1000
-
-
-def _clip(value, limit: int = MAX_NAME_CHARS) -> str:
-    """Testo del documento come entra in una voce: al massimo `limit` caratteri, `…` se tagliato.
-    Si taglia senza copiare la stringa intera."""
-    if not isinstance(value, str):
-        value = str(value)
-    return value if len(value) <= limit else value[:limit - 1] + "…"
+MAX_NAME_CHARS = MAX_TEXT_CHARS
 
 
 _COMPONENT = "#/components/schemas/"
@@ -803,12 +816,13 @@ def oasdiff_changes(json_text: str) -> list[dict]:
     changes = []
     for item in items:
         level = item.get("level")
-        if isinstance(level, bool) or str(level).upper() not in ("ERR", "ERROR", "3"):
+        if isinstance(level, bool) or _clip(level).upper() not in ("ERR", "ERROR", "3"):
             continue
-        changes.append({"rule": str(item.get("id") or "oasdiff"),
-                        "method": str(item.get("operation") or ""),
-                        "path": str(item.get("path") or ""),
-                        "detail": str(item.get("text") or item.get("details") or "")})
+        changes.append({"rule": _clip(item.get("id") or "oasdiff"),
+                        "method": _clip(item.get("operation") or ""),
+                        "path": _clip(item.get("path") or "", MAX_PATH_CHARS),
+                        "detail": _clip(item.get("text") or item.get("details") or "",
+                                        MAX_PATH_CHARS)})
     return changes
 
 
@@ -817,6 +831,7 @@ MAX_TRACE_DETAILS = 1000
 MAX_TRACE_IDS = 100
 MAX_TRACE_ENDPOINTS = 1000
 MAX_TRACE_LISTED_IDS = 20
+_API = re.compile(r"\bapi\b", re.IGNORECASE)
 
 
 def _string_ids(text: str, cache: dict) -> list[str]:
@@ -835,28 +850,34 @@ def _string_ids(text: str, cache: dict) -> list[str]:
 
 def _op_ids(op: dict, cache: dict) -> tuple[list[str], bool, list[str]]:
     """ID citati da un'operazione (`x-requirements`, `summary`, `description`): al massimo
-    MAX_TRACE_IDS, ognuno una volta; se ce ne sono di piu il secondo valore e vero.
-    Il terzo sono i problemi di forma di `x-requirements`."""
+    MAX_TRACE_IDS ID DISTINTI, ognuno una volta (un ID ripetuto non nasconde i successivi); se ce
+    ne sono di piu il secondo valore e vero. Il terzo sono i problemi di forma di `x-requirements`.
+    Ogni stringa si legge una volta (quelle ripetute per alias sono in `cache`); la lettura si
+    ferma appena gli ID distinti superano il tetto."""
     ids: dict[str, None] = {}
     problems: list[str] = []
+
+    def collect(text: str) -> bool:
+        for rid in _string_ids(text, cache):
+            ids[rid] = None
+        return len(ids) > MAX_TRACE_IDS
+
     declared = op.get("x-requirements")
-    sources = []
+    full = False
     if declared is not None and not isinstance(declared, list):
         problems.append("x-requirements deve essere una lista di ID")
     elif isinstance(declared, list):
         for item in declared:
             if isinstance(item, str):
-                sources.append(item)
+                if collect(item):
+                    full = True
+                    break
             elif "x-requirements contiene un valore che non e una stringa" not in problems:
                 problems.append("x-requirements contiene un valore che non e una stringa")
-            if len(sources) > MAX_TRACE_IDS:
+    if not full:
+        for key in ("summary", "description"):
+            if isinstance(op.get(key), str) and collect(op[key]):
                 break
-    sources += [op[k] for k in ("summary", "description") if isinstance(op.get(k), str)]
-    for text in sources:
-        for rid in _string_ids(text, cache):
-            ids[rid] = None
-        if len(ids) > MAX_TRACE_IDS:
-            break
     listed = list(ids)
     return listed[:MAX_TRACE_IDS], len(listed) > MAX_TRACE_IDS, problems
 
@@ -878,7 +899,8 @@ def trace_full(doc: dict, reqs) -> tuple[list[dict], list[Detail], dict]:
     """Collega le operazioni ai requisiti. Ritorna gli endpoint (`method`, `path`,
     `requirements`, al massimo MAX_TRACE_LISTED_IDS; al massimo MAX_TRACE_ENDPOINTS, gli altri si contano nel dettaglio
     TRACE_TRUNCATED) e i rilievi: ENDPOINT_WITHOUT_REQ e REQ_WITHOUT_ENDPOINT (error);
-    UNDEFINED_ID (una volta per ID) e CONTRACT_INVALID (warning). Al massimo MAX_TRACE_DETAILS
+    UNDEFINED_ID (una volta per ID) e CONTRACT_INVALID (warning; una sola voce per tutte le
+    operazioni oltre MAX_TRACE_IDS ID distinti). Al massimo MAX_TRACE_DETAILS
     errori e MAX_TRACE_DETAILS avvisi, piu un riepilogo coi totali veri."""
     defined = {r.id for r in reqs.requirements}
     cited: set[str] = set()
@@ -887,12 +909,16 @@ def trace_full(doc: dict, reqs) -> tuple[list[dict], list[Detail], dict]:
     operations_total = 0
     errors, warnings = _Bounded(), _Bounded()
     undefined: dict[str, list] = {}
+    crowded: list | None = None  # [prima operazione, quante] oltre MAX_TRACE_IDS ID distinti
     for method, path, op in operations(doc):
         operations_total += 1
         ids, more, problems = _op_ids(op, cache)
         where = f"{method} {_clip(path, MAX_PATH_CHARS)}"
         for problem in problems:
             warnings.add("CONTRACT_INVALID", "warning", problem, where)
+        if more:
+            crowded = crowded or [where, 0]
+            crowded[1] += 1
         if not ids:
             errors.add("ENDPOINT_WITHOUT_REQ", "error",
                        "L'operazione non cita nessun requisito", where)
@@ -907,12 +933,16 @@ def trace_full(doc: dict, reqs) -> tuple[list[dict], list[Detail], dict]:
             if more or len(ids) > MAX_TRACE_LISTED_IDS:
                 entry["requirements_truncated"] = True
             endpoints.append(entry)
+    if crowded:
+        warnings.add("CONTRACT_INVALID", "warning",
+                     f"{crowded[1]} operazioni citano piu di {MAX_TRACE_IDS} ID distinti: per "
+                     f"ognuna si considerano i primi {MAX_TRACE_IDS}", crowded[0])
     for rid, (where, count) in undefined.items():
         warnings.add("UNDEFINED_ID", "warning",
                      f"{rid} non e definito nel documento dei requisiti "
                      f"(citato da {count} operazioni)", where)
     for req in reqs.requirements:
-        if req.active and "api" in req.field("Interfaccia").lower() and req.id not in cited:
+        if req.active and _API.search(req.field("Interfaccia")) and req.id not in cited:
             errors.add("REQ_WITHOUT_ENDPOINT", "error",
                        f"{req.id} ha un'interfaccia API ma nessuna operazione lo cita", req.id)
     found = errors.items + warnings.items

@@ -1307,8 +1307,9 @@ def test_trace_output_is_bounded(project_root, run_script):
     paths["/many"] = {"get": {"x-requirements": [f"REQ-{n:04d}" for n in range(1, 400)]}}
     _trace_files(project_root, paths, [_req_block("REQ-0001", interface="API")])
     code, out = _trace(project_root, run_script)
-    assert code == 1 and len(out["details"]) == 1000 + 99 + 1
-    assert "totale 1299, di cui 1200 errori" in out["details"][-1]["message"]
+    # 1200 errori, 99 UNDEFINED_ID, 1 CONTRACT_INVALID (oltre 100 ID distinti), 1 riepilogo
+    assert code == 1 and len(out["details"]) == 1000 + 99 + 1 + 1
+    assert "totale 1300, di cui 1200 errori" in out["details"][-1]["message"]
     assert len(out["endpoints"]) == 1000 and out["endpoints_total"] == 1201
     assert "1201)" in out["details"][-1]["message"]
     assert "1200 problemi" in out["summary"]
@@ -1392,3 +1393,98 @@ def test_trace_operations_times_ids_is_bounded():
     assert len(undefined) == 100 and "300 operazioni" in undefined[0].message
     assert len(endpoints) == 300 and totals["operations"] == 300
     assert totals["errors"] == 1  # REQ-0001 non citato
+
+
+# ---- revisione finale: testo del documento tagliato (alias YAML che amplificano l'uscita) ----
+
+def _size(items):
+    return len(json.dumps([d.__dict__ if isinstance(d, openapi.Detail) else d for d in items],
+                          ensure_ascii=False))
+
+
+def _bomb(levels=9):
+    node = ["x" * 100] * 10
+    for _ in range(levels):
+        node = [node] * 10
+    return node
+
+
+def test_param_in_is_type_checked_and_clipped():
+    old = make_openapi({"/a": {"get": copy.deepcopy(GOOD_OP)}})
+    new = make_openapi({"/a": {"get": copy.deepcopy(GOOD_OP)}})
+    new["paths"]["/a"]["get"]["parameters"] = [
+        {"name": "q", "in": _bomb(), "required": True},
+        {"name": "r", "in": "q" * 300_000, "required": True}]
+    (changes, total), elapsed, peak = _measure(lambda: openapi.breaking_internal(old, new))
+    assert total == 2 and _size(changes) < 1 * MB and peak < 50 * MB and elapsed < 5
+
+
+def test_lint_texts_are_clipped():
+    big = "#/" + "r" * 250_000
+    ext = "http://" + "e" * 250_000
+    media = "m" * 250_000
+    content = {media: {"schema": {"type": "string"}}}
+    paths = {}
+    for i in range(1000):
+        paths[f"/p{i}"] = {"get": {"operationId": "s" * 250_000, "summary": "x",
+                                   "responses": {"200": {"description": "ok", "content": content,
+                                                         "x": {"$ref": big}, "y": {"$ref": ext}}}}}
+    doc = make_openapi(paths)
+    doc["openapi"] = _bomb()
+    found, elapsed, peak = _measure(lambda: openapi.lint_internal(doc))
+    codes = {d.code for d in found}
+    assert {"LINT_ERROR", "LINT_WARNING", "EXAMPLE_MISSING"} <= codes
+    assert all(len(d.message) < 1500 and len(d.where or "") < 1500 for d in found)
+    assert _size(found) < 5 * MB and peak < 50 * MB and elapsed < 5
+
+
+def test_deep_ref_where_is_bounded():
+    node = {"$ref": "#/nope"}
+    for _ in range(20_000):
+        node = {"k": node}
+    doc = make_openapi({}, deep=node)
+    found, elapsed, peak = _measure(lambda: openapi.lint_internal(doc))
+    assert [d.code for d in found] == ["LINT_ERROR"]
+    assert len(found[0].where) <= 1300 and found[0].where.startswith("…")
+    assert elapsed < 5 and peak < 50 * MB
+
+
+def test_oasdiff_and_spectral_texts_are_clipped():
+    long = "t" * 300_000
+    changes = openapi.oasdiff_changes(json.dumps(
+        [{"level": "ERR", "id": long, "operation": long, "path": long, "text": long}]))
+    assert len(json.dumps(changes)) < 5000
+    found = openapi.spectral_details(json.dumps(
+        [{"severity": 0, "code": long, "message": long, "path": [long] * 1000}]))
+    assert len(found[0].message) < 1500 and len(found[0].where) < 1300
+
+
+def test_trace_repeated_id_does_not_hide_later_ones(project_root, run_script):
+    _trace_files(project_root, {"/a": {"get": {
+        "x-requirements": ["REQ-0001"] * 300 + ["REQ-0002"]}}},
+        [_req_block("REQ-0001", interface="API"), _req_block("REQ-0002", interface="API")])
+    code, out = _trace(project_root, run_script)
+    assert code == 0 and out["details"] == []
+    assert out["endpoints"][0]["requirements"] == ["REQ-0001", "REQ-0002"]
+
+
+def test_trace_per_operation_cap_warns(project_root, run_script):
+    many = [f"REQ-{n:04d}" for n in range(1, 150)]
+    _trace_files(project_root, {"/m": {"get": {"x-requirements": many}},
+                                "/n": {"get": {"x-requirements": many}}},
+                 [_req_block("REQ-0001", interface="API")])
+    code, out = _trace(project_root, run_script)
+    warn = [d for d in out["details"] if d["code"] == "CONTRACT_INVALID"]
+    assert code == 0 and len(warn) == 1 and warn[0]["where"] == "GET /m"
+    assert "2 operazioni" in warn[0]["message"]
+
+
+def test_trace_interface_is_a_token(project_root, run_script):
+    _trace_files(project_root, {"/a": {"get": {"x-requirements": ["REQ-0010"]}}},
+                 [_req_block("REQ-0010", interface="API"),
+                  _req_block("REQ-0011", interface="Rapida, UI"),
+                  _req_block("REQ-0012", interface="UI; api")])
+    code, out = _trace(project_root, run_script)
+    assert code == 1
+    assert [(d["code"], d["where"]) for d in out["details"]] == [
+        ("REQ_WITHOUT_ENDPOINT", "REQ-0012")]

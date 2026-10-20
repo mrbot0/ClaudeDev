@@ -7,6 +7,7 @@ import yaml
 from .errors import AvtError
 from .requirements import MAX_INPUT_BYTES
 from .result import Detail
+from .text import clip
 
 MAX_NODES = 200_000
 WEIGHT_TOLERANCE = 0.001
@@ -97,18 +98,35 @@ def _invalid(message: str) -> AvtError:
     return AvtError("INPUT_INVALID", message, status="fail")
 
 
+MAX_WEIGHT = 1e300
+
+
 def _is_number(value) -> bool:
-    return (isinstance(value, (int, float)) and not isinstance(value, bool)
-            and math.isfinite(value))
+    """Numero finito e convertibile in float: un intero enorme non arriva mai a `math.isfinite`
+    (che darebbe OverflowError)."""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return -MAX_WEIGHT <= value <= MAX_WEIGHT
+    return isinstance(value, float) and math.isfinite(value)
 
 
 def _rating_value(value):
     """Intero tra 1 e 5 (un float con valore intero e ammesso); `None` se non valido."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if 1 <= value <= 5 else None
+    if not isinstance(value, float) or not math.isfinite(value):
         return None
     if value != int(value) or not 1 <= value <= 5:
         return None
     return int(value)
+
+
+def _key(value) -> str:
+    """Chiave di un criterio: il testo intero (serve al confronto); si taglia solo in uscita."""
+    return value if isinstance(value, str) else clip(value)
 
 
 def score(options: dict, weights: dict) -> tuple[dict, list[Detail]]:
@@ -119,51 +137,52 @@ def score(options: dict, weights: dict) -> tuple[dict, list[Detail]]:
     wmap = weights.get("weights") if isinstance(weights, dict) else None
     if not isinstance(wmap, dict):
         raise _invalid("'weights' deve essere una mappa criterio -> peso")
-    seen_ids: set[str] = set()
+    seen_ids: set = set()
     parsed = []
     for item in items:
         if (not isinstance(item, dict) or item.get("id") in (None, "")
                 or isinstance(item.get("id"), (dict, list))):
             raise _invalid("ogni alternativa deve essere una mappa con 'id'")
-        oid = str(item["id"])
-        if oid in seen_ids:
+        full = item["id"] if isinstance(item["id"], str) else clip(item["id"])
+        oid = clip(full)  # il testo del documento entra nell'uscita tagliato
+        if full in seen_ids:
             raise _invalid(f"id di alternativa duplicato: {oid}")
-        seen_ids.add(oid)
+        seen_ids.add(full)
         ratings = item.get("ratings")
         if not isinstance(ratings, dict):
             raise _invalid(f"alternativa {oid}: 'ratings' deve essere una mappa")
         name = item.get("name")
-        parsed.append((oid, str(name) if name not in (None, "") else oid,
-                       {str(c): r for c, r in ratings.items()}))
+        parsed.append((oid, clip(name) if name not in (None, "") else oid,
+                       {_key(c): r for c, r in ratings.items()}))
 
     details: list[Detail] = []
     weight_values: dict[str, float] = {}
     for crit, weight in wmap.items():
         if not _is_number(weight):
             details.append(Detail("WEIGHTS_NOT_NORMALIZED", "error",
-                                  f"Peso di {crit} non numerico", "weights"))
+                                  f"Peso di {clip(crit)} non numerico", "weights"))
         elif weight < 0:
             details.append(Detail("WEIGHTS_NOT_NORMALIZED", "error",
-                                  f"Peso di {crit} negativo ({weight})", "weights"))
+                                  f"Peso di {clip(crit)} negativo ({clip(weight)})", "weights"))
         else:
-            weight_values[str(crit)] = float(weight)
+            weight_values[_key(crit)] = float(weight)
     if len(weight_values) == len(wmap):
         total = math.fsum(weight_values.values())
         if abs(total - 1) > WEIGHT_TOLERANCE:
             details.append(Detail("WEIGHTS_NOT_NORMALIZED", "error",
                                   f"I pesi sommano a {total:g}, non a 1", "weights"))
-    weighted = {str(c) for c in wmap}
+    weighted = {_key(c) for c in wmap}
 
     for oid, _name, ratings in parsed:
         for crit, rating in ratings.items():
-            where = f"{oid}:{crit}"
+            where = f"{oid}:{clip(crit)}"
             if not isinstance(rating, dict):
                 details.append(Detail("RATING_INVALID", "error",
                                       "La valutazione deve essere {value, reason}", where))
                 continue
             if _rating_value(rating.get("value")) is None:
                 details.append(Detail("RATING_INVALID", "error",
-                                      f"Valore {rating.get('value')!r} non valido: serve un intero da 1 a 5",
+                                      f"Valore {clip(rating.get('value'))!r} non valido: serve un intero da 1 a 5",
                                       where))
             reason = rating.get("reason")
             if not isinstance(reason, str) or not reason.strip():
@@ -171,12 +190,12 @@ def score(options: dict, weights: dict) -> tuple[dict, list[Detail]]:
                                       "Valutazione senza motivo", where))
             if crit not in weighted:
                 details.append(Detail("RATING_UNWEIGHTED", "warning",
-                                      f"Criterio {crit} valutato ma non pesato: non conta", where))
+                                      f"Criterio {clip(crit)} valutato ma non pesato: non conta", where))
         for crit in weighted:
             if crit not in ratings:
                 details.append(Detail("RATING_MISSING", "error",
-                                      f"Manca la valutazione del criterio pesato {crit}",
-                                      f"{oid}:{crit}"))
+                                      f"Manca la valutazione del criterio pesato {clip(crit)}",
+                                      f"{oid}:{clip(crit)}"))
 
     if any(d.severity == "error" for d in details):
         return {"scores": [], "best": []}, details
@@ -185,7 +204,7 @@ def score(options: dict, weights: dict) -> tuple[dict, list[Detail]]:
     for oid, name, ratings in parsed:
         parts = {crit: w * _rating_value(ratings[crit]["value"]) for crit, w in weight_values.items()}
         scores.append({"id": oid, "name": name, "score": round(math.fsum(parts.values()), 3),
-                       "contributions": {c: round(v, 3) for c, v in parts.items()}})
+                       "contributions": {clip(c): round(v, 3) for c, v in parts.items()}})
     scores.sort(key=lambda s: (-s["score"], s["id"]))
     top = scores[0]["score"]
     return {"scores": scores, "best": [s["id"] for s in scores if s["score"] == top]}, details

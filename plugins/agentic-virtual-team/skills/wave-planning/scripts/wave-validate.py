@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
 from avt import config, paths, requirements, scheduler, waveplan  # noqa: E402
 from avt.result import Result, Status, run_cli  # noqa: E402
+from avt.text import cap_details  # noqa: E402
 
 TOOL = "wave-validate"
 VERSION = "1.0.0"
@@ -23,9 +24,10 @@ def handler(args) -> Result:
     errors = [d for d in details if d.severity == "error"]
     if errors:
         return Result(TOOL, VERSION, Status.FAIL, f"{len(errors)} problemi nel piano delle wave",
-                      details, extra=extra)
+                      cap_details(details), extra=extra)
     return Result(TOOL, VERSION, Status.PASS,
-                  f"{extra['waves']} wave e {extra['tasks']} task validi", details, extra=extra)
+                  f"{extra['waves']} wave e {extra['tasks']} task validi", cap_details(details),
+                  extra=extra)
 
 
 def main() -> int:

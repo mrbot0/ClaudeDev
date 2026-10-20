@@ -93,6 +93,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/api-trace.py" --root "${
 - Regole interne, `LINT_ERROR`: `openapi` non `3.x`; `info.title` o `info.version` mancanti; `paths` assente; operazione senza `responses`; `operationId` duplicato; parametro di percorso `{x}` non dichiarato `in: path` con `required: true`; `$ref` locale che non si risolve. `LINT_WARNING`: operazione senza `operationId` o senza `summary`/`description`; `$ref` esterno (non si segue mai, nessuna rete). `EXAMPLE_MISSING`: `requestBody` o risposta `2xx` con contenuto senza `example`, `examples` o `example` nello schema.
 - Stato `fail` con almeno un `LINT_ERROR` o `EXAMPLE_MISSING`, altrimenti `pass` (gli avvisi non bloccano). Un contratto AsyncAPI da `not_run` `CONTRACT_FORMAT_UNSUPPORTED`. File oltre 5 MB o oltre 200000 nodi da `fail` `INPUT_TOO_LARGE`.
 - Il conteggio dei nodi vale la dimensione espansa: un alias YAML riusato conta a ogni riferimento. Un contratto legittimo ma molto grande, che riusa molto gli alias, puo superare il tetto: in quel caso si espandono o si riducono gli alias (i `$ref` di OpenAPI non contano come alias YAML e non hanno questo limite).
+- Il conteggio dei nodi non limita la dimensione dell'uscita: una stringa lunga riusata per alias conta un nodo solo. Per questo ogni testo preso dal contratto entra nei messaggi, in `where` e negli extra tagliato a 200 caratteri (con `…`).
 - I `$ref` circolari non bloccano il controllo: si seguono con un insieme di riferimenti visitati e una profondita massima.
 
 ### `api-breaking.py`

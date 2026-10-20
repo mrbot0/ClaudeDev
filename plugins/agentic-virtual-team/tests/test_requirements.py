@@ -103,3 +103,16 @@ def test_load_errors(project_root):
     assert exc.value.code == "INPUT_TOO_LARGE" and exc.value.status == "fail"
     path = reqfactory.write_requirements(project_root, make_requirements())
     assert len(requirements.load(project_root, str(path)).requirements) == 2
+
+
+def test_unclosed_comments_are_linear():
+    import time
+    start = time.perf_counter()
+    doc = _doc("<!--" * (5 * 1024 * 1024 // 4))
+    assert time.perf_counter() - start < 5
+    assert doc.lines == [""]
+
+
+def test_comments_keep_line_numbers():
+    lines = requirements._clean("a<!-- x\ny -->b\nc<!-- open\nd\ne")
+    assert lines == ["a", "b", "c", "", ""]

@@ -15,7 +15,6 @@ ID_RE = re.compile(r"^(REQ|NFR)-\d{4}$")
 MAX_INPUT_BYTES = 5 * 1024 * 1024
 
 _KIND_SECTION = {"REQ": "requisiti funzionali", "NFR": "requisiti non funzionali"}
-_COMMENT = re.compile(r"<!--.*?-->", re.S)
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _CLOSING_HASHES = re.compile(r"\s+#+$")
@@ -92,8 +91,27 @@ def _section_title(raw: str) -> str:
 
 def _clean(text: str) -> list[str]:
     text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
-    text = _COMMENT.sub(lambda m: "\n" * m.group().count("\n"), text)
-    return text.split("\n")
+    return _strip_comments(text).split("\n")
+
+
+def _strip_comments(text: str) -> str:
+    """Toglie i commenti HTML in tempo lineare, conservando gli a capo (numeri di riga);
+    un `<!--` non chiuso toglie il resto del testo."""
+    out: list[str] = []
+    pos = 0
+    while True:
+        start = text.find("<!--", pos)
+        if start < 0:
+            out.append(text[pos:])
+            break
+        out.append(text[pos:start])
+        end = text.find("-->", start + 4)
+        stop = len(text) if end < 0 else end + 3
+        out.append("\n" * text.count("\n", start, stop))
+        if end < 0:
+            break
+        pos = stop
+    return "".join(out)
 
 
 def parse_text(text: str, where: str) -> Document:

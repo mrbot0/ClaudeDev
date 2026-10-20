@@ -77,8 +77,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-size.py" --root 
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `wave-validate.py --waves docs/waves/ --requirements R` | valida le wave | vedi sotto |
-| `wave-graph.py --waves docs/waves/` | grafo Mermaid e percorso critico | `DEPENDENCY_CYCLE`, `DEPENDENCY_UNKNOWN` (`warning`) |
-| `wave-size.py --waves docs/waves/` | rapporto tra lunghezza del piano e codice esistente | `PLAN_TOO_LONG` (oltre `wave.max_plan_to_code_ratio`), `CODE_NOT_AVAILABLE` (`not_run`), `FILE_SKIPPED` (`warning`) |
+| `wave-graph.py --waves docs/waves/` | grafo Mermaid e percorso critico; `--waves` obbligatorio | `WAVES_NOT_FOUND`, `WAVE_INVALID`, `DEPENDENCY_CYCLE`, `DEPENDENCY_UNKNOWN` (`warning`) |
+| `wave-size.py --waves docs/waves/` | rapporto tra lunghezza del piano e codice esistente; `--waves` obbligatorio | `WAVES_NOT_FOUND`, `WAVE_INVALID`, `PLAN_TOO_LONG` (oltre `wave.max_plan_to_code_ratio`), `CODE_NOT_AVAILABLE` (`not_run`), `FILE_SKIPPED` (`warning`) |
 
 Codici di `wave-validate.py` (`fail` salvo dove indicato; i file di wave illeggibili non fermano il controllo delle altre):
 

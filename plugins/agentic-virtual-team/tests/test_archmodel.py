@@ -275,3 +275,66 @@ def test_cli_trace(run_script, project_root):
         'C4Container\nContainer(a, "A", "x", "REQ-0012 REQ-0013 NFR-0004")\n', encoding="utf-8")
     code, out = run_script(*base, req, "--model", "ok.mmd")
     assert code == 0 and out["status"] == "pass" and out["uncovered"] == [] and out["orphans"] == []
+
+
+# ---- revisione finale ----
+
+def _timed(fn):
+    import time
+    start = time.perf_counter()
+    result = fn()
+    return result, time.perf_counter() - start
+
+
+def test_trace_many_components_is_linear():
+    text = "C4Container\n" + "".join(f'Container(c{i}, "C", "x", "REQ-0012 NFR-0004")\n'
+                                     for i in range(80_000))
+    model = archmodel.parse_text(text, "mermaid", "m.mmd")
+    (matrix, details), elapsed = _timed(lambda: archmodel.trace(TRACE_OK_DOC, model))
+    assert elapsed < 5 and details == []
+    assert len(matrix["REQ-0012"]) == 80_000 and matrix["REQ-0012"] == sorted(matrix["REQ-0012"])
+
+
+@pytest.mark.parametrize("depth, leaves", [(40, 40_000), (20_000, 1)])
+def test_trace_deep_nesting_is_linear(depth, leaves):
+    # ogni confine cita un requisito: prima si risaliva la catena da ognuno (tempo quadratico)
+    opening = "".join(f'Container_Boundary(b{i}, "B REQ-0012") {{\n' for i in range(depth))
+    body = "".join(f'Component(k{i}, "K", "x", "REQ-0012 NFR-0004")\n' for i in range(leaves))
+    model = archmodel.parse_text("C4Component\n" + opening + body + "}\n" * depth, "mermaid", "m")
+    assert model.problems == []
+    (matrix, details), elapsed = _timed(lambda: archmodel.trace(TRACE_OK_DOC, model))
+    assert elapsed < 5 and details == []
+
+
+def test_dsl_element_name_is_scanned():
+    text = 'workspace {\n model {\n  api = container "API REQ-0012"\n }\n}\n'
+    model = archmodel.parse_text(text, "structurizr", "m.dsl")
+    assert model.elements["api"].requirements == ["REQ-0012"]
+
+
+def test_trace_undefined_or_removed_ids_warn():
+    removed = EXAMPLE_REQ.replace("REQ-0012", "REQ-0020").replace("approvato", "rimosso")
+    doc = requirements.parse_text(make_requirements((EXAMPLE_REQ, removed), (EXAMPLE_NFR,)), "r")
+    text = ('C4Container\nContainer(api, "API", "Py", "REQ-0012 NFR-0004")\n'
+            'Container(x, "X", "Py", "REQ-0099")\nContainer(y, "Y", "Py", "REQ-0020 REQ-0099")\n')
+    matrix, details = trace(doc, text)
+    assert matrix == {"NFR-0004": ["api"], "REQ-0012": ["api"]}
+    assert details == [("UNDEFINED_ID", "x"), ("UNDEFINED_ID", "y")]
+
+
+def test_cli_trace_warning_only_passes(run_script, project_root):
+    write_requirements(project_root, make_requirements((EXAMPLE_REQ,), (EXAMPLE_NFR,)), "r.md")
+    (project_root / "m.mmd").write_text(
+        'C4Container\nContainer(a, "A", "x", "REQ-0012 NFR-0004")\nContainer(b, "B", "x", "REQ-0999")\n',
+        encoding="utf-8")
+    code, out = run_script(TRACE, "--root", str(project_root), "--requirements",
+                           ".team-memory/progetto/requisiti/r.md", "--model", "m.mmd")
+    assert code == 0 and [d["code"] for d in out["details"]] == ["UNDEFINED_ID"]
+
+
+def test_cli_validate_details_are_capped(run_script, project_root):
+    (project_root / "m.mmd").write_text(
+        "C4Container\n" + "".join(f'Rel(a{i}, b{i}, "x")\n' for i in range(2500)), encoding="utf-8")
+    code, out = run_script(SCRIPT, "--root", str(project_root), "m.mmd")
+    assert code == 1 and len(out["details"]) == 1001 and out["summary"].startswith("5000 ")
+    assert out["details"][-1]["code"] == "DETAILS_TRUNCATED" and "su 5000" in out["details"][-1]["message"]

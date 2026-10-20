@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
 from avt import archmodel, paths  # noqa: E402
 from avt.result import Result, Status, run_cli  # noqa: E402
+from avt.text import cap_details  # noqa: E402
 
 TOOL = "arch-model-validate"
 VERSION = "1.0.0"
@@ -21,7 +22,7 @@ def handler(args) -> Result:
              "relations": len(model.relations)}
     if problems:
         return Result(TOOL, VERSION, Status.FAIL, f"{len(problems)} problemi nel modello",
-                      problems, extra=extra)
+                      cap_details(problems), extra=extra)
     return Result(TOOL, VERSION, Status.PASS,
                   f"Modello valido: {extra['elements']} elementi, {extra['relations']} relazioni",
                   [], extra=extra)

@@ -10,22 +10,36 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 from avt import config, paths, reqcheck, requirements, scheduler  # noqa: E402
 from avt.errors import AvtError  # noqa: E402
 from avt.result import Result, Status, run_cli  # noqa: E402
+from avt.text import clip  # noqa: E402
 
 TOOL = "req-dup"
 VERSION = "1.0.0"
 
 
+PARAMETER = "requirements.duplicate_threshold"
+
+
 def _threshold(args, root) -> float:
+    """Soglia da `--threshold` (fuori da (0, 1] -> ARGS_INVALID) o dal parametro configurato
+    (non valido -> PARAMETER_INVALID, guasto di configurazione, come in req-lint)."""
     if args.threshold is not None:
         value = args.threshold
-    else:
-        value = config.load_parameters(root, scheduler.profile(root))["requirements.duplicate_threshold"]
-    try:
-        value = float(value)
-    except (TypeError, ValueError):
-        value = math.nan
+        if not 0 < value <= 1:
+            raise AvtError("ARGS_INVALID",
+                           f"Soglia non valida: {value!r} (ammessi i valori in (0, 1])")
+        return value
+    raw = config.load_parameters(root, scheduler.profile(root)).get(PARAMETER)
+    value = math.nan
+    if (isinstance(raw, (int, float)) and not isinstance(raw, bool)) or (
+            isinstance(raw, str) and len(raw) <= 40):
+        try:
+            value = float(raw)
+        except (OverflowError, ValueError):
+            pass
     if not 0 < value <= 1:
-        raise AvtError("ARGS_INVALID", f"Soglia non valida: {value!r} (ammessi i valori in (0, 1])")
+        raise AvtError("PARAMETER_INVALID",
+                       f"Il parametro {PARAMETER} vale {clip(raw)!r}: serve un numero in (0, 1]",
+                       status="error")
     return value
 
 

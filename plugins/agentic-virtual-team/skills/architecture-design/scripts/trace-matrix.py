@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
 from avt import archmodel, paths, requirements  # noqa: E402
 from avt.result import Result, Status, run_cli  # noqa: E402
+from avt.text import cap_details  # noqa: E402
 
 TOOL = "trace-matrix"
 VERSION = "1.0.0"
@@ -21,12 +22,13 @@ def handler(args) -> Result:
     extra = {"matrix": matrix,
              "uncovered": [d.where for d in details if d.code == "REQ_UNCOVERED"],
              "orphans": [d.where for d in details if d.code == "COMPONENT_ORPHAN"]}
-    if details:
-        return Result(TOOL, VERSION, Status.FAIL, f"{len(details)} problemi di tracciabilità",
-                      details, extra=extra)
+    errors = [d for d in details if d.severity == "error"]
+    if errors:
+        return Result(TOOL, VERSION, Status.FAIL, f"{len(errors)} problemi di tracciabilità",
+                      cap_details(details), extra=extra)
     return Result(TOOL, VERSION, Status.PASS,
                   f"Tracciabilità completa: {len(matrix)} requisiti collegati ai componenti",
-                  [], extra=extra)
+                  cap_details(details), extra=extra)
 
 
 def main() -> int:

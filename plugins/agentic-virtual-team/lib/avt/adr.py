@@ -3,13 +3,15 @@
 import re
 from pathlib import Path
 
-from avt import clock
+from avt import clock, links
 from avt.entries import read_entry, validate_entry, write_entry
 from avt.errors import AvtError
 from avt.ids import ID_PATTERN, next_id
 from avt.locking import atomic_write_text, file_lock
 from avt.paths import area_path
+from avt.options import MAX_NODES, count_nodes
 from avt.result import Detail
+from avt.text import clip
 
 AUTHOR = "ArchitectureModeling"
 SECTIONS = ("Contesto", "Decisione", "Alternative considerate", "Conseguenze")
@@ -27,12 +29,13 @@ def check_id(value: str) -> str:
 
 
 def _adr_files(folder: Path) -> list[tuple[int, Path]]:
+    """I file `ADR-nnnn.md` della cartella, collegamenti compresi (chi legge li scarta)."""
     if not folder.is_dir():
         return []
     found = []
     for path in folder.iterdir():
         m = _ADR_FILE.fullmatch(path.name)
-        if m and path.is_file():
+        if m and (links.is_link(path) or path.is_file()):
             found.append((int(m.group(2)), path))
     return sorted(found)
 
@@ -89,7 +92,18 @@ def _title(body: str) -> str:
 
 
 def _id_list(value) -> list[str]:
-    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+    """Gli ID validi della lista, una volta ciascuno (gli alias YAML non moltiplicano l'uscita)."""
+    if not isinstance(value, list):
+        return []
+    out: dict[str, None] = {}
+    for v in value:
+        if isinstance(v, str) and ID_PATTERN.fullmatch(v):
+            out[v] = None
+    return list(out)
+
+
+def _text(value) -> str | None:
+    return clip(value) if isinstance(value, str) else None
 
 
 def list_adrs(root: Path) -> tuple[list[dict], list[Detail]]:
@@ -99,6 +113,11 @@ def list_adrs(root: Path) -> tuple[list[dict], list[Detail]]:
     details: list[Detail] = []
     for _, path in _adr_files(folder):
         adr_id = path.stem
+        if links.is_link(path):
+            details.append(Detail("ADR_UNREADABLE", "warning",
+                                  "ADR saltato: e un collegamento simbolico o una giunzione",
+                                  path.name))
+            continue
         try:
             meta, body = read_entry(path)
             if meta.get("id") != adr_id:
@@ -107,22 +126,28 @@ def list_adrs(root: Path) -> tuple[list[dict], list[Detail]]:
             details.append(Detail("ADR_UNREADABLE", "warning",
                                   f"ADR illeggibile: {exc}", path.name))
             continue
-        superseded_by = meta.get("superseded_by")
-        adrs.append({"id": adr_id, "status": meta.get("status"), "title": _title(body),
+        adrs.append({"id": adr_id, "status": _text(meta.get("status")),
+                     "title": clip(_title(body)),
                      "requirements": _id_list(meta.get("requirements")),
                      "supersedes": _id_list(meta.get("supersedes")),
-                     "superseded_by": superseded_by if isinstance(superseded_by, str) else None})
+                     "superseded_by": _text(meta.get("superseded_by"))})
     return adrs, details
 
 
 def _load(folder: Path, adr_id: str) -> tuple[Path, dict, str]:
     path = folder / f"{adr_id}.md"
+    if links.is_link(path):
+        raise AvtError("ADR_UNREADABLE",
+                       f"{adr_id}.md e un collegamento simbolico o una giunzione: non si segue")
     if not path.is_file():
         raise AvtError("ADR_NOT_FOUND", f"ADR inesistente: {adr_id}", "fail")
     try:
         meta, body = read_entry(path)
     except (AvtError, UnicodeError) as exc:
         raise AvtError("ADR_UNREADABLE", f"ADR illeggibile: {adr_id} ({exc})") from None
+    if count_nodes(meta, MAX_NODES) > MAX_NODES:
+        raise AvtError("ADR_UNREADABLE",
+                       f"Il frontmatter di {adr_id}.md supera {MAX_NODES} nodi (alias a cascata?)")
     if meta.get("id") != adr_id:
         raise AvtError("ADR_UNREADABLE", f"L'id nel frontmatter di {adr_id}.md non coincide")
     return path, meta, body
@@ -144,7 +169,7 @@ def supersede(root: Path, old: str, new: str) -> None:
             raise AvtError("ADR_ALREADY_SUPERSEDED", f"{old} è già sostituito.", "fail")
         if new_meta.get("status") != "proposed":
             raise AvtError("ADR_ACTIVE_IMMUTABLE",
-                           f"{new} è {new_meta.get('status')!r}: un ADR approvato non si modifica.",
+                           f"{new} è {clip(new_meta.get('status'))!r}: un ADR approvato non si modifica.",
                            "fail")
         previous = new_meta.get("supersedes")
         if previous is not None and not isinstance(previous, list):

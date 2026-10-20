@@ -6,6 +6,7 @@ from pathlib import Path
 
 from avt.entries import read_entry
 from avt.errors import AvtError
+from avt.text import clip
 
 WAVE_ID = re.compile(r"^W\d{2,}$")
 TASK_TITLE = re.compile(r"^###\s+(W\d{2,}-T\d{2,})\s*[:\-–—]\s*(.+?)\s*$")
@@ -148,7 +149,7 @@ def parse_wave(path: Path) -> Wave:
     requirements = meta.get("requirements")
     if requirements is not None and not isinstance(requirements, list):
         raise _invalid(f"{path}: il campo 'requirements' deve essere un elenco, "
-                       f"non {requirements!r}")
+                       f"non {type(requirements).__name__}")
     wave = Wave(path=path, meta=meta, id=wave_id)
 
     section: str | None = None
@@ -172,7 +173,7 @@ def parse_wave(path: Path) -> Wave:
     for line in body.splitlines():
         title = TASK_TITLE.match(line)
         if title is None and _TASK_ID_HEADING.match(line):
-            raise _invalid(f"{path}: titolo di task non valido {line.strip()!r}: "
+            raise _invalid(f"{path}: titolo di task non valido {clip(line.strip())!r}: "
                            f"atteso '### Wnn-Tnn — Titolo' (separatore : - – —)")
         sec = _SECTION_TITLE.match(line)
         if title or sec:

@@ -118,7 +118,7 @@ Gli esiti di `ThreatModeling`, `TechnologyAdvisor` e `CloudCostFinOps` arrivano 
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `trace-matrix.py --requirements R --model M` | matrice, requisiti scoperti, componenti orfani | `REQ_UNCOVERED`, `COMPONENT_ORPHAN` |
+| `trace-matrix.py --requirements R --model M` | matrice, requisiti scoperti, componenti orfani | `REQ_UNCOVERED`, `COMPONENT_ORPHAN`, `UNDEFINED_ID` (`warning`: ID citato da un componente ma non definito o `rimosso`) |
 | `arch-model-validate.py <modello.mmd o .dsl>` | esito dell'interpretazione e dei riferimenti | `PARSE_ERROR`, `ELEMENT_UNDEFINED`, `ELEMENT_DUPLICATE`, `MODEL_NOT_FOUND`, `INPUT_TOO_LARGE`, `MODEL_UNREADABLE` |
 | `adr.py new --title T [--requirements ID,ID]` | crea un ADR `proposed` | `ARGS_INVALID` |
 | `adr.py list` | elenca gli ADR in ordine di ID | `ADR_UNREADABLE` (avviso) |

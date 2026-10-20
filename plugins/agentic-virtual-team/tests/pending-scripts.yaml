@@ -1,4 +1,4 @@
-# Script citati dalle skill del nucleo e realizzati nei piani 1C-3, 1C-4: togliere la riga quando lo script esiste
+# Script citati dalle skill del nucleo e realizzati nel piano 1C-4: togliere la riga quando lo script esiste
 skills/dev-tracking/scripts/plan-drift.py: 1C-4
 skills/dev-tracking/scripts/report-check.py: 1C-4
 skills/overengineering-guardrails/scripts/guardrail-check.py: 1C-4

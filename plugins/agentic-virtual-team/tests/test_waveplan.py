@@ -407,3 +407,15 @@ def test_size_cli(project_root, run_script):
     assert out["waves"][0]["ratio"] == 2.0
     code, out = run_script(SIZE, "--waves", "docs/nulla/")
     assert code == 1 and out["details"][0]["code"] == "WAVES_NOT_FOUND"
+
+
+def test_cli_validate_details_are_capped(project_root, run_script):
+    req = write_requirements(project_root, make_requirements(reqs=[REQ.format(n=1, s="bozza")],
+                                                             nfrs=[]))
+    write_wave(project_root, "wave-01.md",
+               make_wave("W01", [], [{"tests": [], "steps": []} for _ in range(2500)]))
+    code, out = run_script(SCRIPT, "--waves", "docs/waves", "--requirements", str(req))
+    assert code == 1 and len(out["details"]) == 1001
+    total = int(out["summary"].split()[0])
+    assert total > 5000 and out["details"][-1]["code"] == "DETAILS_TRUNCATED"
+    assert f"su {total}" in out["details"][-1]["message"]

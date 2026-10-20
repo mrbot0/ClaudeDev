@@ -75,7 +75,7 @@ def next_requirement_id(root: Path, prefix: str) -> str:
 def resolve_version(root: Path, arg: str) -> str:
     """Argomento di req-diff: `N` (versioni/vN.md), `corrente` (requisiti.md) o un percorso."""
     base = area_path(root, "requisiti")
-    if re.fullmatch(r"[0-9]+", arg):
+    if len(arg) <= 9 and re.fullmatch(r"[0-9]+", arg):  # un numero piu lungo e un percorso
         return str(base / "versioni" / f"v{int(arg)}.md")
     if arg == "corrente":
         return str(base / "requisiti.md")
@@ -89,10 +89,16 @@ def _squash(text: str) -> str:
 def _field_state(req: requirements.Requirement):
     """Per ogni etichetta (senza maiuscole) il testo compresso e le voci compresse."""
     labels: dict[str, str] = {}
+    fields: dict[str, str] = {}
+    items: dict[str, list[str]] = {}
+    for label, value in req.fields.items():  # come `req.field`: vince la prima etichetta
+        fields.setdefault(label.casefold(), value)
+    for label, value in req.items.items():
+        items.setdefault(label.casefold(), value)
     for label in (*req.fields, *req.items):
         labels.setdefault(label.casefold(), label)
-    return {key: (_squash(req.field(label)), tuple(_squash(i) for i in req.item_list(label)))
-            for key, label in labels.items()}, labels
+    return {key: (_squash(fields.get(key, "")), tuple(_squash(i) for i in items.get(key, ())))
+            for key in labels}, labels
 
 
 def _changed(old: requirements.Requirement, new: requirements.Requirement) -> list[str]:
@@ -368,7 +374,11 @@ def duplicate_pairs(doc: Document, threshold: float) -> tuple[list[Detail], int]
     shown: list[Detail] = []
     total = 0
     for kind in _PREFIXES:
-        reqs = [r for r in doc.requirements if r.kind == kind and r.active]
+        first: dict[str, requirements.Requirement] = {}
+        for r in doc.requirements:  # un ID ripetuto si confronta una volta (ID_DUPLICATE e di req-doc)
+            if r.kind == kind:
+                first.setdefault(r.id, r)
+        reqs = [r for r in first.values() if r.active]
         count = 0
         best: list[tuple[int, int, float]] = []  # heap dei più grandi (i, j) per tenere i più piccoli
         for i, j, similarity in _similar_pairs([_dup_words(r) for r in reqs], threshold):

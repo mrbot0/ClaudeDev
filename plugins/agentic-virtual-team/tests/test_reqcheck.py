@@ -643,3 +643,41 @@ def test_cli_dup_capped(project_root, run_script):
     code, out = run_script(DUP, "--root", str(project_root), _REL)
     assert code == 1 and out["status"] == "fail" and out["pairs_total"] == 19900
     assert len(out["details"]) == 101 and "19900" in out["summary"]
+
+
+# ---- revisione finale ----
+
+def test_dup_repeated_id_is_compared_once():
+    reqs = [_dreq("REQ-0001")] * 50_000
+    found, took = _timed(lambda: _dup(reqs=reqs))
+    assert found == [] and took < 5
+
+
+def test_dup_invalid_parameter_is_a_configuration_error(project_root, run_script):
+    write_requirements(project_root, make_requirements(reqs=[_dreq("REQ-0001")], nfrs=[]))
+    cal = area_path(project_root, "calibrazione", create=True)
+    for bad in ("2", "0", "-0.5", ".nan", "1" + "0" * 400):  # tipo sbagliato: CONFIG_INVALID
+        (cal / "parametri.yaml").write_text(
+            "profiles:\n  cloud:\n    requirements.duplicate_threshold:\n"
+            f"      value: {bad}\n", encoding="utf-8")
+        code, out = run_script(DUP, "--root", str(project_root), _REL)
+        assert code == 2 and out["status"] == "error", bad
+        assert out["details"][0]["code"] == "PARAMETER_INVALID"
+    code, out = run_script(DUP, "--root", str(project_root), _REL, "--threshold", "2")
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+
+
+def test_resolve_version_long_number_is_a_path(project_root):
+    arg = "9" * 5000
+    assert reqcheck.resolve_version(project_root, arg) == arg
+    assert reqcheck.resolve_version(project_root, "123456789").endswith("v123456789.md")
+
+
+def test_cli_doc_details_are_capped(project_root, run_script):
+    rel = ".team-memory/progetto/requisiti/requisiti.md"
+    reqs = [f"### REQ-{i:04d} — R\n- **Stato:** bozza\n" for i in range(1, 5001)]
+    write_requirements(project_root, make_requirements(reqs=reqs, nfrs=[]))
+    code, out = run_script(DOC, "--root", str(project_root), "validate", rel)
+    assert code == 1 and len(out["details"]) == 1001 and out["summary"].startswith("5000 ")
+    assert out["details"][-1]["code"] == "DETAILS_TRUNCATED"
+    assert "su 5000" in out["details"][-1]["message"]

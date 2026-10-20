@@ -162,3 +162,15 @@ def test_file_line_without_paths_is_a_problem(tmp_path):
                         "- **Interfacce:**\n  - Produce: `f()`\n"
                         "- **Requisiti:** REQ-0001\n")
     assert parse_wave(p).tasks["W01-T01"].problems == ["campo File senza percorsi"]
+
+
+def test_requirements_alias_bomb_is_not_repr(tmp_path):
+    lines = ['a: &a "' + "x" * 300 + '"', "l0: &l0 [" + ", ".join(["*a"] * 10) + "]"]
+    for i in range(1, 9):
+        lines.append(f"l{i}: &l{i} [" + ", ".join([f"*l{i - 1}"] * 10) + "]")
+    p = _wave(tmp_path, "", "type: wave\nid: W01\n" + "\n".join(lines)
+              + "\nrequirements: {k: *l8}")
+    with pytest.raises(AvtError) as exc:
+        parse_wave(p)
+    assert exc.value.code == "WAVE_INVALID" and len(exc.value.message) < 1000
+    assert "dict" in exc.value.message

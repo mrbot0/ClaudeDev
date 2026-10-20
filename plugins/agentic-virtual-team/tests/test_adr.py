@@ -192,3 +192,56 @@ def test_check_id():
 def test_output_is_json_object(project_root, run_script):
     code, out = run_script(SCRIPT, "list")
     json.dumps(out)
+
+
+# ---- revisione finale ----
+
+def _bomb_frontmatter(adr_id, status_ref="l9", levels=9):
+    lines = ["---", "schema_version: 1", f"id: {adr_id}", "type: adr", "level: project",
+             "author: ArchitectureModeling", 'created: "2026-10-16T09:00:00+02:00"',
+             'a: &a "' + "x" * 300 + '"', "l0: &l0 [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]"]
+    for i in range(1, levels + 1):
+        lines.append(f"l{i}: &l{i} [" + ", ".join([f"*l{i - 1}"] * 10) + "]")
+    lines += [f"status: *{status_ref}", f"superseded_by: *{status_ref}",
+              "requirements: [" + ", ".join(["*a"] * 50) + ", REQ-0001, REQ-0001]",
+              "supersedes: *l1", "---", f"# {adr_id} — " + "T" * 100_000, ""]
+    return "\n".join(lines)
+
+
+def test_list_ignores_aliased_structures_and_clips(project_root, run_script):
+    (_adr_dir(project_root) / "ADR-0001.md").write_text(_bomb_frontmatter("ADR-0001"),
+                                                        encoding="utf-8", newline="\n")
+    (_adr_dir(project_root) / "ADR-0002.md").write_text(_bomb_frontmatter("ADR-0002", "a"),
+                                                        encoding="utf-8", newline="\n")
+    code, out = run_script(SCRIPT, "list")
+    assert code == 0 and len(json.dumps(out)) < 5000
+    first, second = out["adrs"]
+    assert first["status"] is None and first["superseded_by"] is None
+    assert first["requirements"] == ["REQ-0001"] and first["supersedes"] == []
+    assert len(first["title"]) == 200 and len(second["status"]) == 200
+
+
+def test_supersede_message_and_aliased_frontmatter_are_bounded(project_root):
+    _write(project_root, 1)
+    (_adr_dir(project_root) / "ADR-0002.md").write_text(_bomb_frontmatter("ADR-0002"),
+                                                        encoding="utf-8", newline="\n")
+    with pytest.raises(AvtError) as err:
+        adr.supersede(project_root, "ADR-0001", "ADR-0002")
+    assert err.value.code == "ADR_UNREADABLE" and len(str(err.value)) < 1000
+    _write(project_root, 3, status={"x": "y" * 300_000})
+    with pytest.raises(AvtError) as err:
+        adr.supersede(project_root, "ADR-0001", "ADR-0003")
+    assert err.value.code == "ADR_ACTIVE_IMMUTABLE" and len(str(err.value)) < 1000
+
+
+def test_linked_adr_is_skipped(project_root, monkeypatch):
+    linked = _write(project_root, 1)
+    _write(project_root, 2)
+    monkeypatch.setattr(adr.links, "is_link", lambda p: p == linked)
+    adrs, details = adr.list_adrs(project_root)
+    assert [a["id"] for a in adrs] == ["ADR-0002"]
+    assert [(d.code, d.severity, d.where) for d in details] == [
+        ("ADR_UNREADABLE", "warning", "ADR-0001.md")]
+    with pytest.raises(AvtError) as err:
+        adr.supersede(project_root, "ADR-0001", "ADR-0002")
+    assert err.value.code == "ADR_UNREADABLE"
