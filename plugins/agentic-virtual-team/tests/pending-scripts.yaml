@@ -3,7 +3,6 @@ skills/dev-tracking/scripts/plan-drift.py: 1C-4
 skills/dev-tracking/scripts/report-check.py: 1C-4
 skills/overengineering-guardrails/scripts/guardrail-check.py: 1C-4
 skills/induction-method/scripts/induction-notes-check.py: 1C-4
-skills/api-design/scripts/api-trace.py: 1C-3
 skills/frontend-engineering/scripts/bundle-size.py: 1C-4
 skills/playwright-testing/scripts/pw-run.py: 1C-4
 skills/playwright-testing/scripts/pw-flaky.py: 1C-4

@@ -61,7 +61,7 @@ Per ogni evento: nome al passato (`OrderCreated`), schema con versione, chiave d
 
 ## Collegamento ai requisiti
 
-Ogni endpoint cita il requisito da cui nasce (campo descrittivo del contratto con l'ID `REQ-nnnn`). Un requisito con interfaccia ha almeno un endpoint.
+Ogni endpoint cita il requisito da cui nasce: nell'estensione `x-requirements` (lista di ID, `x-requirements: [REQ-0012]`) oppure con l'ID `REQ-nnnn` in `summary` o `description`. Un requisito attivo il cui campo `Interfaccia` contiene `API` ha almeno un endpoint che lo cita. Un ID citato e non definito nel documento dei requisiti e un avviso.
 
 ## Script
 
@@ -83,7 +83,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/api-trace.py" --root "${
 |---|---|---|
 | `openapi-lint.py <contratto> [--engine auto\|internal\|spectral]` | controlla il contratto OpenAPI (adattatore Spectral o regole interne) | `LINT_ERROR`, `LINT_WARNING`, `EXAMPLE_MISSING`, `CONTRACT_NOT_FOUND`, `CONTRACT_INVALID`, `CONTRACT_FORMAT_UNSUPPORTED`, `INPUT_TOO_LARGE`, `TOOL_FAILED`, `TOOL_NOT_FOUND`, `EXTERNAL_REF_PRESENT` |
 | `api-breaking.py <vecchio> <nuovo> [--engine auto\|internal\|oasdiff]` | cerca modifiche incompatibili (regole interne o adattatore oasdiff) | `BREAKING_CHANGE` (con elenco), `CONTRACT_NOT_FOUND`, `CONTRACT_INVALID`, `INPUT_TOO_LARGE`, `TOOL_FAILED`, `TOOL_NOT_FOUND`, `EXTERNAL_REF_PRESENT` |
-| `api-trace.py --contract C --requirements R` | collega gli endpoint ai requisiti | `ENDPOINT_WITHOUT_REQ`, `REQ_WITHOUT_ENDPOINT` (per requisiti con interfaccia) |
+| `api-trace.py --contract C --requirements R` | collega gli endpoint ai requisiti (`endpoints` nel risultato; al massimo 1000 rilievi, gli altri si contano) | `ENDPOINT_WITHOUT_REQ`, `REQ_WITHOUT_ENDPOINT` (per requisiti con `Interfaccia` API), `UNDEFINED_ID` e `CONTRACT_INVALID` (avvisi), `CONTRACT_NOT_FOUND`, `INPUT_TOO_LARGE` |
 
 ### `openapi-lint.py`
 
@@ -110,4 +110,4 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/api-trace.py" --root "${
 - Tetto: si raccolgono al massimo 1000 voci (`changes`), le altre si contano soltanto; `changes_total` e il conteggio vero e dopo le 1000 voci c'e un dettaglio "... altre N modifiche omesse". Stato `fail` se `changes_total` > 0.
 - Misura delle voci: ogni testo preso dal contratto (nome di proprieta, `$ref`, percorso, parametro, tipo, media type) entra in `detail`, `where` e `changes` con al massimo 200 caratteri, con `…` se tagliato; il percorso di una proprieta molto profonda mostra la parte finale (circa 1000 caratteri) preceduta da `…`. Le voci oltre le 1000 si contano senza costruirne il testo.
 
-Un adattatore mancante o uno strumento esterno non installato dà `not_run`. Gli script possono non essere ancora disponibili (sono in consegna nel piano 1C-3). Se uno manca o restituisce `not_run`, dichiaralo nel report: il controllo non è eseguito e non vale come successo.
+Un adattatore mancante o uno strumento esterno non installato dà `not_run`. Se uno manca o restituisce `not_run`, dichiaralo nel report: il controllo non è eseguito e non vale come successo.

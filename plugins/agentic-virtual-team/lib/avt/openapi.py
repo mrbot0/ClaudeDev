@@ -810,3 +810,69 @@ def oasdiff_changes(json_text: str) -> list[dict]:
                         "path": str(item.get("path") or ""),
                         "detail": str(item.get("text") or item.get("details") or "")})
     return changes
+
+
+_REQ_ID = re.compile(r"\b(?:REQ|NFR)-\d{4}\b")
+MAX_TRACE_DETAILS = 1000
+MAX_TRACE_IDS = 100
+
+
+def _op_ids(op: dict) -> tuple[list[str], list[str]]:
+    """ID citati da un'operazione (`x-requirements`, `summary`, `description`) e i problemi
+    di forma di `x-requirements`; ogni ID una volta, in ordine di comparsa."""
+    ids: list[str] = []
+    problems: list[str] = []
+    declared = op.get("x-requirements")
+    if declared is not None and not isinstance(declared, list):
+        problems.append("x-requirements deve essere una lista di ID")
+    elif isinstance(declared, list):
+        for item in declared:
+            if isinstance(item, str):
+                ids.extend(_REQ_ID.findall(item))
+            else:
+                problems.append("x-requirements contiene un valore che non e una stringa")
+    for key in ("summary", "description"):
+        if isinstance(op.get(key), str):
+            ids.extend(_REQ_ID.findall(op[key]))
+    return list(dict.fromkeys(ids)), list(dict.fromkeys(problems))
+
+
+def trace(doc: dict, reqs) -> tuple[list[dict], list[Detail]]:
+    """Collega le operazioni ai requisiti. Ritorna gli endpoint (`method`, `path`, `requirements`)
+    e i rilievi: ENDPOINT_WITHOUT_REQ e REQ_WITHOUT_ENDPOINT (error); UNDEFINED_ID e
+    CONTRACT_INVALID (warning). Al massimo MAX_TRACE_DETAILS rilievi piu uno di riepilogo."""
+    defined = {r.id for r in reqs.requirements}
+    cited: set[str] = set()
+    endpoints: list[dict] = []
+    errors: list[Detail] = []
+    warnings: list[Detail] = []
+    for method, path, op in operations(doc):
+        ids, problems = _op_ids(op)
+        where = f"{method} {_clip(path, MAX_PATH_CHARS)}"
+        for problem in problems:
+            warnings.append(Detail("CONTRACT_INVALID", "warning", problem, where))
+        if not ids:
+            errors.append(Detail("ENDPOINT_WITHOUT_REQ", "error",
+                                 "L'operazione non cita nessun requisito", where))
+        for rid in ids:
+            cited.add(rid)
+            if rid not in defined:
+                warnings.append(Detail("UNDEFINED_ID", "warning",
+                                       f"{rid} non e definito nel documento dei requisiti", where))
+        entry = {"method": method, "path": _clip(path, MAX_PATH_CHARS),
+                 "requirements": ids[:MAX_TRACE_IDS]}
+        if len(ids) > MAX_TRACE_IDS:
+            entry["requirements_total"] = len(ids)
+        endpoints.append(entry)
+    for req in reqs.requirements:
+        if req.active and "api" in req.field("Interfaccia").lower() and req.id not in cited:
+            errors.append(Detail("REQ_WITHOUT_ENDPOINT", "error",
+                                 f"{req.id} ha un'interfaccia API ma nessuna operazione lo cita",
+                                 req.id))
+    found = errors + warnings
+    if len(found) > MAX_TRACE_DETAILS:
+        found = found[:MAX_TRACE_DETAILS] + [Detail(
+            "TRACE_TRUNCATED", "warning",
+            f"... altri {len(errors) + len(warnings) - MAX_TRACE_DETAILS} rilievi omessi "
+            f"(totale {len(errors) + len(warnings)}, di cui {len(errors)} errori)")]
+    return endpoints, found

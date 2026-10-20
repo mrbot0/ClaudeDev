@@ -1225,3 +1225,96 @@ def test_long_aliased_label_through_load(project_root):
     assert {c["path"] for c in changes if c["rule"] != "SCHEMA_CHANGED"} == {label}
     assert changes[-1]["detail"] == f"usa lo schema {label} nella risposta, che ha modifiche incompatibili"
     assert _bytes(changes) < 512 * 1024
+
+
+# ---- api-trace.py -------------------------------------------------------------------------
+
+TRACE = "skills/api-design/scripts/api-trace.py"
+
+
+def _req_block(rid, title="Titolo", interface=None, state="approvato"):
+    lines = [f"### {rid} — {title}", "- **Descrizione:** testo."]
+    if interface:
+        lines.append(f"- **Interfaccia:** {interface}")
+    lines.append(f"- **Stato:** {state}")
+    return "\n".join(lines) + "\n"
+
+
+def _trace_files(root, paths, blocks):
+    from reqfactory import make_requirements
+    _put(root, "c.yaml", make_openapi(paths))
+    _put(root, "r.md", make_requirements(reqs=blocks, nfrs=()))
+
+
+def _trace(root, run_script):
+    return run_script(TRACE, "--root", str(root), "--contract", "c.yaml", "--requirements", "r.md")
+
+
+def test_trace_ok(project_root, run_script):
+    _trace_files(project_root, {
+        "/ordini/export": {"get": {"x-requirements": ["REQ-0012"], "responses": {}}},
+        "/ordini": {"post": {"description": "Crea un ordine (REQ-0010)", "responses": {}}}},
+        [_req_block("REQ-0010", interface="API"), _req_block("REQ-0012", interface="API")])
+    code, out = _trace(project_root, run_script)
+    assert code == 0 and out["status"] == "pass" and out["details"] == []
+    assert sorted(out["endpoints"], key=lambda e: e["path"]) == [
+        {"method": "POST", "path": "/ordini", "requirements": ["REQ-0010"]},
+        {"method": "GET", "path": "/ordini/export", "requirements": ["REQ-0012"]}]
+
+
+def test_trace_missing(project_root, run_script):
+    _trace_files(project_root, {
+        "/a": {"get": {"responses": {}}}, "/b": {"get": {"x-requirements": ["REQ-0010"]}}},
+        [_req_block("REQ-0010", interface="API"), _req_block("REQ-0013", interface="api, UI"),
+         _req_block("REQ-0014", interface="UI"), _req_block("REQ-0016"),
+         _req_block("REQ-0015", interface="API", state="rimosso")])
+    code, out = _trace(project_root, run_script)
+    assert code == 1 and out["status"] == "fail"
+    assert [(d["code"], d["where"]) for d in out["details"]] == [
+        ("ENDPOINT_WITHOUT_REQ", "GET /a"), ("REQ_WITHOUT_ENDPOINT", "REQ-0013")]
+
+
+def test_trace_undefined_id(project_root, run_script):
+    _trace_files(project_root, {"/a": {"get": {"x-requirements": ["REQ-0099"]}}},
+                 [_req_block("REQ-0010", interface="nessuna")])
+    code, out = _trace(project_root, run_script)
+    assert code == 0 and out["status"] == "pass"
+    assert [(d["code"], d["severity"], d["where"]) for d in out["details"]] == [
+        ("UNDEFINED_ID", "warning", "GET /a")]
+    assert out["endpoints"][0]["requirements"] == ["REQ-0099"]
+
+
+def test_trace_malformed_x_requirements_never_crashes(project_root, run_script):
+    _trace_files(project_root, {
+        "/a": {"get": {"x-requirements": "REQ-0010"}},
+        "/b": {"get": {"x-requirements": ["REQ-0010", 5, None, {"a": 1}]}},
+        "/c": {"get": {"x-requirements": {"k": "REQ-0010"}, "summary": ["x"],
+                       "description": 7}}},
+        [_req_block("REQ-0010", interface="API")])
+    code, out = _trace(project_root, run_script)
+    assert code == 1
+    by = [(d["code"], d["severity"], d["where"]) for d in out["details"]]
+    assert ("CONTRACT_INVALID", "warning", "GET /a") in by
+    assert ("CONTRACT_INVALID", "warning", "GET /b") in by
+    assert ("CONTRACT_INVALID", "warning", "GET /c") in by
+    assert ("ENDPOINT_WITHOUT_REQ", "error", "GET /a") in by
+    assert ("ENDPOINT_WITHOUT_REQ", "error", "GET /c") in by
+    assert out["endpoints"][1]["requirements"] == ["REQ-0010"]
+
+
+def test_trace_output_is_bounded(project_root, run_script):
+    paths = {f"/p{i}": {"get": {"responses": {}}} for i in range(1200)}
+    paths["/many"] = {"get": {"x-requirements": [f"REQ-{n:04d}" for n in range(1, 400)]}}
+    _trace_files(project_root, paths, [_req_block("REQ-0001", interface="API")])
+    code, out = _trace(project_root, run_script)
+    assert code == 1 and len(out["details"]) == 1001
+    assert "1200" in out["details"][-1]["message"]
+    many = [e for e in out["endpoints"] if e["path"] == "/many"][0]
+    assert len(many["requirements"]) == 100 and many["requirements_total"] == 399
+
+
+def test_trace_missing_contract(project_root, run_script):
+    _put(project_root, "r.md", "# R\n")
+    code, out = run_script(TRACE, "--root", str(project_root), "--contract", "nope.yaml",
+                           "--requirements", "r.md")
+    assert code != 0 and out["details"][0]["code"].startswith("CONTRACT_")
