@@ -1,4 +1,5 @@
 """Rilievi di revisione (`rilievi/FND-*.md`, file 00 sezione 3.9)."""
+import os
 import re
 import sys
 from pathlib import Path
@@ -12,7 +13,7 @@ from .locking import atomic_write_text, file_lock
 from .options import MAX_NODES, count_nodes, load_yaml, parse_yaml_map
 from .requirements import MAX_INPUT_BYTES
 from .result import Detail
-from .text import clip
+from .text import cap_details, clip
 
 BLOCKING_SEVERITIES = ("critical", "important")
 MAX_LISTED = 1000
@@ -20,7 +21,7 @@ RESOLUTION_REQUIRED = ("parked", "rejected")
 _FND_FILE = re.compile(r"FND-(\d{4,})\.md\Z")
 _WAVE = re.compile(r"W\d{2,}\Z")
 _TASK = re.compile(r"W\d{2,}-(?:T\d{2,}|[a-z][a-z0-9]*(?:-[a-z0-9]+)*)\Z")
-_RULING = re.compile(r"\S[^\r\n]*\s[—–-]\s+\S[^\r\n]*\Z")
+_RULING = re.compile(r"\S[^\r\n]*[ \t][—–-][ \t]+\S[^\r\n]*\Z")
 _PLACEHOLDER_ID = "FND-0000"
 # campi che assegna lo script: chi scrive il rilievo non li decide
 _ASSIGNED = ("schema_version", "id", "type", "created")
@@ -105,10 +106,10 @@ def check(meta: dict, root: Path) -> list[Detail]:
 def _draft(data: dict, fnd_id: str) -> dict:
     """Il frontmatter completo da un rilievo scritto dal revisore (senza i campi dello script)."""
     if "id" in data:
-        raise AvtError("ARGS_INVALID", "Il rilievo non deve avere 'id': lo assegna lo script", "fail")
+        raise AvtError("ARGS_INVALID", "Il rilievo non deve avere 'id': lo assegna lo script")
     if data.get("type") not in (None, "finding"):
         raise AvtError("ARGS_INVALID",
-                       f"'type' deve essere 'finding', non {clip(data.get('type'))!r}", "fail")
+                       f"'type' deve essere 'finding', non {clip(data.get('type'))!r}")
     meta = {"schema_version": 1, "id": fnd_id, "type": "finding",
             "level": data.get("level", "project"),
             "author": data.get("author") or data.get("reviewer"),
@@ -216,6 +217,13 @@ def read_input(root: Path, arg: str) -> dict:
     if arg.lower().endswith(".md"):
         path = Path(arg)
         path = path if path.is_absolute() else Path(root) / path
+        try:
+            inside = Path(os.path.abspath(path)).is_relative_to(Path(os.path.abspath(root)))
+        except (OSError, ValueError):
+            inside = False
+        if not inside:
+            raise AvtError("ARGS_INVALID",
+                           f"Il percorso deve stare dentro la radice del progetto: {clip(arg)}")
         if not path.is_file() and not links.is_link(path):
             raise AvtError("INPUT_NOT_FOUND", f"File non trovato: {clip(arg)}", "fail")
         try:
@@ -247,6 +255,13 @@ def _summary(meta: dict) -> dict:
 def listing(root: Path, task: str, status: str | None = None,
             wave: str | None = None) -> tuple[list[dict], int]:
     """I rilievi del task (al massimo `MAX_LISTED`, in ordine di ID) e il totale vero."""
+    found, total, _ = listing_with_skips(root, task, status, wave)
+    return found, total
+
+
+def listing_with_skips(root: Path, task: str, status: str | None = None,
+                       wave: str | None = None) -> tuple[list[dict], int, list[Detail]]:
+    """Come `listing`, più un `FINDING_SKIPPED` (warning) per ogni file illeggibile saltato."""
     check_task(task)
     if status is not None and status not in FINDING_STATUSES:
         raise AvtError("ARGS_INVALID", f"Stato non ammesso {clip(status)!r}; "
@@ -254,13 +269,18 @@ def listing(root: Path, task: str, status: str | None = None,
     if wave is not None:
         check_wave(wave)
     folder = paths.area_path(root, "rilievi")
-    found, total = [], 0
+    found, total, skipped = [], 0, []
     if not folder.is_dir():
-        return found, total
+        return found, total, skipped
     files = sorted((p for p in folder.iterdir() if _FND_FILE.fullmatch(p.name)),
                    key=lambda p: p.name)
     for path in files:
-        meta, _ = _read_stored(path)
+        try:
+            meta, _ = _read_stored(path)
+        except AvtError as exc:
+            skipped.append(Detail("FINDING_SKIPPED", "warning",
+                                  f"Rilievo saltato: {clip(exc.message, 300)}", path.name))
+            continue
         if meta.get("task") != task or (status is not None and meta.get("status") != status):
             continue
         if wave is not None and meta.get("wave") != wave:
@@ -268,7 +288,7 @@ def listing(root: Path, task: str, status: str | None = None,
         total += 1
         if len(found) < MAX_LISTED:
             found.append(_summary(meta))
-    return found, total
+    return found, total, cap_details(skipped)
 
 
 def set_status(root: Path, fnd_id: str, status: str, resolution: str | None = None) -> None:
@@ -278,6 +298,7 @@ def set_status(root: Path, fnd_id: str, status: str, resolution: str | None = No
         raise AvtError("ARGS_INVALID", f"Stato non ammesso {clip(status)!r}; "
                                        f"attesi: {sorted(FINDING_STATUSES)}")
     if resolution is not None and not (len(resolution) <= 1000
+                                       and not re.search(r"[\r\n]", resolution)
                                        and _RULING.fullmatch(resolution.strip())):
         raise AvtError("ARGS_INVALID",
                        "--resolution deve avere il formato '<decisione> — <motivo>' su una riga "
@@ -298,4 +319,6 @@ def set_status(root: Path, fnd_id: str, status: str, resolution: str | None = No
         meta["status"] = status
         if resolution is not None:
             meta["resolution"] = resolution.strip()
+        elif status not in RESOLUTION_REQUIRED:
+            meta["resolution"] = None
         atomic_write_text(path, _render(meta, body))

@@ -37,8 +37,10 @@ def handler(args) -> Result:
             return _invalid(details)
         return Result(TOOL, VERSION, Status.PASS, "Rilievo valido", [])
     if args.command == "list":
-        items, total = findings.listing(root, args.task, args.status, args.wave)
-        return Result(TOOL, VERSION, Status.PASS, f"{total} rilievi del task {args.task}", [],
+        items, total, skipped = findings.listing_with_skips(root, args.task, args.status, args.wave)
+        note = f" ({len(skipped)} file saltati)" if skipped else ""
+        return Result(TOOL, VERSION, Status.PASS, f"{total} rilievi del task {args.task}{note}",
+                      skipped,
                       extra={"findings": items, "total": total})
     findings.set_status(root, args.id, args.status, args.resolution)
     return Result(TOOL, VERSION, Status.PASS, f"{args.id} ora {args.status}", [])

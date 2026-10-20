@@ -55,9 +55,9 @@ resolution: null
 duplicate_of: null
 ```
 
-- **Li compili tu**: `schema_version` (sempre 1), `type: finding`, `level` (`project`), `author` e `reviewer` (il tuo nome di catalogo), `created` (data e ora ISO 8601 con fuso, dall'orologio del sistema), `wave` e `task` (servono a `list --task` e a `dedupe-findings.py --wave`), `severity`, `category`, `file`, `line`, `evidence`, `tool_result`, `suggested_fix`, `confidence`, `status: open`.
+- **Li compili tu**: `level` (`project`), `author` e `reviewer` (il tuo nome di catalogo), `wave` e `task` (servono a `list --task` e a `dedupe-findings.py --wave`), `severity`, `category`, `file`, `line`, `evidence`, `tool_result`, `suggested_fix`, `confidence`, `status: open`.
 - **Lasci ai valori predefiniti**: `resolution: null` e `duplicate_of: null` (li cambiano il responsabile e `dedupe-findings.py`).
-- **Lo assegna lo script**: `id` (`FND-n`), restituito da `findings.py add`. Non inventarlo.
+- **Li assegna lo script**: `id` (`FND-n`, restituito da `findings.py add`), `schema_version` (1), `type: finding` e `created` (data e ora ISO 8601 con fuso dall'orologio del sistema). Non inventarli: `id` nel YAML, o un `type` diverso da `finding`, è `ARGS_INVALID` (errore, uscita 2). In `list` un file di rilievo illeggibile è saltato con un avviso `FINDING_SKIPPED`.
 
 **Nessun rilievo senza prova**: `evidence` è obbligatoria, e `file:riga` anche.
 

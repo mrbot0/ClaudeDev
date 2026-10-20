@@ -165,11 +165,72 @@ def test_list_args_invalid(project_root, run_script, extra):
     assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
 
 
-def test_list_unreadable_entry_is_reported(project_root, run_script):
+def test_list_skips_unreadable_entries_with_warning(project_root, run_script):
     _store(project_root, 1)
-    (_dir(project_root) / "FND-0002.md").write_text("niente frontmatter", encoding="utf-8")
+    d = _dir(project_root)
+    (d / "FND-0002.md").write_text("niente frontmatter", encoding="utf-8")
+    (d / "FND-0003.md").write_bytes(b"#" * (5 * 1024 * 1024 + 1))
+    _store(project_root, 4, task="W09-T09")
     code, out = run_script(SCRIPT, "list", "--task", "W03-T02")
-    assert code == 2 and "FINDING_INVALID" in _codes(out)
+    assert code == 0 and out["status"] == "pass"
+    assert [f["id"] for f in out["findings"]] == ["FND-0001"] and out["total"] == 1
+    skipped = [x for x in out["details"] if x["code"] == "FINDING_SKIPPED"]
+    assert sorted(x["where"] for x in skipped) == ["FND-0002.md", "FND-0003.md"]
+    assert all(x["severity"] == "warning" for x in skipped)
+    assert "2" in out["summary"]
+    # il caricamento dei cancelli resta fail-closed
+    with pytest.raises(Exception):
+        findings.load(project_root)
+
+
+def test_list_skipped_warnings_are_capped(project_root, run_script):
+    d = _dir(project_root)
+    for n in range(1, 1102):
+        (d / f"FND-{n:04d}.md").write_text("x", encoding="utf-8")
+    code, out = run_script(SCRIPT, "list", "--task", "W03-T02")
+    assert code == 0 and len(out["details"]) <= 1001
+    assert out["details"][-1]["code"] == "DETAILS_TRUNCATED"
+
+
+@pytest.mark.parametrize("resolution", ["a\n— b", "rinviato\r\n— motivo", "solo testo", " — x"])
+def test_set_status_resolution_one_line(project_root, run_script, resolution):
+    fid = _store(project_root, 1)
+    code, out = run_script(SCRIPT, "set-status", "--id", fid, "--status", "parked",
+                           "--resolution", resolution)
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+
+
+@pytest.mark.parametrize("res", ["rinviato - fuori ambito", "rinviato – fuori ambito"])
+def test_set_status_resolution_other_dashes(project_root, run_script, res):
+    fid = _store(project_root, 1)
+    code, out = run_script(SCRIPT, "set-status", "--id", fid, "--status", "rejected",
+                           "--resolution", res)
+    assert code == 0
+
+
+def test_set_status_clears_stale_resolution(project_root, run_script):
+    fid = _store(project_root, 1)
+    path = _dir(project_root) / f"{fid}.md"
+    run_script(SCRIPT, "set-status", "--id", fid, "--status", "parked",
+               "--resolution", "rinviato — fuori ambito")
+    run_script(SCRIPT, "set-status", "--id", fid, "--status", "addressed")
+    assert entries.read_entry(path)[0]["resolution"] is None
+
+
+def test_args_invalid_is_exit_2_everywhere(project_root, run_script, tmp_path):
+    code, out = run_script(SCRIPT, "add", "--file", _file(tmp_path, {**SAMPLE, "id": "FND-0099"}))
+    assert code == 2 and out["status"] == "error" and out["details"][0]["code"] == "ARGS_INVALID"
+    code, out = run_script(SCRIPT, "add", "--file", _file(tmp_path, {**SAMPLE, "type": "lesson"}))
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+
+
+def test_validate_md_must_be_inside_root(project_root, run_script, tmp_path):
+    outside = tmp_path / "FND-0001.md"
+    entries.write_entry(outside, {"schema_version": 1, "id": "FND-0001", "type": "finding",
+                                  "created": "2026-10-17T10:00:00+02:00", **SAMPLE}, "")
+    for arg in (str(outside), "../FND-0001.md"):
+        code, out = run_script(SCRIPT, "validate", arg)
+        assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID", arg
 
 
 def test_set_status_rules(project_root, run_script):
