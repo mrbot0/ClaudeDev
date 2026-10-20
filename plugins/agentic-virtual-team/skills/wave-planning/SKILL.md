@@ -77,8 +77,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-size.py" --root 
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `wave-validate.py --waves docs/waves/ --requirements R` | valida le wave | vedi sotto |
-| `wave-graph.py --waves docs/waves/` | grafo Mermaid e percorso critico | n/d |
-| `wave-size.py --waves docs/waves/` | rapporto tra lunghezza del piano e codice stimato | `PLAN_TOO_LONG` (oltre `wave.max_plan_to_code_ratio`) |
+| `wave-graph.py --waves docs/waves/` | grafo Mermaid e percorso critico | `DEPENDENCY_CYCLE`, `DEPENDENCY_UNKNOWN` (`warning`) |
+| `wave-size.py --waves docs/waves/` | rapporto tra lunghezza del piano e codice esistente | `PLAN_TOO_LONG` (oltre `wave.max_plan_to_code_ratio`), `CODE_NOT_AVAILABLE` (`not_run`), `FILE_SKIPPED` (`warning`) |
 
 Codici di `wave-validate.py` (`fail` salvo dove indicato; i file di wave illeggibili non fermano il controllo delle altre):
 
@@ -90,14 +90,19 @@ Codici di `wave-validate.py` (`fail` salvo dove indicato; i file di wave illeggi
 | `DEPENDENCY_UNKNOWN` | `depends_on` cita una wave che non esiste |
 | `WAVE_FILE_OVERLAP` | lo stesso file (crea, modifica o test) è in due task della stessa wave |
 | `IFACE_NOT_PRODUCED` | voce `Usa` senza produttore, con produttore inesistente, nella stessa wave o in una wave che non è tra le sue dipendenze, o che il produttore non elenca in `Produce` |
-| `REQ_NOT_COVERED` | requisito `approvato` che nessun task cita |
+| `REQ_NOT_COVERED` | requisito `approvato` (anche un `NFR`) che nessun task cita |
 | `TASK_WITHOUT_TEST` | task senza file di test |
 | `TASK_WITHOUT_EXIT` | task senza passi `- [ ]`, oppure wave senza `## Controllo di uscita` |
 | `WAVE_TOO_LARGE` | più task di `wave.max_tasks` |
 | `UNDEFINED_ID` | `warning`: un task cita un ID che il documento dei requisiti non definisce |
 | `WAVE_INDEX_MISMATCH` | `warning`: `waves` in `00-indice.md` non coincide con le wave trovate |
 
-`wave-graph.py` e `wave-size.py` sono in consegna nel piano 1C-3. Se uno manca o restituisce `not_run`, dichiaralo nel report: la validazione non è eseguita e il piano non vale come validato. Fai a mano i controlli che lo script farebbe e scrivi che sono manuali.
+Se uno script manca o restituisce `not_run`, dichiaralo nel report: la validazione non è eseguita e il piano non vale come validato. Fai a mano i controlli che lo script farebbe e scrivi che sono manuali.
+
+### Percorso critico e proporzione
+
+- `wave-graph.py` restituisce `mermaid` (da copiare nell'indice `docs/waves/00-indice.md`; lo script non scrive file) e `critical_path`: la catena di wave dipendenti con più task in totale, a parità la sequenza minore per ID. È la catena che fissa la durata minima del piano: spezzare o alleggerire una wave fuori dal percorso non lo accorcia, una dentro sì. Con un ciclo in `depends_on` dà `fail` `DEPENDENCY_CYCLE` e nessun grafo.
+- `wave-size.py` confronta, per ogni wave, le righe non vuote dei task con quelle del codice che esiste già (file `crea` e `modifica`, mai i test; solo sotto la radice del progetto, senza seguire collegamenti). Nella fase `piano` il codice non c'è ancora: dà `not_run` `CODE_NOT_AVAILABLE`, che non vale come controllo superato. Si ripete dopo l'implementazione di ogni wave: `ratio` oltre `wave.max_plan_to_code_ratio` è `PLAN_TOO_LONG` (`fail`). Un file saltato (troppo grande, collegamento, percorso fuori radice) è `FILE_SKIPPED` (`warning`) e il suo task non conta.
 
 ## Riferimenti
 

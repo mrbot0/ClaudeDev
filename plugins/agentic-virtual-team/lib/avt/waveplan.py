@@ -8,7 +8,7 @@ import posixpath
 import re
 from pathlib import Path
 
-from avt import requirements, waves
+from avt import links, requirements, waves
 from avt.errors import AvtError
 from avt.requirements import MAX_INPUT_BYTES, Document
 from avt.result import Detail
@@ -156,10 +156,7 @@ def _reaches(graph: dict[str, list[str]], start: str, target: str) -> bool:
 
 def _norm_path(raw: str) -> str:
     text = raw.strip().replace("\\", "/")
-    text = posixpath.normpath(text) if text else text
-    while text.startswith("./"):
-        text = text[2:]
-    return text
+    return posixpath.normpath(text) if text else text
 
 
 def _name(entry: str) -> str | None:
@@ -265,16 +262,16 @@ def validate(root: Path, waves_: list[waves.Wave], doc: Document, max_tasks: int
 
 
 def _index_mismatch(root: Path, waves_: list[waves.Wave], by_id: dict) -> list[Detail]:
-    """`00-indice.md` si legge solo se sta accanto alle wave, dove `parse_index` lo cerca."""
+    """`00-indice.md` della stessa cartella delle wave (se c'è)."""
     if not waves_:
         return []
+    folder = waves_[0].path.parent
+    where = _where(root, folder / "00-indice.md")
     try:
-        if waves_[0].path.resolve().parent != (Path(root) / "docs" / "waves").resolve():
-            return []
-        meta = waves.parse_index(root)
+        meta = waves.parse_index(root, folder)
     except (AvtError, OSError) as exc:
         message = exc.message if isinstance(exc, AvtError) else str(exc)
-        return [Detail("WAVE_INVALID", "error", message, "docs/waves/00-indice.md")]
+        return [Detail("WAVE_INVALID", "error", message, where)]
     listed = meta.get("waves")
     if listed is None:
         return []
@@ -288,5 +285,149 @@ def _index_mismatch(root: Path, waves_: list[waves.Wave], by_id: dict) -> list[D
     if extra:
         parts.append(f"nell'indice ma senza file: {', '.join(extra)}")
     return [Detail("WAVE_INDEX_MISMATCH", "warning",
-                   "L'indice delle wave non coincide: " + "; ".join(parts),
-                   "docs/waves/00-indice.md")]
+                   "L'indice delle wave non coincide: " + "; ".join(parts), where)]
+
+
+def critical_path(waves_: list[waves.Wave]) -> list[str]:
+    """Cammino di dipendenze con più task in totale; a parità, la sequenza minore in ordine di ID.
+
+    Programmazione dinamica in ordine topologico inverso (Kahn, iterativo): per ogni wave si tiene il
+    totale del cammino che parte da lei e il successore scelto, così il costo è lineare nel grafo e
+    nessun cammino viene copiato. Le wave dentro un ciclo non hanno ordine e restano fuori (i cicli
+    li segnalano `cycles` e `validate`)."""
+    graph = _graph(waves_)
+    weight = {w.id: len(w.tasks) for w in waves_}
+    successors: dict[str, list[str]] = {wave_id: [] for wave_id in graph}
+    pending = {wave_id: len(deps) for wave_id, deps in graph.items()}
+    for wave_id, deps in graph.items():
+        for dep in deps:
+            successors[dep].append(wave_id)
+    order = [wave_id for wave_id in sorted(graph) if pending[wave_id] == 0]
+    for node in order:  # `order` cresce mentre lo si scorre: è la coda di Kahn
+        for nxt in successors[node]:
+            pending[nxt] -= 1
+            if pending[nxt] == 0:
+                order.append(nxt)
+    total: dict[str, int] = {}
+    follow: dict[str, str | None] = {}
+    for node in reversed(order):
+        best = None
+        for nxt in sorted(successors[node]):
+            if best is None or total[nxt] > total[best]:
+                best = nxt
+        follow[node] = best
+        total[node] = weight[node] + (total[best] if best else 0)
+    if not total:
+        return []
+    cursor: str | None = min(total, key=lambda w: (-total[w], w))
+    path: list[str] = []
+    while cursor is not None:
+        path.append(cursor)
+        cursor = follow[cursor]
+    return path
+
+
+_LABEL_ESCAPES = {"#": "#35;", '"': "#quot;", "[": "#91;", "]": "#93;", "<": "#lt;", ">": "#gt;",
+                  "`": "#96;"}
+_LABEL_BREAKERS = re.compile(r"[\x00-\x1f\x7f  ]+")
+
+
+def _label(text: str) -> str:
+    text = _LABEL_BREAKERS.sub(" ", text)
+    return "".join(_LABEL_ESCAPES.get(ch, ch) for ch in text)
+
+
+def mermaid(waves_: list[waves.Wave], critical: list[str]) -> str:
+    """Grafo `graph TD`: un nodo per wave, un arco `dipendenza --> wave`, classe `critical`."""
+    graph = _graph(waves_)
+    lines = ["graph TD"]
+    for wave in sorted(waves_, key=lambda w: w.id):
+        name = wave.meta.get("name")
+        title = f"{wave.id} {name}" if isinstance(name, str) and name.strip() else wave.id
+        lines.append(f'    {wave.id}["{_label(f"{title} ({len(wave.tasks)} task)")}"]')
+    for wave_id in sorted(graph):
+        for dep in sorted(graph[wave_id]):
+            lines.append(f"    {dep} --> {wave_id}")
+    lines.append("    classDef critical fill:#fdd,stroke:#c00,stroke-width:2px")
+    marked = [w for w in critical if w in graph]
+    if marked:
+        lines.append(f"    class {','.join(marked)} critical")
+    return "\n".join(lines) + "\n"
+
+
+def _safe_relative(raw: str) -> str | None:
+    """Percorso POSIX relativo alla radice, o `None` se assoluto, con unità o che ne esce."""
+    text = raw.strip().replace("\\", "/")
+    if not text or "\x00" in text or ":" in text or text.startswith("/"):
+        return None
+    text = posixpath.normpath(text)
+    if text in (".", "..") or text.startswith("../"):
+        return None
+    return text
+
+
+def _count_lines(root: Path, rel: str) -> tuple[int | None, str | None]:
+    """(righe non vuote, motivo dello scarto) del file di codice `rel` sotto la radice.
+
+    `(None, None)` = il file non c'è ancora: il task non è misurabile, senza avvisi."""
+    safe = _safe_relative(rel)
+    if safe is None:
+        return None, "il percorso esce dalla radice del progetto"
+    current = Path(root)
+    try:
+        for part in safe.split("/"):
+            current = current / part
+            if links.is_link(current):
+                return None, "collegamento simbolico o giunzione: non si segue"
+        if not current.is_file():
+            return None, None
+        current.resolve().relative_to(Path(root).resolve())
+        with open(current, "rb") as handle:
+            data = handle.read(MAX_INPUT_BYTES + 1)
+    except ValueError:
+        return None, "il percorso esce dalla radice del progetto"
+    except OSError as exc:
+        return None, f"illeggibile ({exc})"
+    if len(data) > MAX_INPUT_BYTES:
+        return None, f"supera {MAX_INPUT_BYTES} byte"
+    return sum(1 for line in data.decode("utf-8", errors="replace").splitlines() if line.strip()), None
+
+
+def sizes(root: Path, waves_: list[waves.Wave]) -> tuple[list[dict], list[Detail]]:
+    """Per ogni wave: righe del piano dei task misurabili e righe del loro codice (H15).
+
+    Un task è misurabile se almeno un file `crea`/`modifica` esiste già sotto la radice (i file di
+    test non contano). `ratio` è nullo se la wave non ha codice misurabile."""
+    memo: dict[str, int | None] = {}
+    details: list[Detail] = []
+
+    def lines_of(key: str, rel: str) -> int | None:
+        if key not in memo:
+            count, reason = _count_lines(root, rel)
+            memo[key] = count
+            if reason:
+                details.append(Detail("FILE_SKIPPED", "warning",
+                                      f"{rel}: file di codice non letto, {reason}", rel))
+        return memo[key]
+
+    rows = []
+    for wave in sorted(waves_, key=lambda w: w.id):
+        plan = code = 0
+        counted: set[str] = set()
+        for task in wave.tasks.values():
+            measured = []
+            for rel in dict.fromkeys(task.creates + task.modifies):
+                key = _safe_relative(rel) or rel
+                n = lines_of(key, rel)
+                if n is not None:
+                    measured.append((key, n))
+            if not measured:
+                continue
+            plan += sum(1 for line in task.text.splitlines() if line.strip())
+            for key, n in measured:
+                if key not in counted:
+                    counted.add(key)
+                    code += n
+        rows.append({"id": wave.id, "plan_lines": plan, "code_lines": code,
+                     "ratio": round(plan / code, 3) if code else None})
+    return rows, details

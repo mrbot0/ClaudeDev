@@ -49,7 +49,9 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/architecture-design/scripts/options-score.py",
            "skills/api-design/scripts/openapi-lint.py",
            "skills/api-design/scripts/api-breaking.py",
-           "skills/wave-planning/scripts/wave-validate.py"]
+           "skills/wave-planning/scripts/wave-validate.py",
+           "skills/wave-planning/scripts/wave-graph.py",
+           "skills/wave-planning/scripts/wave-size.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -106,6 +108,8 @@ READ_ONLY_COMMANDS = {
     "skills/api-design/scripts/openapi-lint.py": ["c.yaml"],
     "skills/api-design/scripts/api-breaking.py": ["v1.yaml", "v2.yaml"],
     "skills/wave-planning/scripts/wave-validate.py": ["--waves", "docs/waves/", "--requirements", "r.md"],
+    "skills/wave-planning/scripts/wave-graph.py": ["--waves", "docs/waves/"],
+    "skills/wave-planning/scripts/wave-size.py": ["--waves", "docs/waves/"],
 }
 
 

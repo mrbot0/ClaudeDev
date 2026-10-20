@@ -223,9 +223,10 @@ def find_wave(root: Path, wave_id: str) -> Path:
     return found[0]
 
 
-def parse_index(root: Path) -> dict:
-    """Frontmatter di `docs/waves/00-indice.md` (`{}` se il file non c'è)."""
-    path = Path(root) / "docs" / "waves" / "00-indice.md"
+def parse_index(root: Path, folder: Path | None = None) -> dict:
+    """Frontmatter di `00-indice.md` in `folder` (predefinita `docs/waves` sotto la radice);
+    `{}` se il file non c'è."""
+    path = (Path(folder) if folder is not None else Path(root) / "docs" / "waves") / "00-indice.md"
     if not path.is_file():
         return {}
     meta, _ = _read(path)

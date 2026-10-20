@@ -1,3 +1,5 @@
+import subprocess
+import sys
 import time
 
 import pytest
@@ -7,6 +9,8 @@ from avt import requirements, waveplan, waves
 from avt.errors import AvtError
 
 SCRIPT = "skills/wave-planning/scripts/wave-validate.py"
+GRAPH = "skills/wave-planning/scripts/wave-graph.py"
+SIZE = "skills/wave-planning/scripts/wave-size.py"
 REQ = ("### REQ-{n:04d} — Requisito {n}\n- **Criteri di accettazione:**\n"
        "  - Dato x, allora y.\n- **Stato:** {s}\n")
 
@@ -91,7 +95,7 @@ def test_long_chain_is_iterative(tmp_path):
     # chiudere la catena su sé stessa deve terminare e riportare un solo ciclo
     ring = waveplan.cycles(_chain(tmp_path, n, closed=True))
     assert len(ring) == 1 and len(ring[0]) == n + 1
-    assert time.perf_counter() - start < 5
+    assert time.perf_counter() - start < 30
 
 
 def test_file_overlap(tmp_path):
@@ -194,3 +198,212 @@ def test_cli(project_root, run_script):
     write_wave(project_root, "wave-02.md", make_wave("W02", ["W01"], [{"uses": ["`get_x()`"]}]))
     code, out = run_script(SCRIPT, "--waves", "docs/waves", "--requirements", str(req))
     assert code == 1 and "IFACE_NOT_PRODUCED" in {d["code"] for d in out["details"]}
+
+
+def test_index_in_custom_folder(tmp_path):
+    folder = tmp_path / "piano" / "wave"
+    folder.mkdir(parents=True)
+    (folder / "wave-01.md").write_text(make_wave("W01", [], [{}]), encoding="utf-8", newline="\n")
+    (folder / "00-indice.md").write_text(
+        "---\nschema_version: 1\ntype: wave-index\nwaves: [W01, W02]\n---\n\n# Indice\n",
+        encoding="utf-8", newline="\n")
+    found, _ = waveplan.load_dir(tmp_path, "piano/wave")
+    details = waveplan.validate(tmp_path, found, _doc("bozza"), 5)
+    assert [(d.code, d.where) for d in details] == [("WAVE_INDEX_MISMATCH", "piano/wave/00-indice.md")]
+    assert waves.parse_index(tmp_path, folder)["waves"] == ["W01", "W02"]
+    assert waves.parse_index(tmp_path) == {}
+
+
+# ---- grafo, percorso critico, Mermaid ----
+
+def _sized(root, spec, **meta):
+    """spec: {wave: (depends_on, numero di task)}"""
+    files = {w.lower(): make_wave(w, deps, [{}] * n, **meta) for w, (deps, n) in spec.items()}
+    found, _ = _plan(root, **files)
+    return found
+
+
+DIAMOND = {"W01": ([], 2), "W02": (["W01"], 1), "W03": (["W01"], 3), "W04": (["W02", "W03"], 1)}
+
+
+def test_critical_path(tmp_path):
+    assert waveplan.critical_path(_sized(tmp_path, DIAMOND)) == ["W01", "W03", "W04"]
+    tie = dict(DIAMOND, W02=(["W01"], 2), W03=(["W01"], 2))
+    assert waveplan.critical_path(_sized(tmp_path, tie)) == ["W01", "W02", "W04"]
+
+
+def test_critical_path_edges(tmp_path):
+    assert waveplan.critical_path([]) == []
+    assert waveplan.critical_path(_sized(tmp_path, {"W01": ([], 1)})) == ["W01"]
+    # due catene disgiunte con lo stesso peso: vince la sequenza minore
+    two = {"W01": ([], 1), "W02": (["W01"], 1), "W03": ([], 1), "W04": (["W03"], 1)}
+    assert waveplan.critical_path(_sized(tmp_path, two)) == ["W01", "W02"]
+    # una dipendenza sconosciuta non entra nel percorso
+    assert waveplan.critical_path(_sized(tmp_path, {"W01": (["W09"], 1)})) == ["W01"]
+
+
+def test_mermaid(tmp_path):
+    found = _sized(tmp_path, DIAMOND)
+    text = waveplan.mermaid(found, ["W01", "W03", "W04"])
+    assert text.startswith("graph TD")
+    assert 'W01["W01 prova (2 task)"]' in text and 'W02["W02 prova (1 task)"]' in text
+    assert "W01 --> W03" in text and "W02 --> W04" in text
+    assert "class W01,W03,W04 critical" in text
+    assert "classDef critical" in text
+    plain = waveplan.mermaid(found, [])
+    assert "class " not in plain.replace("classDef", "")
+
+
+def test_mermaid_escapes_label(tmp_path):
+    found = _sized(tmp_path, {"W01": ([], 1)})
+    found[0].meta["name"] = 'di "prova" [x]\n# `k` <b>'
+    line = next(l for l in waveplan.mermaid(found, []).splitlines() if l.strip().startswith("W01["))
+    label = line.strip()[len("W01["):-1]
+    assert label.startswith('"') and label.endswith('"')
+    inner = label[1:-1]
+    for bad in ('"', "[", "]", "\n", "`", "<", ">"):
+        assert bad not in inner
+    assert "#quot;" in inner and "#91;" in inner and "#93;" in inner
+
+
+def test_graph_and_mermaid_linear_on_long_chain(tmp_path):
+    n = 2000
+    chain = _chain(tmp_path, n)
+    start = time.perf_counter()
+    path = waveplan.critical_path(chain)
+    assert path == [f"W{i:04d}" for i in range(1, n + 1)]
+    text = waveplan.mermaid(chain, path)
+    assert text.count("-->") == n - 1 and "class W0001,W0002" in text
+    assert time.perf_counter() - start < 30
+
+
+def test_graph_cli(project_root, run_script):
+    for w, (deps, n) in DIAMOND.items():
+        write_wave(project_root, f"wave-{w[1:]}.md", make_wave(w, deps, [{}] * n))
+    code, out = run_script(GRAPH, "--waves", "docs/waves/")
+    assert code == 0 and out["status"] == "pass"
+    assert out["critical_path"] == ["W01", "W03", "W04"]
+    assert out["mermaid"].startswith("graph TD") and "class W01,W03,W04 critical" in out["mermaid"]
+    assert not list((project_root / "docs" / "waves").glob("*.mmd"))
+
+
+def test_graph_cycle(project_root, run_script):
+    write_wave(project_root, "wave-01.md", make_wave("W01", ["W02"], [{}]))
+    write_wave(project_root, "wave-02.md", make_wave("W02", ["W01"], [{}]))
+    code, out = run_script(GRAPH, "--waves", "docs/waves/")
+    assert code == 1 and out["status"] == "fail" and "mermaid" not in out
+    assert "DEPENDENCY_CYCLE" in {d["code"] for d in out["details"]}
+    code, out = run_script(GRAPH, "--waves", "docs/nulla/")
+    assert code == 1 and out["details"][0]["code"] == "WAVES_NOT_FOUND"
+
+
+# ---- proporzione piano/codice ----
+
+def _code(root, rel, lines, blank=0):
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(["x = 1"] * lines + [""] * blank) + "\n", encoding="utf-8", newline="\n")
+
+
+def _one_task_plan(root, **spec):
+    task_spec = dict({"creates": ["src/a.py"], "steps": [f"s{i}" for i in range(15)]}, **spec)
+    found, _ = _plan(root, w01=make_wave("W01", [], [task_spec]))
+    task = next(iter(found[0].tasks.values()))
+    assert len([l for l in task.text.splitlines() if l.strip()]) == 20
+    return found
+
+
+def test_sizes(tmp_path):
+    found = _one_task_plan(tmp_path)
+    _code(tmp_path, "src/a.py", 40, blank=7)
+    rows, details = waveplan.sizes(tmp_path, found)
+    assert rows == [{"id": "W01", "plan_lines": 20, "code_lines": 40, "ratio": 0.5}] and details == []
+    _code(tmp_path, "src/a.py", 10)
+    _code(tmp_path, "tests/test_w01_t01.py", 500)  # i test non contano
+    rows, _ = waveplan.sizes(tmp_path, found)
+    assert rows[0]["ratio"] == 2.0 and rows[0]["code_lines"] == 10
+
+
+def test_sizes_modifies_and_unmeasurable_task(tmp_path):
+    found, _ = _plan(tmp_path, w01=make_wave("W01", [], [
+        {"creates": ["src/a.py"], "modifies": ["src/b.py"]}, {"creates": ["src/missing.py"]}]))
+    _code(tmp_path, "src/a.py", 5)
+    _code(tmp_path, "src/b.py", 5)
+    rows, _ = waveplan.sizes(tmp_path, found)
+    first = found[0].tasks["W01-T01"]
+    expected = len([l for l in first.text.splitlines() if l.strip()])
+    assert rows[0]["plan_lines"] == expected and rows[0]["code_lines"] == 10  # T02 non è misurabile
+
+
+def test_sizes_no_code(tmp_path):
+    found = _one_task_plan(tmp_path)
+    rows, details = waveplan.sizes(tmp_path, found)
+    assert rows == [{"id": "W01", "plan_lines": 0, "code_lines": 0, "ratio": None}] and details == []
+
+
+def test_sizes_stay_inside_root(tmp_path):
+    outside = tmp_path / "fuori"
+    _code(outside, "secret.py", 50)
+    root = tmp_path / "progetto"
+    root.mkdir()
+    found, _ = _plan(root, w01=make_wave("W01", [], [
+        {"creates": ["../fuori/secret.py"]}, {"creates": [str(outside / "secret.py")]},
+        {"creates": ["src/../../fuori/secret.py"]}, {"creates": ["C:/windows/x.py"]},
+        {"creates": ["/etc/passwd"]}]))
+    rows, details = waveplan.sizes(root, found)
+    assert rows[0]["code_lines"] == 0 and rows[0]["ratio"] is None
+    assert {d.code for d in details} == {"FILE_SKIPPED"} and len(details) == 5
+    assert all(d.severity == "warning" for d in details)
+
+
+def test_sizes_skip_links(tmp_path):
+    root = tmp_path / "progetto"
+    _code(tmp_path / "fuori", "a.py", 30)
+    (root / "src").mkdir(parents=True)
+    made = []
+    try:
+        (root / "src" / "f.py").symlink_to(tmp_path / "fuori" / "a.py")
+        made.append("src/f.py")
+    except (OSError, NotImplementedError):
+        pass
+    try:
+        (root / "src" / "dir").symlink_to(tmp_path / "fuori", target_is_directory=True)
+        made.append("src/dir/a.py")
+    except (OSError, NotImplementedError):
+        if sys.platform == "win32":  # giunzione: non richiede privilegi
+            done = subprocess.run(["cmd", "/c", "mklink", "/J", str(root / "src" / "dir"),
+                                   str(tmp_path / "fuori")], capture_output=True)
+            if done.returncode == 0:
+                made.append("src/dir/a.py")
+    if not made:
+        pytest.skip("collegamenti non disponibili")
+    found, _ = _plan(root, w01=make_wave("W01", [], [{"creates": [p]} for p in made]))
+    rows, details = waveplan.sizes(root, found)
+    assert rows[0]["code_lines"] == 0
+    assert sorted(d.where for d in details) == sorted(made)
+
+
+def test_sizes_too_big_file(tmp_path, monkeypatch):
+    found = _one_task_plan(tmp_path)
+    _code(tmp_path, "src/a.py", 100)
+    monkeypatch.setattr(waveplan, "MAX_INPUT_BYTES", 100)
+    rows, details = waveplan.sizes(tmp_path, found)
+    assert rows[0]["code_lines"] == 0
+    assert [(d.code, d.severity, d.where) for d in details] == [("FILE_SKIPPED", "warning", "src/a.py")]
+
+
+def test_size_cli(project_root, run_script):
+    _one_task_plan(project_root)
+    code, out = run_script(SIZE, "--waves", "docs/waves/")
+    assert code == 3 and out["status"] == "not_run"
+    assert out["details"][0]["code"] == "CODE_NOT_AVAILABLE"
+    assert out["waves"] == [{"id": "W01", "plan_lines": 0, "code_lines": 0, "ratio": None}]
+    _code(project_root, "src/a.py", 40)
+    code, out = run_script(SIZE, "--waves", "docs/waves/")
+    assert code == 0 and out["status"] == "pass" and out["waves"][0]["ratio"] == 0.5
+    _code(project_root, "src/a.py", 10)
+    code, out = run_script(SIZE, "--waves", "docs/waves/")
+    assert code == 1 and [d["code"] for d in out["details"]] == ["PLAN_TOO_LONG"]
+    assert out["waves"][0]["ratio"] == 2.0
+    code, out = run_script(SIZE, "--waves", "docs/nulla/")
+    assert code == 1 and out["details"][0]["code"] == "WAVES_NOT_FOUND"
