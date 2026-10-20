@@ -121,3 +121,90 @@ def test_fake_runner(monkeypatch, tmp_path):
     assert tools.status_of(tools.run(["ruff"], tmp_path, 5)) == "not_run"
     assert fake.calls[0] == (["C:/bin/mypy.exe", "a.py"], tmp_path)
     assert fake.argvs("mypy") == [["C:/bin/mypy.exe", "a.py"]]
+
+
+# --- fix round 1 ---------------------------------------------------------------------------
+
+def _kill_pid(pid: int) -> None:
+    import signal
+    import subprocess
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, timeout=30)
+        else:
+            os.kill(pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def test_launch_error_is_error_not_missing(tmp_path):
+    # Riga di comando troppo lunga (WinError 206 / E2BIG): strumento installato, avvio fallito.
+    long = tools.run([sys.executable, "-c", "pass", "x" * 200_000], tmp_path, 30)
+    assert long.missing is False and long.returncode is None
+    assert tools.status_of(long) == "error" and "Avvio non riuscito" in long.stderr
+    nul = tools.run([sys.executable, "-c", "pass", "a\x00b"], tmp_path, 30)
+    assert nul.missing is False and tools.status_of(nul) == "error"
+
+
+def test_detached_grandchild_keeps_returncode(tmp_path):
+    code = ("import subprocess, sys; "
+            "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], "
+            "stdout=sys.stdout, stderr=sys.stderr); "
+            "print(c.pid, flush=True)")
+    t0 = time.monotonic()
+    run = tools.run([sys.executable, "-c", code], tmp_path, 120)
+    elapsed = time.monotonic() - t0
+    try:
+        assert elapsed < 30
+        assert run.returncode == 0 and run.timed_out is False and run.truncated is True
+        assert tools.status_of(run) == "pass"
+    finally:
+        _kill_pid(int(run.stdout.split()[0]))
+
+
+def test_relative_program_resolved_against_cwd(tmp_path, monkeypatch):
+    bindir = tmp_path / "proj" / "bin"
+    bindir.mkdir(parents=True)
+    if os.name == "nt":
+        (bindir / "t.cmd").write_text("@echo ok\r\n", encoding="ascii")
+        prog = "bin/t.cmd"
+    else:
+        script = bindir / "t"
+        script.write_text("#!/bin/sh\necho ok\n", encoding="ascii")
+        script.chmod(0o755)
+        prog = "bin/t"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    run = tools.run([prog], tmp_path / "proj", 30)
+    assert run.returncode == 0 and run.stdout.strip() == "ok"
+    assert tools.run(["../proj/" + prog], elsewhere, 30).missing is True
+    assert tools.resolve("../proj/" + prog, elsewhere) is None
+    assert tools.resolve(prog, tmp_path / "proj") is not None
+
+
+def test_batches():
+    import subprocess
+    items = [f"src/file_{i:04d}_" + "x" * 80 + ".py" for i in range(400)]
+    for launcher, limit in (("C:/n/tsc.CMD", tools.CMD_LINE_LIMIT),
+                            ("/usr/bin/tsc", tools.LINE_LIMIT)):
+        groups = tools.batches(["tsc", "--x"], items, launcher, ["--end"])
+        assert len(groups) > 1
+        assert [a for g in groups for a in g[2:-1]] == items
+        for g in groups:
+            assert g[:2] == ["tsc", "--x"] and g[-1] == "--end"
+            assert len(subprocess.list2cmdline([launcher] + g[1:])) < limit
+    assert tools.batches(["tsc", "-p", "a"], [], "tsc") == [["tsc", "-p", "a"]]
+    with pytest.raises(AvtError) as exc:
+        tools.batches(["tsc"], ["y" * 9000], "tsc.cmd")
+    assert exc.value.code == "ARGS_INVALID"
+
+
+def test_declared_command():
+    project = {"tools": {"mypy": ["python", "-m", "mypy"]}}
+    assert tools.declared_command("mypy", project) == ["python", "-m", "mypy"]
+    assert tools.declared_command("mypy", {"tools": {"mypy": "mypy"}}) is None
+    assert tools.declared_command("mypy", None) is None
+    with pytest.raises(AvtError) as exc:
+        tools.declared_command("mypy", {"tools": {"mypy": ["my\x00py"]}})
+    assert exc.value.code == "CONFIG_INVALID"

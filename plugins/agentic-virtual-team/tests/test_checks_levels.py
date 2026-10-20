@@ -152,3 +152,105 @@ def test_cli_level2(project_root, run_script):
     assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
     code, out = run_script(SCRIPT, "--root", str(project_root), "run", "--level", "3")
     assert code == 3 and out["details"][0]["code"] == "LEVEL_NOT_AVAILABLE"
+
+
+# --- fix round 1 ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("key", ["command", "cmd"])
+def test_level2_custom_command_key_and_alias(project_root, monkeypatch, key):
+    _project(project_root, {"python": [{"name": "lint2", key: ["mytool", "{files}", "--end"]}]})
+    _write(project_root, "src/a.py")
+    fake = FakeRunner(monkeypatch).set("mytool")
+    status, _, results = checks.run_level2(project_root, ["src/a.py"], 300)
+    assert status == Status.PASS and results[0]["tool"] == "lint2"
+    assert _rel(fake.argvs("mytool")[0]) == ["mytool", "src/a.py", "--end"]
+
+
+@pytest.mark.parametrize("entry", [
+    {"name": "x", "command": ["mytool"], "cmd": ["mytool"]},
+    {"name": "x", "command": ["my\x00tool"]},
+    {"name": "x", "command": ["mytool", "{files}", "{files}"]},
+])
+def test_level2_custom_command_invalid(project_root, monkeypatch, entry):
+    FakeRunner(monkeypatch)
+    _write(project_root, "src/a.py")
+    _project(project_root, {"python": [entry]})
+    with pytest.raises(AvtError) as exc:
+        checks.run_level2(project_root, ["src/a.py"], 300)
+    assert exc.value.code == "CONFIG_INVALID"
+
+
+def test_level2_declared_tool_command(project_root, monkeypatch):
+    _project(project_root, {"python": ["mypy"]}, {"tools": {"mypy": ["python", "-m", "mypy"]}})
+    _write(project_root, "src/a.py")
+    fake = FakeRunner(monkeypatch).set("python")
+    checks.run_level2(project_root, ["src/a.py"], 300)
+    assert _rel(fake.argvs("python")[0]) == ["python", "-m", "mypy", "src/a.py"]
+
+
+def _many_files(root, count=600):
+    return [_write(root, f"src/modulo_con_un_nome_lungo_{i:04d}_" + "q" * 30 + ".py")
+            for i in range(count)]
+
+
+def test_level2_batches_and_aggregates(project_root, monkeypatch):
+    from avt import tools
+    _project(project_root, {"python": ["mypy"]})
+    rels = _many_files(project_root)
+    fake = FakeRunner(monkeypatch).set("mypy")
+    status, details, results = checks.run_level2(project_root, rels, 300)
+    calls = fake.argvs("mypy")
+    assert status == Status.PASS and len(calls) > 1 and results[0]["batches"] == len(calls)
+    assert sorted(a for argv in calls for a in argv[1:]) == sorted(rels)
+    assert len(results) == 1 and results[0]["files_total"] == len(rels)
+
+    seen = []
+
+    def second_fails(argv, cwd, timeout_s, env=None):
+        seen.append(argv)
+        run = fake(argv, cwd, timeout_s, env)
+        if len(seen) == 2:
+            run.returncode, run.stdout = 1, "src/x.py:1: error"
+        return run
+    monkeypatch.setattr(tools, "run", second_fails)
+    status, details, results = checks.run_level2(project_root, rels, 300)
+    assert status == Status.FAIL and results[0]["status"] == "fail"
+    assert [d.code for d in details] == ["CHECK_FAILED"] and "src/x.py" in details[0].message
+
+
+def test_level2_args_invalid_is_tool_error_and_continues(project_root, monkeypatch):
+    from avt import tools
+    _project(project_root, {"python": [{"name": "bad", "command": ["bad", "{files}"]}, "mypy"]})
+    _write(project_root, "src/a.py")
+    fake = FakeRunner(monkeypatch).set("mypy")
+
+    def runner(argv, cwd, timeout_s, env=None):
+        if argv[0] == "bad":
+            raise AvtError("ARGS_INVALID", "Argomento non ammesso per bad.cmd: a&b", status="fail")
+        return fake(argv, cwd, timeout_s, env)
+    monkeypatch.setattr(tools, "run", runner)
+    status, details, results = checks.run_level2(project_root, ["src/a.py"], 300)
+    assert status == Status.ERROR
+    assert [(r["tool"], r["status"]) for r in results] == [("bad", "error"), ("mypy", "pass")]
+    assert [d.code for d in details] == ["TOOL_ERROR"] and "a&b" in details[0].message
+
+
+def test_level2_single_oversized_item_is_tool_error(project_root, monkeypatch):
+    from avt import tools
+    _project(project_root, {"python": ["mypy"]})
+    _write(project_root, "src/" + "a" * 60 + ".py")
+    FakeRunner(monkeypatch).set("mypy")
+    monkeypatch.setattr(tools, "LINE_LIMIT", 40)
+    status, details, results = checks.run_level2(project_root, ["src/" + "a" * 60 + ".py"], 300)
+    assert status == Status.ERROR and results[0]["status"] == "error"
+    assert details[0].code == "TOOL_ERROR"
+
+
+def test_level2_launch_error_real_process(project_root):
+    # Comando reale troppo lungo per la riga di comando: TOOL_ERROR, mai TOOL_NOT_INSTALLED.
+    _project(project_root, {"python": [{"name": "real", "command": [
+        sys.executable, "-c", "pass", "z" * 200_000, "{files}"]}]})
+    _write(project_root, "src/a.py")
+    status, details, results = checks.run_level2(project_root, ["src/a.py"], 300)
+    assert status == Status.ERROR and results[0]["status"] == "error"
+    assert [d.code for d in details] == ["TOOL_ERROR"]

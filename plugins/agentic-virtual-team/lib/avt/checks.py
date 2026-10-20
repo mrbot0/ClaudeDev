@@ -202,7 +202,9 @@ def run_level1(root: Path, files: list[str], timeout_s: float = DEFAULT_TOTAL_TI
 
 
 def level2_specs(project: dict, language: str) -> list[tuple[str, list[str] | None]]:
-    """Voci di `checks.level2.<linguaggio>`: `(nome noto, None)` oppure `(nome, cmd)`."""
+    """Voci di `checks.level2.<linguaggio>`: `(nome noto, None)` oppure `(nome, command)`.
+    Una voce propria usa la chiave `command` del livello 1; `cmd` e un sinonimo; entrambe ->
+    `CONFIG_INVALID`."""
     checks = project.get("checks")
     level2 = checks.get("level2") if isinstance(checks, dict) else None
     entries = level2.get(language) if isinstance(level2, dict) else None
@@ -218,26 +220,26 @@ def level2_specs(project: dict, language: str) -> list[tuple[str, list[str] | No
                                f"Strumento di livello 2 sconosciuto: {clip(entry)}")
             specs.append((entry, None))
             continue
-        name = entry.get("name") if isinstance(entry, dict) else None
-        cmd = entry.get("cmd") if isinstance(entry, dict) else None
-        if (not isinstance(name, str) or not name or not isinstance(cmd, list) or not cmd
-                or not all(isinstance(a, str) and a for a in cmd)):
-            raise AvtError(
-                "CONFIG_INVALID",
-                f"checks.level2.{language}: una voce deve essere un nome noto "
-                f"({', '.join(LEVEL2_TOOLS)}) oppure {{name, cmd}} con cmd lista di testi.")
-        specs.append((name, list(cmd)))
+        invalid = AvtError(
+            "CONFIG_INVALID",
+            f"checks.level2.{language}: una voce deve essere un nome noto "
+            f"({', '.join(LEVEL2_TOOLS)}) oppure {{name, command}} con command lista di testi "
+            "senza NUL e al massimo un \"{files}\" (`cmd` è un sinonimo di `command`; "
+            "non usarli insieme).")
+        if not isinstance(entry, dict) or ("command" in entry and "cmd" in entry):
+            raise invalid
+        name = entry.get("name")
+        command = entry.get("command", entry.get("cmd"))
+        if (not isinstance(name, str) or not name or not isinstance(command, list) or not command
+                or not all(isinstance(a, str) and a and "\x00" not in a for a in command)
+                or command.count("{files}") > 1):
+            raise invalid
+        specs.append((name, list(command)))
     return specs
 
 
 def _base_command(project: dict, name: str) -> list[str]:
-    """Il comando di uno strumento noto: `tools.<name>` di project.yaml se dichiarato come lista
-    (per esempio `[python, -m, pytest]`), altrimenti il nome."""
-    declared = project.get("tools")
-    command = declared.get(name) if isinstance(declared, dict) else None
-    if isinstance(command, list) and command and all(isinstance(a, str) and a for a in command):
-        return list(command)
-    return [name]
+    return tools.declared_command(name, project) or [name]
 
 
 def _test_index(root: Path, names: set[str]) -> dict[str, list[str]]:
@@ -290,25 +292,29 @@ def _nearest_tsconfig(root: Path, rel: str) -> str | None:
         folder = folder.parent
 
 
-def _level2_commands(root: Path, project: dict, name: str, cmd: list[str] | None,
-                     rels: list[str], details: list[Detail]) -> list[tuple[list[str], list[str]]]:
-    """Comandi `(argv, file coinvolti)` di una voce del livello 2."""
-    if cmd is not None:
-        argv: list[str] = []
-        for arg in cmd:
-            argv.extend(rels if arg == "{files}" else [arg])
-        return [(argv, rels)]
+# Un comando del livello 2: (prefisso, elementi da dividere in gruppi, suffisso, file coinvolti).
+_Command = tuple[list[str], list[str], list[str], list[str]]
+
+
+def _level2_commands(root: Path, project: dict, name: str, command: list[str] | None,
+                     rels: list[str], details: list[Detail]) -> list[_Command]:
+    """Comandi di una voce del livello 2; l'elenco dei file si divide poi con `tools.batches`."""
+    if command is not None:
+        if "{files}" not in command:
+            return [(list(command), [], [], rels)]
+        at = command.index("{files}")
+        return [(command[:at], rels, command[at + 1:], rels)]
     if name == "pytest-module":
         tests, orphans = _related_tests(root, rels)
         for rel in orphans:
             details.append(Detail("NO_RELATED_TESTS", "warning",
                                   f"Nessun test collegato a {clip(rel)}", clip(rel)))
         covered = [r for r in rels if r not in orphans]
-        return [(_base_command(project, "pytest") + tests, covered)] if tests else []
+        return [(_base_command(project, "pytest"), tests, [], covered)] if tests else []
     if name == "mypy":
-        return [(_base_command(project, "mypy") + rels, rels)]
+        return [(_base_command(project, "mypy"), rels, [], rels)]
     if name == "vitest-module":
-        return [(_base_command(project, "vitest") + ["related", "--run"] + rels, rels)]
+        return [(_base_command(project, "vitest") + ["related", "--run"], rels, [], rels)]
     groups: dict[str, list[str]] = {}  # tsc: un comando per tsconfig.json più vicino
     for rel in rels:
         tsconfig = _nearest_tsconfig(root, rel)
@@ -317,29 +323,52 @@ def _level2_commands(root: Path, project: dict, name: str, cmd: list[str] | None
                                   f"tsc: nessun tsconfig.json per {clip(rel)}", clip(rel)))
             continue
         groups.setdefault(tsconfig, []).append(rel)
-    return [(_base_command(project, "tsc") + ["--noEmit", "-p", tsconfig], group)
+    return [(_base_command(project, "tsc") + ["--noEmit", "-p", tsconfig], [], [], group)
             for tsconfig, group in groups.items()]
 
 
-def _level2_result(name: str, run: "tools.ToolRun | None", files: list[str]) -> dict:
-    res: dict = {"tool": name, "files": files[:_MAX_RESULT_FILES]}
-    if len(files) > _MAX_RESULT_FILES:
-        res["files_total"] = len(files)
-    if run is None:
-        res.update(status="error", output="TOOL_TIMEOUT")
+def _run_status(run: "tools.ToolRun | None") -> str:
+    return "error" if run is None else tools.status_of(run)
+
+
+def _run_command(name: str, cmd: _Command, root: Path, deadline: float) -> dict:
+    """Esegue un comando in uno o piu gruppi di file e ne aggrega l'esito: un gruppo fallito ->
+    `fail`, altrimenti uno in errore -> `error`, uno mancante -> `not_run`. Argomenti non
+    ammessi (`ARGS_INVALID`) -> `error` per questo solo strumento."""
+    prefix, items, suffix, involved = cmd
+    res: dict = {"tool": name, "files": involved[:_MAX_RESULT_FILES]}
+    if len(involved) > _MAX_RESULT_FILES:
+        res["files_total"] = len(involved)
+    runs: list = []
+    try:
+        launcher = tools.resolve(prefix[0], root) or prefix[0]
+        for argv in tools.batches(prefix, items, launcher, suffix):
+            remaining = deadline - time.monotonic()
+            run = tools.run(argv, root, remaining) if remaining > 0 else None
+            runs.append(run)
+            if run is None or run.missing or run.timed_out:
+                break
+    except AvtError as exc:
+        if exc.code != "ARGS_INVALID":
+            raise
+        res.update(status="error", output=clip(exc.message, _MAX_CHARS))
         return res
-    status = tools.status_of(run)
+    statuses = [_run_status(r) for r in runs]
+    status = next((s for s in ("fail", "error", "not_run") if s in statuses), "pass")
+    run = runs[statuses.index(status)]
     res["status"] = status
-    if status == "pass":
+    if len(runs) > 1:
+        res["batches"] = len(runs)
+    if run is None or run.timed_out:
+        res["output"] = "TOOL_TIMEOUT"
+    elif status == "pass":
         res["output"] = ""
     elif status == "not_run":
         res["output"] = f"{clip(run.argv[0])} non installato"
-    elif run.timed_out:
-        res["output"] = "TOOL_TIMEOUT"
     else:
         res["output"] = _trim(run.stdout.strip() or run.stderr.strip()) or (
             f"uscita {run.returncode}" if run.returncode is not None else "avvio non riuscito")
-    if run.truncated:
+    if any(r is not None and r.truncated for r in runs):
         res["truncated"] = True
     return res
 
@@ -375,14 +404,12 @@ def run_level2(root: Path, files: list[str], timeout_s: float = LEVEL2_TIMEOUT_S
     configured = False
     deadline = time.monotonic() + timeout_s
     for language, rels in by_language.items():
-        for name, cmd in level2_specs(project, language):
+        for name, command in level2_specs(project, language):
             configured = True
-            for argv, involved in _level2_commands(root, project, name, cmd, rels, details):
-                remaining = deadline - time.monotonic()
-                run = tools.run(argv, root, remaining) if remaining > 0 else None
-                res = _level2_result(name, run, involved)
+            for cmd in _level2_commands(root, project, name, command, rels, details):
+                res = _run_command(name, cmd, root, deadline)
                 results.append(res)
-                where = clip(", ".join(involved)) or None
+                where = clip(", ".join(cmd[3])) or None
                 if res["status"] == "fail":
                     details.append(Detail("CHECK_FAILED", "error",
                                           f"{name} ha trovato problemi: {res['output']}", where))

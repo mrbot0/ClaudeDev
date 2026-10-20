@@ -5,7 +5,8 @@ argomenti dei lanciatori `.cmd`/`.bat` controllati, uscita catturata al massimo 
 byte per flusso (il resto si legge e si scarta, cosi il figlio non resta mai bloccato su una pipe
 piena), tempo massimo con chiusura dell'intero albero dei processi. I test sostituiscono `run`
 (vedi `tests/fakes.py`), quindi il codice chiamante usa sempre `tools.run(...)` e mai un
-riferimento importato.
+riferimento importato. `batches` divide un elenco di file in piu comandi entro i limiti della
+riga di comando (8191 caratteri per cmd.exe, circa 32K per CreateProcess).
 """
 
 import os
@@ -17,9 +18,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from avt.errors import AvtError
+from avt.links import is_link
 from avt.openapi import check_argv
 
 MAX_TOOL_OUTPUT = 2 * 1024 * 1024
+CMD_LINE_LIMIT = 8000       # lanciatori .cmd/.bat (cmd.exe: 8191)
+LINE_LIMIT = 30000          # altri eseguibili (CreateProcess: 32767)
 _CHUNK = 64 * 1024
 # Dopo la fine del processo (o la sua chiusura) si aspetta al massimo questo per svuotare le pipe.
 _DRAIN_GRACE_S = 5.0
@@ -38,21 +42,78 @@ class ToolRun:
     duration_ms: int
 
 
-def _declared_command(name: str, project: dict | None) -> list[str] | None:
+def declared_command(name: str, project: dict | None) -> list[str] | None:
+    """`tools.<name>` di project.yaml se dichiarato come lista di testi non vuoti (per esempio
+    `[python, -m, mypy]`), altrimenti `None`. Un carattere NUL -> `CONFIG_INVALID`."""
     declared = project.get("tools") if isinstance(project, dict) else None
     command = declared.get(name) if isinstance(declared, dict) else None
-    if (isinstance(command, list) and command
+    if not (isinstance(command, list) and command
             and all(isinstance(a, str) and a for a in command)):
-        return command
-    return None
+        return None
+    if any("\x00" in a for a in command):
+        raise AvtError("CONFIG_INVALID", f"tools.{name}: carattere NUL non ammesso.")
+    return list(command)
 
 
 def which(name: str, project: dict | None = None) -> str | None:
-    """Percorso dell'eseguibile di `name`. Se `project.yaml` dichiara `tools.<name>` come lista
-    (per esempio `[python, -m, mypy]`) si cerca il primo elemento di quella lista; altrimenti
-    `name` stesso. `None` se non si trova."""
-    command = _declared_command(name, project)
+    """Percorso dell'eseguibile di `name`: il primo elemento di `tools.<name>` se dichiarato,
+    altrimenti `name` stesso. `None` se non si trova."""
+    command = declared_command(name, project)
     return shutil.which(command[0] if command else name)
+
+
+def _has_separator(text: str) -> bool:
+    return "/" in text or "\\" in text
+
+
+def resolve(program: str, cwd: Path | str) -> str | None:
+    """Eseguibile da lanciare. Un percorso relativo (con separatore) si risolve rispetto a `cwd`
+    e deve restare dentro `cwd`, senza collegamenti; un nome semplice si cerca nel PATH."""
+    if "\x00" in program:
+        return None
+    if _has_separator(program) and not os.path.isabs(program):
+        base = Path(cwd)
+        candidate = base / program
+        from avt.checks import is_inside  # import tardivo: checks importa questo modulo
+        if not is_inside(candidate, base) or is_link(candidate):
+            return None
+        return shutil.which(str(candidate))
+    return shutil.which(program)
+
+
+def is_cmd_launcher(program: str) -> bool:
+    return str(program).lower().endswith((".cmd", ".bat"))
+
+
+def batches(argv_prefix: list[str], items: list[str], launcher: str | None = None,
+            suffix: list[str] | tuple = ()) -> list[list[str]]:
+    """Divide `items` in comandi `prefix + gruppo + suffix` che restano sotto il limite della
+    riga di comando: `CMD_LINE_LIMIT` per un lanciatore `.cmd`/`.bat` (`launcher`, predefinito
+    l'eseguibile trovato per `argv_prefix[0]`), `LINE_LIMIT` altrimenti. Senza elementi: un solo
+    comando. Un elemento che da solo supera il limite -> `AvtError` `ARGS_INVALID`."""
+    prefix, tail = [str(a) for a in argv_prefix], [str(a) for a in suffix]
+    if launcher is None:
+        launcher = shutil.which(prefix[0]) or prefix[0]
+    limit = CMD_LINE_LIMIT if is_cmd_launcher(launcher) else LINE_LIMIT
+    fixed = len(subprocess.list2cmdline([launcher] + prefix[1:] + tail))
+    if not items:
+        return [prefix + tail]
+    out: list[list[str]] = []
+    group: list[str] = []
+    size = fixed
+    for item in items:
+        cost = len(subprocess.list2cmdline([str(item)])) + 1
+        if fixed + cost > limit:
+            raise AvtError("ARGS_INVALID",
+                           f"Argomento troppo lungo per la riga di comando: {str(item)[:80]}…",
+                           status="fail")
+        if group and size + cost > limit:
+            out.append(prefix + group + tail)
+            group, size = [], fixed
+        group.append(str(item))
+        size += cost
+    out.append(prefix + group + tail)
+    return out
 
 
 def status_of(run: ToolRun) -> str:
@@ -104,7 +165,9 @@ def _name_of(argv: list[str]) -> str:
 def run(argv: list[str], cwd: Path, timeout_s: float, env: dict | None = None) -> ToolRun:
     """Esegue `argv` (senza shell) nella cartella `cwd` per al massimo `timeout_s` secondi.
     `env` aggiunge o sostituisce variabili sull'ambiente corrente. Argomenti non ammessi per un
-    lanciatore `.cmd`/`.bat` -> `AvtError` `ARGS_INVALID` e nessun processo avviato."""
+    lanciatore `.cmd`/`.bat` -> `AvtError` `ARGS_INVALID` e nessun processo avviato.
+    Mancante (`missing`) solo se l'eseguibile non si trova; ogni altro errore di avvio (riga
+    troppo lunga, carattere NUL, permessi) -> `returncode=None` con il motivo in `stderr`."""
     argv = [str(a) for a in argv]
     if not argv:
         raise AvtError("ARGS_INVALID", "Comando vuoto.", status="fail")
@@ -117,7 +180,7 @@ def run(argv: list[str], cwd: Path, timeout_s: float, env: dict | None = None) -
         return ToolRun(name, argv, returncode, stdout, stderr, timed_out, truncated, missing,
                        int((time.monotonic() - start) * 1000))
 
-    exe = shutil.which(argv[0])
+    exe = resolve(argv[0], cwd)
     if exe is None:
         return _result(None, missing=True)
     full = [exe] + argv[1:]
@@ -135,10 +198,8 @@ def run(argv: list[str], cwd: Path, timeout_s: float, env: dict | None = None) -
         popen_kw["start_new_session"] = True
     try:
         proc = subprocess.Popen(full, **popen_kw)
-    except FileNotFoundError:
-        return _result(None, missing=True)
-    except OSError as exc:
-        return _result(None, stderr=f"{type(exc).__name__}: {exc}")
+    except (OSError, ValueError) as exc:
+        return _result(None, stderr=f"Avvio non riuscito: {type(exc).__name__}: {exc}"[:2000])
 
     out, err = _Drain(proc.stdout), _Drain(proc.stderr)
     timed_out = False
@@ -148,18 +209,15 @@ def run(argv: list[str], cwd: Path, timeout_s: float, env: dict | None = None) -
         timed_out = True
         from avt.checks import _kill_tree  # import tardivo: checks importa questo modulo
         _kill_tree(proc)
-    # Un nipote staccato puo tenere aperte le pipe: l'attesa e comunque limitata.
-    grace_end = time.monotonic() + (_DRAIN_GRACE_S if timed_out else
-                                    max(_DRAIN_GRACE_S, start + timeout_s - time.monotonic()))
+    # Processo finito (o chiuso): si svuotano le pipe per un tempo breve e fisso. Un nipote
+    # staccato che le tiene aperte non allunga l'attesa: l'uscita si segna come incompleta.
+    grace_end = time.monotonic() + _DRAIN_GRACE_S
     for drain in (out, err):
         drain.thread.join(timeout=max(0.0, grace_end - time.monotonic()))
-    if out.thread.is_alive() or err.thread.is_alive():
-        from avt.checks import _kill_tree
-        _kill_tree(proc)
-        timed_out = True
+    incomplete = out.thread.is_alive() or err.thread.is_alive()
     for drain in (out, err):
         if not drain.thread.is_alive():
             drain.pipe.close()
     returncode = None if timed_out else proc.returncode
     return _result(returncode, out.text(), err.text(), timed_out,
-                   out.truncated or err.truncated)
+                   out.truncated or err.truncated or incomplete)
