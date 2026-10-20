@@ -68,7 +68,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py"
 |---|---|---|
 | `run-checks.py run --level 1-2 [--files ...]` | controlli del livello indicato | `CHECK_FAILED`, `TOOL_NOT_INSTALLED` |
 
-Oggi il livello 2 può restituire `not_run`. Non è un successo: esegui i test con il comando del progetto e scrivi nel report comando e risultato.
+Se uno strumento non è installato il livello 2 dà `not_run`: non è un successo. Esegui i test con il comando del progetto e scrivi nel report comando e risultato.
 
 ## Riferimenti
 

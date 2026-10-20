@@ -18,20 +18,27 @@ VERSION = "1.0.0"
 
 def handler(args) -> Result:
     root = paths.project_root(args.root)
-    if args.level != 1:
+    if args.level not in (1, 2):
         return Result(TOOL, VERSION, Status.NOT_RUN,
                       f"Livello {args.level} non disponibile",
                       [Detail("LEVEL_NOT_AVAILABLE", "warning",
-                              f"Il livello {args.level} è disponibile dal piano 1C-4.")])
+                              f"Il livello {args.level} non è ancora disponibile.")])
     if not args.files:
-        raise AvtError("ARGS_INVALID", "Il livello 1 richiede --files (o --from-hook).")
-    timeout = checks.timeout_from_env(os.environ)
-    status, details, results = checks.run_level1(root, args.files, timeout)
+        raise AvtError("ARGS_INVALID",
+                       f"Il livello {args.level} richiede --files"
+                       + (" (o --from-hook)." if args.level == 1 else "."))
+    if args.level == 1:
+        timeout = checks.timeout_from_env(os.environ)
+        status, details, results = checks.run_level1(root, args.files, timeout)
+    else:
+        timeout = checks.timeout_from_env(os.environ, default=checks.LEVEL2_TIMEOUT_S)
+        status, details, results = checks.run_level2(root, args.files, timeout)
+    level = args.level
     summaries = {
-        Status.PASS: f"Livello 1: {len(results)} controlli superati",
-        Status.FAIL: "Livello 1: controlli falliti",
-        Status.ERROR: "Livello 1: strumenti in errore o oltre il tempo",
-        Status.NOT_RUN: "Livello 1: controlli non eseguiti",
+        Status.PASS: f"Livello {level}: {len(results)} controlli superati",
+        Status.FAIL: f"Livello {level}: controlli falliti",
+        Status.ERROR: f"Livello {level}: strumenti in errore o oltre il tempo",
+        Status.NOT_RUN: f"Livello {level}: controlli non eseguiti",
     }
     return Result(TOOL, VERSION, status, summaries[status], details,
                   extra={"results": results})

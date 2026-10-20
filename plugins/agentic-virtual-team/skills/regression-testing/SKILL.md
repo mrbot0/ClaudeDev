@@ -20,7 +20,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py"
 python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 3 --files <file1> <file2>
 ```
 
-- Il livello 2 controlla i tipi, il livello 3 esegue i test collegati ai file cambiati. Oggi entrambi possono dare `LEVEL_NOT_AVAILABLE` (stato `not_run`): dichiaralo nel verdetto ("test non eseguiti da me"). Non è un successo e non puoi dedurre l'esito.
+- Il livello 2 controlla i tipi ed esegue i test collegati ai file cambiati, il livello 3 la suite intera. Il livello 3 oggi può dare `LEVEL_NOT_AVAILABLE` e ogni livello dà `not_run` se manca uno strumento: dichiaralo nel verdetto ("test non eseguiti da me"). Non è un successo e non puoi dedurre l'esito.
 - **Non rieseguire** i test che l'implementatore ha già eseguito sullo stesso codice: usa il suo risultato (nel report del task). Esegui solo ciò che è nuovo: la copertura, il confronto con il codice di base, o i test dopo una modifica successiva al suo run.
 
 ## 2. Checklist (le sei competenze)
