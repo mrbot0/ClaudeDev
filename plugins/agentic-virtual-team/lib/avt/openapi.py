@@ -397,7 +397,7 @@ def _props(schema) -> dict:
 
 
 def _charge(budget: dict, amount: int = 1) -> None:
-    """Un solo budget di passi per tutta l'analisi (confronti e unioni `allOf`)."""
+    """Un solo budget di passi per tutta l'analisi (coppie, archi, unioni `allOf`, rilievi)."""
     budget["steps"] += amount
     if budget["steps"] > MAX_NODES:
         raise AvtError("INPUT_TOO_LARGE",
@@ -407,24 +407,35 @@ def _charge(budget: dict, amount: int = 1) -> None:
 def _flatten(doc, node, budget: dict, cache: dict):
     """`(tipo, {nome: [definizioni]}, obbligatorie, [items])` di uno schema con i membri di `allOf`
     uniti (iterativo, ogni nodo una volta, risultato in cache, ogni membro nuovo addebitato al budget).
+    Le definizioni di una proprieta si deduplicano per nodo risolto prima di ogni prodotto.
     `oneOf`/`anyOf` non si confrontano."""
     hit = cache.get(id(node))
     if hit is not None:
         return hit
     kind, props, required, items = None, {}, set(), []
+    prop_ids: dict[str, set] = {}
+    item_ids: set = set()
     stack, seen = [node], set()
     while stack:
-        current = resolve(doc, stack.pop())
+        raw = stack.pop()
+        current = resolve(doc, raw)
         if not isinstance(current, dict) or id(current) in seen:
             continue
         seen.add(id(current))
-        _charge(budget)
+        if isinstance(raw, dict) and "$ref" in raw:
+            _charge(budget)  # i membri inline sono gia contati dal tetto dei nodi del documento
         kind = kind or _type_of(current)
         for name, value in _props(current).items():
-            props.setdefault(name, []).append(value)
+            ids = prop_ids.setdefault(name, set())
+            rid = id(resolve(doc, value))
+            if rid not in ids:
+                ids.add(rid)
+                props.setdefault(name, []).append(value)
         required |= _required(current)
-        if isinstance(current.get("items"), (dict, list)):
-            items.append(current["items"])
+        raw_items = current.get("items")
+        if isinstance(raw_items, (dict, list)) and id(resolve(doc, raw_items)) not in item_ids:
+            item_ids.add(id(resolve(doc, raw_items)))
+            items.append(raw_items)
         members = current.get("allOf")
         if isinstance(members, list):
             stack.extend(reversed(members))
@@ -440,112 +451,159 @@ def _render(segs) -> str:
     return out
 
 
-def _ref_of(node, inherited):
-    ref = node.get("$ref") if isinstance(node, dict) else None
-    return ref if isinstance(ref, str) else inherited
+_COMPONENT = "#/components/schemas/"
 
 
-def _compare_pair(old_doc, new_doc, old_raw, new_raw, request: bool, budget: dict,
-                  memo: dict, flat: dict) -> list[tuple]:
-    """Risultato del confronto di una coppia di schemi: `(regola, segmenti, coda, suffisso)` con
-    percorsi relativi alla coppia. Visita iterativa in post-ordine; ogni coppia risolta si calcola una
-    volta per tutta l'analisi (`memo`) e si ripete sotto il prefisso di chi la usa. Una coppia gia in
-    corso (ciclo) non si rientra: i suoi rilievi compaiono una volta, dal primo percorso."""
-    def open_frame(o_raw, n_raw, origin):
-        o, n = resolve(old_doc, o_raw), resolve(new_doc, n_raw)
+def _component_label(raw):
+    ref = raw.get("$ref") if isinstance(raw, dict) else None
+    return ref if isinstance(ref, str) and ref.startswith(_COMPONENT) else None
+
+
+class _PairGraph:
+    """Grafo delle coppie di schemi `(vecchio, nuovo, richiesta?)`, costruito una volta per analisi.
+
+    Per ogni coppia: i soli rilievi locali (relativi al nodo) e gli archi verso le coppie figlie,
+    deduplicati; nessun rilievo si copia. La chiave non contiene l'origine. Costruzione con pila
+    esplicita; i cicli sono semplici archi."""
+
+    def __init__(self, old_doc, new_doc, budget):
+        self.old_doc, self.new_doc, self.budget = old_doc, new_doc, budget
+        self.flat_old: dict = {}
+        self.flat_new: dict = {}
+        self.local: dict = {}      # chiave -> [(regola, segmenti, coda)]
+        self.edges: dict = {}      # chiave -> [(segmento, chiave figlia)]
+        self.label: dict = {}      # chiave -> "#/components/schemas/X" se raggiunta da quel $ref
+        self.reach: dict = {}
+        self._pending: list = []
+
+    def _open(self, o_raw, n_raw, request):
+        o, n = resolve(self.old_doc, o_raw), resolve(self.new_doc, n_raw)
         if not isinstance(o, dict) or not isinstance(n, dict):
             return None
-        origin = _ref_of(o_raw, origin)
-        return (id(o), id(n), request, origin), o, n, origin
+        key = (id(o), id(n), request)
+        label = _component_label(o_raw)
+        if key not in self.local:
+            self.local[key] = None
+            self.label[key] = label
+            self._pending.append((key, o, n, request))
+        elif label and not self.label.get(key):
+            self.label[key] = label
+        return key
 
-    root = open_frame(old_raw, new_raw, None)
-    if root is None:
-        return []
-    if root[0] in memo:
-        return memo[root[0]]
-    active: set = set()
-    stack = []
+    def add_root(self, o_raw, n_raw, request):
+        key = self._open(o_raw, n_raw, request)
+        self._drain()
+        return key
 
-    def expand(frame):
-        key, o, n, origin = frame
+    def _expand(self, key, o, n, request):
+        budget = self.budget
         _charge(budget)
-        suffix = f" (schema {origin})" if origin else ""
-        o_type, o_props, o_req, o_items = _flatten(old_doc, o, budget, flat)
-        n_type, n_props, n_req, n_items = _flatten(new_doc, n, budget, flat)
-        own, children = [], []
+        o_type, o_props, o_req, o_items = _flatten(self.old_doc, o, budget, self.flat_old)
+        n_type, n_props, n_req, n_items = _flatten(self.new_doc, n, budget, self.flat_new)
+        own, pairs = [], []
         if o_type and n_type and o_type != n_type:
-            own.append(("TYPE_CHANGED", (), f"{o_type} -> {n_type}", suffix))
+            own.append(("TYPE_CHANGED", (), f"{o_type} -> {n_type}"))
         else:
             if request:
-                for name in sorted(n_req - o_req):
-                    own.append(("REQUEST_PROPERTY_REQUIRED_ADDED", (("p", name),), "", suffix))
+                own.extend(("REQUEST_PROPERTY_REQUIRED_ADDED", (("p", name),), "")
+                           for name in sorted(n_req - o_req))
             else:
-                for name in o_props:
-                    if name not in n_props:
-                        own.append(("RESPONSE_PROPERTY_REMOVED", (("p", name),), "", suffix))
+                own.extend(("RESPONSE_PROPERTY_REMOVED", (("p", name),), "")
+                           for name in o_props if name not in n_props)
             for name, o_defs in o_props.items():
-                for od in o_defs:
-                    for nd in n_props.get(name, ()):
-                        children.append((("p", name), od, nd))
-            for od in o_items:
-                for nd in n_items:
-                    children.append((("i",), od, nd))
-        active.add(key)
-        stack.append([key, origin, own, children, 0])
+                n_defs = n_props.get(name, ())
+                _charge(budget, len(o_defs) * len(n_defs))
+                pairs.extend((("p", name), od, nd) for od in o_defs for nd in n_defs)
+            _charge(budget, len(o_items) * len(n_items))
+            pairs.extend((("i",), od, nd) for od in o_items for nd in n_items)
+        _charge(budget, len(own))
+        edges, seen = [], set()
+        for seg, od, nd in pairs:
+            child = self._open(od, nd, request)
+            if child is not None and child not in seen:
+                seen.add(child)
+                edges.append((seg, child))
+        _charge(budget, len(edges))
+        self.local[key] = own
+        self.edges[key] = edges
 
-    expand(root)
-    while stack:
-        top = stack[-1]
-        key, origin, own, children, idx = top
-        if idx < len(children):
-            top[4] += 1
-            seg, o_raw, n_raw = children[idx]
-            frame = open_frame(o_raw, n_raw, origin)
-            if frame is None or frame[0] in active or frame[0] in memo:
-                continue
-            expand(frame)
-            continue
-        stack.pop()
-        active.discard(key)
-        found = list(own)
-        for seg, o_raw, n_raw in children:
-            frame = open_frame(o_raw, n_raw, origin)
-            if frame is not None and frame[0] in memo:
-                found.extend((rule, (seg,) + segs, tail, suf) for rule, segs, tail, suf in memo[frame[0]])
-        memo[key] = found
-    return memo[root[0]]
+    def _drain(self):
+        while self._pending:
+            self._expand(*self._pending.pop())
+
+    def compute_reach(self) -> None:
+        """Coppie che raggiungono un rilievo: ricerca all'indietro dalle coppie con rilievi locali."""
+        parents: dict = {}
+        for key, edges in self.edges.items():
+            for _seg, child in edges:
+                parents.setdefault(child, []).append(key)
+        reach = {key for key, own in self.local.items() if own}
+        stack = list(reach)
+        while stack:
+            for parent in parents.get(stack.pop(), ()):
+                if parent not in reach:
+                    reach.add(parent)
+                    stack.append(parent)
+        self.reach = reach
+
+    def walk_inline(self, root):
+        """Coppie della parte inline sotto `root` (senza attraversare un `$ref` a un componente) con
+        il loro percorso, e i componenti referenziati direttamente. Ogni coppia una volta."""
+        inline, used = [], []
+        seen = {root}
+        stack = [(root, ())]
+        while stack:
+            key, segs = stack.pop()
+            inline.append((key, segs))
+            for seg, child in self.edges[key]:
+                if self.label.get(child):
+                    used.append(child)
+                elif child not in seen:
+                    seen.add(child)
+                    stack.append((child, segs + (seg,)))
+        return inline, used
 
 
-def _breaking_details(found, rule_prefix: str):
-    for rule, segs, tail, suffix in found:
-        place = _render(segs)
-        if rule == "TYPE_CHANGED":
-            yield rule, f"{rule_prefix} {place or '(radice)'}: {tail}{suffix}"
-        elif rule == "REQUEST_PROPERTY_REQUIRED_ADDED":
-            yield rule, f"{rule_prefix} {place} e ora obbligatoria{suffix}"
-        else:
-            yield rule, f"{rule_prefix} {place} non e piu nella risposta{suffix}"
+def _finding_text(rule, segs, tail, prefix=None):
+    place = _render(segs)
+    if rule == "TYPE_CHANGED":
+        text = f"{place or '(radice)'}: {tail}"
+    elif rule == "REQUEST_PROPERTY_REQUIRED_ADDED":
+        text = f"{place} e ora obbligatoria"
+    else:
+        text = f"{place} non e piu nella risposta"
+    return f"{prefix} {text}" if prefix else text
 
 
 def breaking_internal(old: dict, new: dict) -> list[dict]:
     """Modifiche incompatibili tra due contratti (H14): `{"rule", "method", "path", "detail"}`.
 
-    Il confronto di una coppia di schemi radice si calcola una volta e si ripete per ogni operazione
-    che la usa; i passi di confronto hanno un solo budget (`MAX_NODES`) per tutta l'analisi."""
+    Le coppie di schemi formano un grafo costruito una volta (`_PairGraph`). I rilievi nella parte
+    inline di un'operazione hanno `method`/`path` dell'operazione; quelli dentro un componente
+    (`#/components/schemas/X`) compaiono una volta sola con `path` = quel riferimento; ogni operazione
+    che usa direttamente un componente con rilievi riceve una voce `SCHEMA_CHANGED`. Un solo budget
+    (`MAX_NODES`) per tutta l'analisi."""
     changes: list[dict] = []
     marks: set = set()
     budget = {"steps": 0}
-    memo: dict = {}
-    flat: dict = {}
+    graph = _PairGraph(old, new, budget)
+    jobs: list = []
     new_ops: dict = {}
     for m, p, item, op in _iter_operations(new):
         new_ops.setdefault((m, _normalized(str(p))), []).append((str(p), item, op))
     new_paths = ({_normalized(str(p)) for p in new["paths"]}
                  if isinstance(new.get("paths"), dict) else set())
 
-    def compare(old_schema, new_schema, request, prefix):
-        found = _compare_pair(old, new, old_schema, new_schema, request, budget, memo, flat)
-        return _breaking_details(found, prefix)
+    def add(rule, method, path, detail):
+        mark = (rule, method, path, detail)
+        if mark not in marks:
+            marks.add(mark)
+            changes.append({"rule": rule, "method": method, "path": path, "detail": detail})
+
+    def compare(old_schema, new_schema, request, prefix, method, path):
+        root = graph.add_root(old_schema, new_schema, request)
+        if root is not None:
+            jobs.append((method, path, prefix, root))
 
     for method, old_key, old_item, old_op in _iter_operations(old):
         old_key = str(old_key)
@@ -553,10 +611,7 @@ def breaking_internal(old: dict, new: dict) -> list[dict]:
         key = old_key
 
         def emit(rule, detail, _m=method, _k=lambda: key):
-            mark = (rule, _m, _k(), detail)
-            if mark not in marks:
-                marks.add(mark)
-                changes.append({"rule": rule, "method": _m, "path": _k(), "detail": detail})
+            add(rule, _m, _k(), detail)
 
         if (method, norm) not in new_ops:
             if norm not in new_paths:
@@ -590,8 +645,7 @@ def breaking_internal(old: dict, new: dict) -> list[dict]:
                 new_media = _media_schemas(new, new_body.get("content"))
                 for media, schema in _media_schemas(old, old_body.get("content")).items():
                     if media in new_media:
-                        for rule, detail in compare(schema, new_media[media], True, media):
-                            emit(rule, detail)
+                        compare(schema, new_media[media], True, media, method, key)
 
         old_resp = resolve(old, old_op.get("responses"))
         new_resp = resolve(new, new_op.get("responses"))
@@ -612,8 +666,30 @@ def breaking_internal(old: dict, new: dict) -> list[dict]:
             new_media = _media_schemas(new, after.get("content"))
             for media, schema in _media_schemas(old, before.get("content")).items():
                 if media in new_media:
-                    for rule, detail in compare(schema, new_media[media], False, str(code)):
-                        emit(rule, detail)
+                    compare(schema, new_media[media], False, str(code), method, key)
+
+    graph.compute_reach()
+    for method, path, prefix, root in jobs:
+        if graph.label.get(root):
+            inline, used = [], [root]
+        else:
+            inline, used = graph.walk_inline(root)
+        for pair, segs in inline:
+            for rule, local_segs, tail in graph.local[pair]:
+                add(rule, method, path, _finding_text(rule, segs + local_segs, tail, prefix))
+        for child in used:
+            if child in graph.reach:
+                name = graph.label[child][len(_COMPONENT):]
+                add("SCHEMA_CHANGED", method, path,
+                    f"usa lo schema {name}, che ha modifiche incompatibili")
+    for pair, label in list(graph.label.items()):
+        if not label or pair not in graph.reach:
+            continue
+        name = label[len(_COMPONENT):]
+        inline, _used = graph.walk_inline(pair)
+        for member, segs in inline:
+            for rule, local_segs, tail in graph.local[member]:
+                add(rule, "", label, f"{_finding_text(rule, segs + local_segs, tail)} (schema {name})")
     return changes
 
 

@@ -14,6 +14,7 @@ from avt.result import Detail, Result, Status, run_cli  # noqa: E402
 
 TOOL = "api-breaking"
 VERSION = "1.0.0"
+MAX_DETAILS = 1000
 
 
 def _oasdiff(old_doc, new_doc, oasdiff):
@@ -44,13 +45,18 @@ def handler(args) -> Result:
         changes = _oasdiff(old_doc, new_doc, shutil.which("oasdiff"))
     else:
         changes = openapi.breaking_internal(old_doc, new_doc)
-    if not changes:
+    total = len(changes)
+    if not total:
         return Result(TOOL, VERSION, Status.PASS, "Nessuna modifica incompatibile", [],
-                      extra={"engine": engine, "changes": []})
+                      extra={"engine": engine, "changes": [], "changes_total": 0})
+    shown = changes[:MAX_DETAILS]
     details = [Detail("BREAKING_CHANGE", "error", f"{c['rule']}: {c['detail']}",
-                      f"{c['method']} {c['path']}".strip()) for c in changes]
-    return Result(TOOL, VERSION, Status.FAIL, f"{len(changes)} modifiche incompatibili", details,
-                  extra={"engine": engine, "changes": changes})
+                      f"{c['method']} {c['path']}".strip()) for c in shown]
+    if total > MAX_DETAILS:
+        details.append(Detail("BREAKING_CHANGE", "error",
+                              f"... altre {total - MAX_DETAILS} modifiche omesse"))
+    return Result(TOOL, VERSION, Status.FAIL, f"{total} modifiche incompatibili", details,
+                  extra={"engine": engine, "changes": shown, "changes_total": total})
 
 
 def main() -> int:
