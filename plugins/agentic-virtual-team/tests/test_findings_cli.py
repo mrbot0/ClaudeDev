@@ -306,3 +306,165 @@ def test_long_text_is_clipped_in_messages(project_root, run_script, tmp_path):
 
 def test_check_function_non_mapping():
     assert findings.check([], Path(".")) != []
+
+
+# ---------------------------------------------------------------- dedupe-findings.py (K6)
+
+DEDUPE = "skills/review-protocol/scripts/dedupe-findings.py"
+
+
+def _dup_of(root, fid):
+    return entries.read_entry(_dir(root) / f"{fid}.md")[0].get("duplicate_of")
+
+
+def test_list_summary_counts_all_skipped_files(project_root, run_script):
+    d = _dir(project_root)
+    for n in range(1, 1103):
+        (d / f"FND-{n:04d}.md").write_text("x", encoding="utf-8")
+    code, out = run_script(SCRIPT, "list", "--task", "W03-T02")
+    assert code == 0 and "1102 file saltati" in out["summary"]
+    assert len([x for x in out["details"] if x["code"] == "FINDING_SKIPPED"]) == 1000
+    assert out["details"][-1]["code"] == "DETAILS_TRUNCATED"
+
+
+def test_dedupe_groups(project_root, run_script):
+    a = _store(project_root, 1, file="src/a.py", line=10)
+    b = _store(project_root, 2, file="src/a.py", line=12)
+    c = _store(project_root, 3, file="src/a.py", line=30)
+    d = _store(project_root, 4, file="src/a.py", line=11, category="xss")
+    e = _store(project_root, 5, file="src/a.py", line=11, status="addressed")
+    f = _store(project_root, 6, file="src/b.py", line=11)
+    code, out = run_script(DEDUPE, "--task", "W03-T02")
+    assert code == 0 and out["status"] == "pass"
+    assert out["pairs"] == [{"id": b, "duplicate_of": a}] and out["total"] == 1
+    assert _dup_of(project_root, b) == a
+    for other in (a, c, d, e, f):
+        assert _dup_of(project_root, other) is None
+    meta, _ = entries.read_entry(_dir(project_root) / f"{e}.md")
+    assert meta["status"] == "addressed"
+    # seconda esecuzione: niente di nuovo
+    code, out = run_script(DEDUPE, "--task", "W03-T02")
+    assert code == 0 and out["pairs"] == [] and out["total"] == 0
+
+
+def test_dedupe_no_chains(project_root, run_script):
+    a = _store(project_root, 1, line=10)
+    b = _store(project_root, 2, line=13)
+    c = _store(project_root, 3, line=16)
+    code, out = run_script(DEDUPE, "--task", "W03-T02")
+    assert code == 0 and out["total"] == 2
+    assert _dup_of(project_root, b) == a and _dup_of(project_root, c) == a
+    assert _dup_of(project_root, a) is None
+
+
+def test_dedupe_oldest_is_the_original_and_odd_created_does_not_crash(project_root, run_script):
+    older = _store(project_root, 5, line=20, created="2026-10-17T09:00:00+02:00")
+    newer = _store(project_root, 1, line=21, created="2026-10-17T12:00:00+02:00")
+    odd = _store(project_root, 2, line=22, created="ieri")
+    none = _store(project_root, 3, line=23, created=None)
+    code, out = run_script(DEDUPE, "--task", "W03-T02")
+    assert code == 0 and out["total"] == 3
+    assert _dup_of(project_root, older) is None
+    for dup in (newer, odd, none):
+        assert _dup_of(project_root, dup) == older
+
+
+def test_dedupe_scope_task_and_wave(project_root, run_script):
+    a = _store(project_root, 1, line=10, task="W03-T02", wave="W03")
+    b = _store(project_root, 2, line=10, task="W03-T05", wave="W03")
+    c = _store(project_root, 3, line=10, task="W04-T01", wave="W04")
+    code, out = run_script(DEDUPE, "--task", "W03-T02")
+    assert out["total"] == 0
+    code, out = run_script(DEDUPE, "--wave", "W03")
+    assert out["pairs"] == [{"id": b, "duplicate_of": a}]
+    assert _dup_of(project_root, c) is None
+
+
+def test_dedupe_skips_unreadable_and_already_duplicates(project_root, run_script):
+    a = _store(project_root, 1, line=10)
+    (_dir(project_root) / "FND-0002.md").write_text("niente frontmatter", encoding="utf-8")
+    already = _store(project_root, 3, line=11, duplicate_of="FND-0009")
+    b = _store(project_root, 4, line=12)
+    code, out = run_script(DEDUPE, "--task", "W03-T02")
+    assert code == 0 and out["status"] == "pass"
+    assert out["pairs"] == [{"id": b, "duplicate_of": a}]
+    assert _dup_of(project_root, already) == "FND-0009"
+    skipped = [x for x in out["details"] if x["code"] == "FINDING_SKIPPED"]
+    assert [x["where"] for x in skipped] == ["FND-0002.md"]
+
+
+def test_dedupe_no_findings_folder(project_root, run_script):
+    code, out = run_script(DEDUPE, "--task", "W03-T02")
+    assert code == 0 and out["pairs"] == [] and out["total"] == 0
+
+
+def test_dedupe_function_returns_pairs_and_total(project_root):
+    a = _store(project_root, 1, line=10)
+    b = _store(project_root, 2, line=10)
+    assert findings.dedupe(project_root, "W03-T02", None, 3) == (
+        [{"id": b, "duplicate_of": a}], 1)
+    with pytest.raises(Exception):
+        findings.dedupe(project_root, None, None, 3)
+
+
+def test_dedupe_distance_from_parameters(project_root, run_script):
+    a = _store(project_root, 1, line=10)
+    b = _store(project_root, 2, line=14)
+    cfg = area_path(project_root, "calibrazione", create=True) / "parametri.yaml"
+    cfg.write_text("profiles:\n  cloud:\n    findings.near_line_distance: {value: 4}\n",
+                   encoding="utf-8")
+    code, out = run_script(DEDUPE, "--task", "W03-T02")
+    assert out["pairs"] == [{"id": b, "duplicate_of": a}]
+
+
+@pytest.mark.parametrize("extra", [[], ["--task", "W01-T1"], ["--task", "../x"], ["--wave", "x"],
+                                   ["--task", "W01-T01", "--wave", "W01"]])
+def test_dedupe_args(project_root, run_script, extra):
+    code, out = run_script(DEDUPE, *extra)
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+
+
+def test_dedupe_scale(project_root, run_script):
+    import time
+    d = _dir(project_root)
+    template = "\n".join([
+        "---", "schema_version: 1", "id: FND-{n:05d}", "type: finding", "level: project",
+        "author: SecuritySAST", "created: '2026-10-17T10:00:00+02:00'",
+        "reviewer: SecuritySAST", "wave: W03", "task: W03-T02", "severity: minor",
+        "category: style", "file: src/m{f}.py", "line: {line}", "evidence: prova",
+        "tool_result: null", "suggested_fix: nulla", "confidence: 0.5", "status: open",
+        "resolution: null", "duplicate_of: null", "---", ""])
+    for n in range(50000):
+        f, idx = n % 10, n // 10          # 10 file, 5000 rilievi ciascuno
+        if idx < 400:                     # 200 coppie vicine per file = 2000 duplicati in tutto
+            line = 1000 + (idx - idx % 2) * 50 + (2 if idx % 2 else 0)
+        else:
+            line = 1000 + idx * 50        # tutti gli altri lontani tra loro
+        (d / f"FND-{n + 1:05d}.md").write_text(template.format(n=n + 1, f=f, line=line),
+                                                encoding="utf-8")
+    # un antivirus che analizza i file appena scritti falsa la misura: si legge tutto una volta
+    # fuori dal cronometro, così il limite misura l'algoritmo e non il disco
+    for path in d.iterdir():
+        path.read_bytes()
+    start = time.monotonic()
+    code, out = run_script(DEDUPE, "--task", "W03-T02")
+    elapsed = time.monotonic() - start
+    assert elapsed < 30, f"{elapsed:.1f} s"
+    assert code == 0 and out["status"] == "pass"
+    assert out["total"] == 2000 and len(out["pairs"]) == 1000
+    dups = {p["id"] for p in out["pairs"]}
+    for pair in out["pairs"][:100]:
+        assert pair["duplicate_of"] not in dups            # nessuna catena
+        assert _dup_of(project_root, pair["id"]) == pair["duplicate_of"]
+        assert _dup_of(project_root, pair["duplicate_of"]) is None
+
+
+def test_skill_examples_do_not_show_script_assigned_fields():
+    text = (Path(__file__).resolve().parent.parent
+            / "skills/review-protocol/SKILL.md").read_text(encoding="utf-8")
+    blocks = [b for b in text.split("```") if "category: injection" in b]
+    assert len(blocks) == 2
+    for block in blocks:
+        for forbidden in ("schema_version:", "type: finding", "created:", "id: FND"):
+            assert forbidden not in block
+    assert "in consegna nel piano 1C-4" not in text

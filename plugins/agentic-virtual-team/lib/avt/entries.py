@@ -18,6 +18,9 @@ TYPES = {
     "browser_procedure", "browser_run",
 }
 
+# libyaml quando c'è (10 volte più veloce su decine di migliaia di voci), stessa semantica di safe_load
+_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
 IMPACTS = {"high", "medium", "low"}
 SIGNALS = {"test_failure", "review_rejected", "rollback", "incident",
            "late_requirement_defect", "user_correction", "evaluator_anomaly"}
@@ -52,7 +55,7 @@ def read_entry(path: Path) -> tuple[dict, str]:
         raise AvtError("SCHEMA_INVALID", f"Frontmatter mancante o non chiuso: {path}")
     head, body = parts
     try:
-        meta = yaml.safe_load(head)
+        meta = yaml.load(head, Loader=_SAFE_LOADER)
     except yaml.YAMLError as exc:
         raise AvtError("SCHEMA_INVALID", f"Frontmatter YAML non valido: {path} ({exc})") from None
     if meta is None:

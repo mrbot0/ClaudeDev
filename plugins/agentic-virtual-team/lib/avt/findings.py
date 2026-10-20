@@ -2,6 +2,7 @@
 import os
 import re
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import clock, links, paths
@@ -13,7 +14,7 @@ from .locking import atomic_write_text, file_lock
 from .options import MAX_NODES, count_nodes, load_yaml, parse_yaml_map
 from .requirements import MAX_INPUT_BYTES
 from .result import Detail
-from .text import cap_details, clip
+from .text import MAX_DETAILS, clip
 
 BLOCKING_SEVERITIES = ("critical", "important")
 MAX_LISTED = 1000
@@ -182,10 +183,14 @@ def check_wave(value: str) -> str:
 
 def _read_stored(path: Path) -> tuple[dict, str]:
     """Un rilievo su disco, con i guardiani: collegamento, dimensione, alias a cascata."""
-    if links.is_link(path):
+    try:
+        info = os.lstat(path)  # una sola chiamata: collegamento e dimensione
+    except OSError as exc:
+        raise AvtError("FINDING_INVALID", f"{path.name}: illeggibile ({exc})") from None
+    if links.is_link_info(info):
         raise AvtError("FINDING_INVALID", f"{path.name} è un collegamento: non si segue")
     try:
-        if path.stat().st_size > MAX_INPUT_BYTES:
+        if info.st_size > MAX_INPUT_BYTES:
             raise AvtError("INPUT_TOO_LARGE",
                            f"{path.name} supera {MAX_INPUT_BYTES} byte: non viene letto", "fail")
         meta, body = read_entry(path)
@@ -252,16 +257,44 @@ def _summary(meta: dict) -> dict:
     return out
 
 
+class _Skips:
+    """Gli avvisi `FINDING_SKIPPED`: se ne tengono al massimo `MAX_DETAILS`, si conta il vero numero."""
+
+    def __init__(self):
+        self.count = 0
+        self._kept: list[Detail] = []
+
+    def add(self, name: str, reason: str) -> None:
+        self.count += 1
+        if len(self._kept) < MAX_DETAILS:
+            self._kept.append(Detail("FINDING_SKIPPED", "warning",
+                                     f"Rilievo saltato: {clip(reason, 300)}", name))
+
+    def details(self) -> list[Detail]:
+        if self.count <= len(self._kept):
+            return list(self._kept)
+        return self._kept + [Detail(
+            "DETAILS_TRUNCATED", "warning",
+            f"Mostrati {len(self._kept)} avvisi su {self.count}: "
+            f"{self.count - len(self._kept)} omessi")]
+
+
+def _finding_files(folder: Path) -> list[Path]:
+    return sorted((p for p in folder.iterdir() if _FND_FILE.fullmatch(p.name)),
+                  key=lambda p: p.name)
+
+
 def listing(root: Path, task: str, status: str | None = None,
             wave: str | None = None) -> tuple[list[dict], int]:
     """I rilievi del task (al massimo `MAX_LISTED`, in ordine di ID) e il totale vero."""
-    found, total, _ = listing_with_skips(root, task, status, wave)
+    found, total, _, _ = listing_with_skips(root, task, status, wave)
     return found, total
 
 
 def listing_with_skips(root: Path, task: str, status: str | None = None,
-                       wave: str | None = None) -> tuple[list[dict], int, list[Detail]]:
-    """Come `listing`, più un `FINDING_SKIPPED` (warning) per ogni file illeggibile saltato."""
+                       wave: str | None = None) -> tuple[list[dict], int, list[Detail], int]:
+    """Come `listing`, più un `FINDING_SKIPPED` (warning) per ogni file illeggibile saltato
+    (al massimo `MAX_DETAILS`, poi un riepilogo) e il numero vero dei file saltati."""
     check_task(task)
     if status is not None and status not in FINDING_STATUSES:
         raise AvtError("ARGS_INVALID", f"Stato non ammesso {clip(status)!r}; "
@@ -269,17 +302,14 @@ def listing_with_skips(root: Path, task: str, status: str | None = None,
     if wave is not None:
         check_wave(wave)
     folder = paths.area_path(root, "rilievi")
-    found, total, skipped = [], 0, []
+    found, total, skips = [], 0, _Skips()
     if not folder.is_dir():
-        return found, total, skipped
-    files = sorted((p for p in folder.iterdir() if _FND_FILE.fullmatch(p.name)),
-                   key=lambda p: p.name)
-    for path in files:
+        return found, total, [], 0
+    for path in _finding_files(folder):
         try:
             meta, _ = _read_stored(path)
         except AvtError as exc:
-            skipped.append(Detail("FINDING_SKIPPED", "warning",
-                                  f"Rilievo saltato: {clip(exc.message, 300)}", path.name))
+            skips.add(path.name, exc.message)
             continue
         if meta.get("task") != task or (status is not None and meta.get("status") != status):
             continue
@@ -288,7 +318,7 @@ def listing_with_skips(root: Path, task: str, status: str | None = None,
         total += 1
         if len(found) < MAX_LISTED:
             found.append(_summary(meta))
-    return found, total, cap_details(skipped)
+    return found, total, skips.details(), skips.count
 
 
 def set_status(root: Path, fnd_id: str, status: str, resolution: str | None = None) -> None:
@@ -322,3 +352,124 @@ def set_status(root: Path, fnd_id: str, status: str, resolution: str | None = No
         elif status not in RESOLUTION_REQUIRED:
             meta["resolution"] = None
         atomic_write_text(path, _render(meta, body))
+
+
+def _created_key(meta: dict, fnd_id: str) -> tuple[float, int]:
+    """Ordine di anzianità: `created` (se leggibile), poi il numero dell'ID. Una data mancante o
+    strana non fa mai fallire: quel rilievo passa dopo quelli datati e si ordina per ID."""
+    created = meta.get("created")
+    stamp = float("inf")
+    try:
+        if isinstance(created, str):
+            created = datetime.fromisoformat(created.strip().replace("Z", "+00:00"))
+        if isinstance(created, datetime):
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            stamp = created.timestamp()
+    except (ValueError, OverflowError, OSError):
+        stamp = float("inf")
+    m = re.search(r"(\d+)\Z", fnd_id)
+    return stamp, int(m.group(1)) if m else 0
+
+
+def _in_scope(meta: dict, task: str | None, wave: str | None) -> bool:
+    if task is not None:
+        return meta.get("task") == task
+    return meta.get("wave") == wave or str(meta.get("task") or "").startswith(f"{wave}-")
+
+
+def _clusters(group: list[tuple], distance: int):
+    """Righe ordinate, un solo passaggio: un rilievo a distanza ≤ `distance` dal precedente sta
+    nello stesso gruppo."""
+    group.sort(key=lambda t: (t[0], t[1]))
+    current = [group[0]]
+    for item in group[1:]:
+        if item[0] - current[-1][0] <= distance:
+            current.append(item)
+        else:
+            yield current
+            current = [item]
+    yield current
+
+
+def dedupe_with_skips(root: Path, task: str | None, wave: str | None,
+                      distance: int) -> tuple[list[dict], int, list[Detail]]:
+    """K6: tra i rilievi `open` (non già duplicati) dello stesso ambito, quelli con stesso `file`,
+    stessa `category` e righe a distanza ≤ `distance` formano un gruppo: il più vecchio (per
+    `created`, poi ID) resta l'originale, gli altri ricevono `duplicate_of: <originale>`, mai a
+    catena.
+
+    Restituisce le coppie scritte (al massimo `MAX_LISTED`), il totale vero e gli avvisi per i file
+    illeggibili o cambiati nel frattempo. Le scritture stanno sotto un solo lock; la lettura no,
+    così `add` non resta bloccato su una cartella grande: ogni riga si riverifica sotto lock."""
+    if (task is None) == (wave is None):
+        raise AvtError("ARGS_INVALID", "Serve esattamente uno tra --task e --wave")
+    if task is not None:
+        check_task(task)
+    else:
+        check_wave(wave)
+    if isinstance(distance, bool) or not isinstance(distance, int) or distance < 0:
+        raise AvtError("ARGS_INVALID", f"Distanza non valida: {clip(distance)!r}")
+    folder = paths.area_path(root, "rilievi")
+    skips = _Skips()
+    if not folder.is_dir():
+        return [], 0, []
+    groups: dict[tuple[str, str], list[tuple]] = {}
+    for path in _finding_files(folder):
+        try:
+            meta, _ = _read_stored(path)
+        except AvtError as exc:
+            skips.add(path.name, exc.message)
+            continue
+        if meta.get("status") != "open" or meta.get("duplicate_of"):
+            continue
+        if not _in_scope(meta, task, wave):
+            continue
+        file, category, line = meta.get("file"), meta.get("category"), meta.get("line")
+        if (not isinstance(file, str) or not isinstance(category, str)
+                or isinstance(line, bool) or not isinstance(line, int)):
+            continue
+        groups.setdefault((file, category), []).append(
+            (line, _created_key(meta, path.stem), path.stem))
+    updates = []
+    for (file, category), group in groups.items():
+        for cluster in _clusters(group, distance):
+            if len(cluster) < 2:
+                continue
+            original = min(cluster, key=lambda t: t[1])
+            updates.extend((t[2], original[2], file, category, t[0])
+                           for t in cluster if t is not original)
+    updates.sort()
+    pairs, total = [], 0
+    if updates:
+        with file_lock(folder / ".findings"):
+            usable: dict[str, bool] = {}
+            for fnd_id, original, file, category, line in updates:
+                path = folder / f"{fnd_id}.md"
+                try:
+                    if original not in usable:
+                        head = _read_stored(folder / f"{original}.md")[0]
+                        usable[original] = (head.get("status") == "open"
+                                            and not head.get("duplicate_of"))
+                    meta, body = _read_stored(path)
+                    if (not usable[original] or meta.get("status") != "open"
+                            or meta.get("duplicate_of") or meta.get("file") != file
+                            or meta.get("category") != category or meta.get("line") != line):
+                        skips.add(path.name, "cambiato durante il dedupe: non toccato")
+                        continue
+                    meta["duplicate_of"] = original
+                    atomic_write_text(path, _render(meta, body))
+                except (AvtError, OSError) as exc:
+                    skips.add(path.name, getattr(exc, "message", None) or str(exc))
+                    continue
+                total += 1
+                if len(pairs) < MAX_LISTED:
+                    pairs.append({"id": fnd_id, "duplicate_of": original})
+    return pairs, total, skips.details()
+
+
+def dedupe(root: Path, task: str | None, wave: str | None,
+           distance: int) -> tuple[list[dict], int]:
+    """K6: come `dedupe_with_skips`, senza gli avvisi."""
+    pairs, total, _ = dedupe_with_skips(root, task, wave, distance)
+    return pairs, total

@@ -37,8 +37,9 @@ def handler(args) -> Result:
             return _invalid(details)
         return Result(TOOL, VERSION, Status.PASS, "Rilievo valido", [])
     if args.command == "list":
-        items, total, skipped = findings.listing_with_skips(root, args.task, args.status, args.wave)
-        note = f" ({len(skipped)} file saltati)" if skipped else ""
+        items, total, skipped, skipped_count = findings.listing_with_skips(
+            root, args.task, args.status, args.wave)
+        note = f" ({skipped_count} file saltati)" if skipped_count else ""
         return Result(TOOL, VERSION, Status.PASS, f"{total} rilievi del task {args.task}{note}",
                       skipped,
                       extra={"findings": items, "total": total})

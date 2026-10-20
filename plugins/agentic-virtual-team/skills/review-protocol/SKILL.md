@@ -34,11 +34,8 @@ Se manca una di queste parti, dillo nel `summary` e non indovinare. Se una parte
 Il formato completo è `FND` (00 §3.9, più i campi comuni delle voci). Esempio:
 
 ```yaml
-schema_version: 1
-type: finding
 level: project
 author: SecuritySAST
-created: 2026-10-17T20:02:00+02:00
 reviewer: SecuritySAST
 wave: W03
 task: W03-T02
@@ -65,11 +62,8 @@ Passa il rilievo YAML direttamente a `findings.py add` con un here-document di `
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" add --file - <<'EOF'
-schema_version: 1
-type: finding
 level: project
 author: SecuritySAST
-created: 2026-10-17T20:02:00+02:00
 reviewer: SecuritySAST
 wave: W03
 task: W03-T02
@@ -145,6 +139,6 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/dedupe-findings.py"
 | `findings.py validate <file>` | valida il formato del rilievo | `EVIDENCE_MISSING`, `LOCATION_MISSING`, `SEVERITY_INVALID` |
 | `findings.py list --task T [--status S] [--wave W]` | elenca i rilievi del task (massimo 1000, con `total`) | `ARGS_INVALID` |
 | `findings.py set-status --id FND-n --status S --resolution R` | cambia lo stato (responsabile) | `ARGS_INVALID`, `FINDING_NOT_FOUND`, `FINDING_IS_DUPLICATE` |
-| `dedupe-findings.py --task T` (o `--wave W`) | coppie uguali: il secondo diventa `duplicate_of` | n/d |
+| `dedupe-findings.py --task T` (o `--wave W`) | tra i rilievi `open` con stesso file, stessa categoria e righe a distanza ≤ `findings.near_line_distance` (3), il più recente di ogni gruppo diventa `duplicate_of` il più vecchio (mai a catena); restituisce `pairs` (massimo 1000) e `total` | `ARGS_INVALID`, `FINDING_SKIPPED` (avviso) |
 
-`dedupe-findings.py` è in consegna nel piano 1C-4. Se `findings.py` o `dedupe-findings.py` mancano o danno `not_run`, dichiaralo nel `summary` e scrivi i rilievi nel formato `FND` nel messaggio finale: non è mai un successo.
+Se `findings.py` o `dedupe-findings.py` mancano o danno `not_run`, dichiaralo nel `summary` e scrivi i rilievi nel formato `FND` nel messaggio finale: non è mai un successo.
