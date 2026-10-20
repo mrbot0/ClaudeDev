@@ -17,14 +17,14 @@ def handler(args) -> Result:
     root = paths.project_root(args.root)
     doc = openapi.load(root, args.contract)
     reqs = requirements.load(root, args.requirements)
-    endpoints, details = openapi.trace(doc, reqs)
-    extra = {"endpoints": endpoints}
-    errors = [d for d in details if d.severity == "error"]
-    if errors:
-        return Result(TOOL, VERSION, Status.FAIL, f"{len(errors)} problemi di tracciabilita",
-                      details, extra=extra)
+    endpoints, details, totals = openapi.trace_full(doc, reqs)
+    extra = {"endpoints": endpoints, "endpoints_total": totals["operations"]}
+    if totals["errors"]:
+        return Result(TOOL, VERSION, Status.FAIL,
+                      f"{totals['errors']} problemi di tracciabilita", details, extra=extra)
     return Result(TOOL, VERSION, Status.PASS,
-                  f"{len(endpoints)} operazioni collegate ai requisiti", details, extra=extra)
+                  f"{totals['operations']} operazioni collegate ai requisiti", details,
+                  extra=extra)
 
 
 def main() -> int:

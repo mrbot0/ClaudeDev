@@ -1307,10 +1307,11 @@ def test_trace_output_is_bounded(project_root, run_script):
     paths["/many"] = {"get": {"x-requirements": [f"REQ-{n:04d}" for n in range(1, 400)]}}
     _trace_files(project_root, paths, [_req_block("REQ-0001", interface="API")])
     code, out = _trace(project_root, run_script)
-    assert code == 1 and len(out["details"]) == 1001
-    assert "1200" in out["details"][-1]["message"]
-    many = [e for e in out["endpoints"] if e["path"] == "/many"][0]
-    assert len(many["requirements"]) == 100 and many["requirements_total"] == 399
+    assert code == 1 and len(out["details"]) == 1000 + 99 + 1
+    assert "totale 1299, di cui 1200 errori" in out["details"][-1]["message"]
+    assert len(out["endpoints"]) == 1000 and out["endpoints_total"] == 1201
+    assert "1201)" in out["details"][-1]["message"]
+    assert "1200 problemi" in out["summary"]
 
 
 def test_trace_missing_contract(project_root, run_script):
@@ -1318,3 +1319,76 @@ def test_trace_missing_contract(project_root, run_script):
     code, out = run_script(TRACE, "--root", str(project_root), "--contract", "nope.yaml",
                            "--requirements", "r.md")
     assert code != 0 and out["details"][0]["code"].startswith("CONTRACT_")
+
+
+def test_trace_many_ids_per_operation_are_capped(project_root, run_script):
+    _trace_files(project_root, {"/many": {"get": {
+        "x-requirements": [f"REQ-{n:04d}" for n in range(1, 400)]}}},
+        [_req_block("REQ-0001", interface="API")])
+    code, out = _trace(project_root, run_script)
+    (many,) = out["endpoints"]
+    assert len(many["requirements"]) == 20 and many["requirements_truncated"] is True
+
+
+def _run_trace_inprocess(project_root):
+    """Tempo e dimensione dell'uscita dell'intero comando; il picco di memoria e quello della
+    sola `trace` (la lettura del YAML e il tetto di nodi sono del caricamento, non di `trace`)."""
+    import tracemalloc
+    from avt import requirements
+    spec = importlib.util.spec_from_file_location("api_trace_script", PLUGIN_ROOT / TRACE)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    args = type("A", (), {"root": str(project_root), "contract": "c.yaml",
+                          "requirements": "r.md"})()
+    started = time.monotonic()
+    result = mod.handler(args)
+    size = len(json.dumps(result.to_dict()))
+    elapsed = time.monotonic() - started
+    doc = openapi.load(project_root, "c.yaml")
+    reqs = requirements.load(project_root, "r.md")
+    tracemalloc.start()
+    openapi.trace_full(doc, reqs)
+    _cur, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert elapsed < 30 and peak < 50_000_000 and size < 1_000_000
+    return result
+
+
+def test_trace_many_operations_sharing_aliased_ids(project_root):
+    from reqfactory import make_requirements
+    ids = " ".join(f"REQ-{n:04d}" for n in range(1000, 4000))
+    body = ["openapi: 3.0.3", "info: {title: t, version: '1'}", "paths:",
+            f"  /p0: {{get: {{description: &d '{ids}', responses: {{}}}}}}"]
+    body += [f"  /p{i}: {{get: {{description: *d, responses: {{}}}}}}" for i in range(1, 15000)]
+    (project_root / "c.yaml").write_text("\n".join(body) + "\n", encoding="utf-8")
+    _put(project_root, "r.md", make_requirements(
+        reqs=[_req_block("REQ-0001", interface="API")], nfrs=()))
+    result = _run_trace_inprocess(project_root)
+    assert result.extra["endpoints_total"] == 15000 and len(result.extra["endpoints"]) == 1000
+    # solo i primi 100 ID di ogni operazione sono considerati, ciascuno segnalato una volta
+    codes = [d.code for d in result.details]
+    assert codes.count("UNDEFINED_ID") == 100 and "REQ_WITHOUT_ENDPOINT" in codes
+    first = [d for d in result.details if d.code == "UNDEFINED_ID"][0]
+    assert "15000 operazioni" in first.message and first.where == "GET /p0"
+
+
+def test_trace_operations_times_ids_is_bounded():
+    import tracemalloc
+    from avt import requirements
+    from reqfactory import make_requirements
+    ids = [f"REQ-{n:04d}" for n in range(1000, 4000)]
+    doc = make_openapi({f"/p{i}": {"get": {"x-requirements": ids}} for i in range(300)})
+    reqs = requirements.parse_text(make_requirements(
+        reqs=[_req_block("REQ-0001", interface="API")], nfrs=()), "r.md")
+    tracemalloc.start()
+    started = time.monotonic()
+    endpoints, details, totals = openapi.trace_full(doc, reqs)
+    size = len(json.dumps([endpoints, [d.__dict__ for d in details]]))
+    elapsed = time.monotonic() - started
+    _cur, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert elapsed < 30 and peak < 50_000_000 and size < 1_000_000
+    undefined = [d for d in details if d.code == "UNDEFINED_ID"]
+    assert len(undefined) == 100 and "300 operazioni" in undefined[0].message
+    assert len(endpoints) == 300 and totals["operations"] == 300
+    assert totals["errors"] == 1  # REQ-0001 non citato

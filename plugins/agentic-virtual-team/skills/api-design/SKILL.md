@@ -83,7 +83,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/api-trace.py" --root "${
 |---|---|---|
 | `openapi-lint.py <contratto> [--engine auto\|internal\|spectral]` | controlla il contratto OpenAPI (adattatore Spectral o regole interne) | `LINT_ERROR`, `LINT_WARNING`, `EXAMPLE_MISSING`, `CONTRACT_NOT_FOUND`, `CONTRACT_INVALID`, `CONTRACT_FORMAT_UNSUPPORTED`, `INPUT_TOO_LARGE`, `TOOL_FAILED`, `TOOL_NOT_FOUND`, `EXTERNAL_REF_PRESENT` |
 | `api-breaking.py <vecchio> <nuovo> [--engine auto\|internal\|oasdiff]` | cerca modifiche incompatibili (regole interne o adattatore oasdiff) | `BREAKING_CHANGE` (con elenco), `CONTRACT_NOT_FOUND`, `CONTRACT_INVALID`, `INPUT_TOO_LARGE`, `TOOL_FAILED`, `TOOL_NOT_FOUND`, `EXTERNAL_REF_PRESENT` |
-| `api-trace.py --contract C --requirements R` | collega gli endpoint ai requisiti (`endpoints` nel risultato; al massimo 1000 rilievi, gli altri si contano) | `ENDPOINT_WITHOUT_REQ`, `REQ_WITHOUT_ENDPOINT` (per requisiti con `Interfaccia` API), `UNDEFINED_ID` e `CONTRACT_INVALID` (avvisi), `CONTRACT_NOT_FOUND`, `INPUT_TOO_LARGE` |
+| `api-trace.py --contract C --requirements R` | collega gli endpoint ai requisiti (`endpoints`: al massimo 1000 operazioni con 20 ID ciascuna, `endpoints_total` le conta tutte; al massimo 1000 errori e 1000 avvisi, gli altri si contano nel riepilogo `TRACE_TRUNCATED`; un ID non definito si segnala una volta sola; per operazione si leggono i primi 100 ID) | `ENDPOINT_WITHOUT_REQ`, `REQ_WITHOUT_ENDPOINT` (per requisiti con `Interfaccia` API), `UNDEFINED_ID` e `CONTRACT_INVALID` (avvisi), `CONTRACT_NOT_FOUND`, `INPUT_TOO_LARGE` |
 
 ### `openapi-lint.py`
 

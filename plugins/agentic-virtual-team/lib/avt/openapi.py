@@ -815,64 +815,120 @@ def oasdiff_changes(json_text: str) -> list[dict]:
 _REQ_ID = re.compile(r"\b(?:REQ|NFR)-\d{4}\b")
 MAX_TRACE_DETAILS = 1000
 MAX_TRACE_IDS = 100
+MAX_TRACE_ENDPOINTS = 1000
+MAX_TRACE_LISTED_IDS = 20
 
 
-def _op_ids(op: dict) -> tuple[list[str], list[str]]:
-    """ID citati da un'operazione (`x-requirements`, `summary`, `description`) e i problemi
-    di forma di `x-requirements`; ogni ID una volta, in ordine di comparsa."""
-    ids: list[str] = []
+def _string_ids(text: str, cache: dict) -> list[str]:
+    """Primi ID di una stringa (al massimo MAX_TRACE_IDS + 1), una volta sola per oggetto
+    stringa: gli alias YAML condividono lo stesso oggetto."""
+    hit = cache.get(id(text))
+    if hit is None:
+        found = []
+        for match in _REQ_ID.finditer(text):
+            found.append(match.group())
+            if len(found) > MAX_TRACE_IDS:
+                break
+        hit = cache[id(text)] = (text, found)  # tiene viva la stringa: l'id resta valido
+    return hit[1]
+
+
+def _op_ids(op: dict, cache: dict) -> tuple[list[str], bool, list[str]]:
+    """ID citati da un'operazione (`x-requirements`, `summary`, `description`): al massimo
+    MAX_TRACE_IDS, ognuno una volta; se ce ne sono di piu il secondo valore e vero.
+    Il terzo sono i problemi di forma di `x-requirements`."""
+    ids: dict[str, None] = {}
     problems: list[str] = []
     declared = op.get("x-requirements")
+    sources = []
     if declared is not None and not isinstance(declared, list):
         problems.append("x-requirements deve essere una lista di ID")
     elif isinstance(declared, list):
         for item in declared:
             if isinstance(item, str):
-                ids.extend(_REQ_ID.findall(item))
-            else:
+                sources.append(item)
+            elif "x-requirements contiene un valore che non e una stringa" not in problems:
                 problems.append("x-requirements contiene un valore che non e una stringa")
-    for key in ("summary", "description"):
-        if isinstance(op.get(key), str):
-            ids.extend(_REQ_ID.findall(op[key]))
-    return list(dict.fromkeys(ids)), list(dict.fromkeys(problems))
+            if len(sources) > MAX_TRACE_IDS:
+                break
+    sources += [op[k] for k in ("summary", "description") if isinstance(op.get(k), str)]
+    for text in sources:
+        for rid in _string_ids(text, cache):
+            ids[rid] = None
+        if len(ids) > MAX_TRACE_IDS:
+            break
+    listed = list(ids)
+    return listed[:MAX_TRACE_IDS], len(listed) > MAX_TRACE_IDS, problems
 
 
-def trace(doc: dict, reqs) -> tuple[list[dict], list[Detail]]:
-    """Collega le operazioni ai requisiti. Ritorna gli endpoint (`method`, `path`, `requirements`)
-    e i rilievi: ENDPOINT_WITHOUT_REQ e REQ_WITHOUT_ENDPOINT (error); UNDEFINED_ID e
-    CONTRACT_INVALID (warning). Al massimo MAX_TRACE_DETAILS rilievi piu uno di riepilogo."""
+class _Bounded:
+    """Raccoglie al massimo MAX_TRACE_DETAILS rilievi e conta tutti gli altri."""
+
+    def __init__(self):
+        self.items: list[Detail] = []
+        self.total = 0
+
+    def add(self, code: str, severity: str, message: str, where: str | None) -> None:
+        self.total += 1
+        if len(self.items) < MAX_TRACE_DETAILS:
+            self.items.append(Detail(code, severity, message, where))
+
+
+def trace_full(doc: dict, reqs) -> tuple[list[dict], list[Detail], dict]:
+    """Collega le operazioni ai requisiti. Ritorna gli endpoint (`method`, `path`,
+    `requirements`, al massimo MAX_TRACE_LISTED_IDS; al massimo MAX_TRACE_ENDPOINTS, gli altri si contano nel dettaglio
+    TRACE_TRUNCATED) e i rilievi: ENDPOINT_WITHOUT_REQ e REQ_WITHOUT_ENDPOINT (error);
+    UNDEFINED_ID (una volta per ID) e CONTRACT_INVALID (warning). Al massimo MAX_TRACE_DETAILS
+    errori e MAX_TRACE_DETAILS avvisi, piu un riepilogo coi totali veri."""
     defined = {r.id for r in reqs.requirements}
     cited: set[str] = set()
+    cache: dict = {}
     endpoints: list[dict] = []
-    errors: list[Detail] = []
-    warnings: list[Detail] = []
+    operations_total = 0
+    errors, warnings = _Bounded(), _Bounded()
+    undefined: dict[str, list] = {}
     for method, path, op in operations(doc):
-        ids, problems = _op_ids(op)
+        operations_total += 1
+        ids, more, problems = _op_ids(op, cache)
         where = f"{method} {_clip(path, MAX_PATH_CHARS)}"
         for problem in problems:
-            warnings.append(Detail("CONTRACT_INVALID", "warning", problem, where))
+            warnings.add("CONTRACT_INVALID", "warning", problem, where)
         if not ids:
-            errors.append(Detail("ENDPOINT_WITHOUT_REQ", "error",
-                                 "L'operazione non cita nessun requisito", where))
+            errors.add("ENDPOINT_WITHOUT_REQ", "error",
+                       "L'operazione non cita nessun requisito", where)
         for rid in ids:
             cited.add(rid)
             if rid not in defined:
-                warnings.append(Detail("UNDEFINED_ID", "warning",
-                                       f"{rid} non e definito nel documento dei requisiti", where))
-        entry = {"method": method, "path": _clip(path, MAX_PATH_CHARS),
-                 "requirements": ids[:MAX_TRACE_IDS]}
-        if len(ids) > MAX_TRACE_IDS:
-            entry["requirements_total"] = len(ids)
-        endpoints.append(entry)
+                seen = undefined.setdefault(rid, [where, 0])
+                seen[1] += 1
+        if len(endpoints) < MAX_TRACE_ENDPOINTS:
+            entry = {"method": method, "path": _clip(path, MAX_PATH_CHARS),
+                     "requirements": ids[:MAX_TRACE_LISTED_IDS]}
+            if more or len(ids) > MAX_TRACE_LISTED_IDS:
+                entry["requirements_truncated"] = True
+            endpoints.append(entry)
+    for rid, (where, count) in undefined.items():
+        warnings.add("UNDEFINED_ID", "warning",
+                     f"{rid} non e definito nel documento dei requisiti "
+                     f"(citato da {count} operazioni)", where)
     for req in reqs.requirements:
         if req.active and "api" in req.field("Interfaccia").lower() and req.id not in cited:
-            errors.append(Detail("REQ_WITHOUT_ENDPOINT", "error",
-                                 f"{req.id} ha un'interfaccia API ma nessuna operazione lo cita",
-                                 req.id))
-    found = errors + warnings
-    if len(found) > MAX_TRACE_DETAILS:
-        found = found[:MAX_TRACE_DETAILS] + [Detail(
+            errors.add("REQ_WITHOUT_ENDPOINT", "error",
+                       f"{req.id} ha un'interfaccia API ma nessuna operazione lo cita", req.id)
+    found = errors.items + warnings.items
+    omitted_endpoints = operations_total - len(endpoints)
+    omitted = (errors.total - len(errors.items)) + (warnings.total - len(warnings.items))
+    if omitted or omitted_endpoints:
+        found.append(Detail(
             "TRACE_TRUNCATED", "warning",
-            f"... altri {len(errors) + len(warnings) - MAX_TRACE_DETAILS} rilievi omessi "
-            f"(totale {len(errors) + len(warnings)}, di cui {len(errors)} errori)")]
+            f"... {omitted} rilievi omessi (totale {errors.total + warnings.total}, "
+            f"di cui {errors.total} errori) e {omitted_endpoints} endpoint omessi "
+            f"(totale {operations_total})"))
+    totals = {"operations": operations_total, "errors": errors.total, "warnings": warnings.total}
+    return endpoints, found, totals
+
+
+def trace(doc: dict, reqs) -> tuple[list[dict], list[Detail]]:
+    """Come `trace_full`, senza i totali veri."""
+    endpoints, found, _totals = trace_full(doc, reqs)
     return endpoints, found
