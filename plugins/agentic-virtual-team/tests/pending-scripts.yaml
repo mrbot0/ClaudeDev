@@ -1,6 +1,4 @@
 # Script citati dalle skill del nucleo e realizzati nel piano 1C-4: togliere la riga quando lo script esiste
-skills/overengineering-guardrails/scripts/guardrail-check.py: 1C-4
-skills/induction-method/scripts/induction-notes-check.py: 1C-4
 skills/frontend-engineering/scripts/bundle-size.py: 1C-4
 skills/playwright-testing/scripts/pw-run.py: 1C-4
 skills/playwright-testing/scripts/pw-flaky.py: 1C-4

@@ -62,7 +62,7 @@ Il primo controlla che il report dei task marcati abbia invariante, caso base, p
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `induction-notes-check.py <report.md>` | il report di un task marcato contiene invariante, caso base, passo e complessità | `INVARIANT_MISSING`, `COMPLEXITY_MISSING` |
+| `induction-notes-check.py <report.md>` | nella sezione `## Induzione` (o `## Metodo di induzione`) del report ci sono le etichette `Invariante:`, `Caso base:`, `Passo:` con testo e `Complessità:` con una notazione `O(...)` | `INVARIANT_MISSING` (elenca le etichette mancanti), `COMPLEXITY_MISSING`; senza la sezione, entrambi |
 | `guardrail-check.py check --diff F [--expected-n N]` | controllo delle quattro regole sul diff | `TOO_MANY_ABSTRACTIONS`, `LOW_GAIN_HIGH_COST`, `CUSTOM_STRUCTURE_STDLIB_AVAILABLE` (avviso) |
 
-Questi script possono non essere ancora disponibili (sono in consegna nel piano 1C-4). Se uno manca o restituisce `not_run`, dichiaralo nel report: non è mai un successo.
+Se uno script manca o restituisce `not_run`, dichiaralo nel report: non è mai un successo.

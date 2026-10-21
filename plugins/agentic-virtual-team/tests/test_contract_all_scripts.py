@@ -56,7 +56,9 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/review-protocol/scripts/findings.py",
            "skills/review-protocol/scripts/dedupe-findings.py",
            "skills/dev-tracking/scripts/plan-drift.py",
-           "skills/dev-tracking/scripts/report-check.py"]
+           "skills/dev-tracking/scripts/report-check.py",
+           "skills/overengineering-guardrails/scripts/guardrail-check.py",
+           "skills/induction-method/scripts/induction-notes-check.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -121,6 +123,8 @@ READ_ONLY_COMMANDS = {
     "skills/dev-tracking/scripts/plan-drift.py": ["--task", "W01-T01", "--base", "HEAD",
                                                   "--head", "HEAD"],
     "skills/dev-tracking/scripts/report-check.py": ["r.md"],
+    "skills/overengineering-guardrails/scripts/guardrail-check.py": ["check", "--diff", "d.diff"],
+    "skills/induction-method/scripts/induction-notes-check.py": ["r.md"],
 }
 
 
