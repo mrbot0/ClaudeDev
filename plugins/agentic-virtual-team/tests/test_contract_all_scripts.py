@@ -54,7 +54,9 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/wave-planning/scripts/wave-graph.py",
            "skills/wave-planning/scripts/wave-size.py",
            "skills/review-protocol/scripts/findings.py",
-           "skills/review-protocol/scripts/dedupe-findings.py"]
+           "skills/review-protocol/scripts/dedupe-findings.py",
+           "skills/dev-tracking/scripts/plan-drift.py",
+           "skills/dev-tracking/scripts/report-check.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -116,6 +118,9 @@ READ_ONLY_COMMANDS = {
     "skills/wave-planning/scripts/wave-size.py": ["--waves", "docs/waves/"],
     "skills/review-protocol/scripts/findings.py": ["validate", "r.yaml"],
     "skills/review-protocol/scripts/dedupe-findings.py": ["--task", "W01-T01"],
+    "skills/dev-tracking/scripts/plan-drift.py": ["--task", "W01-T01", "--base", "HEAD",
+                                                  "--head", "HEAD"],
+    "skills/dev-tracking/scripts/report-check.py": ["r.md"],
 }
 
 

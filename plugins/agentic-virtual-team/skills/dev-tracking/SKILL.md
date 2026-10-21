@@ -68,8 +68,9 @@ Prima di chiudere, confronta i file toccati con quelli dichiarati:
 python "${CLAUDE_PLUGIN_ROOT}/skills/dev-tracking/scripts/plan-drift.py" --root "${CLAUDE_PROJECT_DIR}" --task <ID-task> --base <sha-base> --head <sha-finale>
 ```
 
-- `UNDECLARED_FILE`: hai toccato un file che il task non prevedeva.
-- `DECLARED_NOT_TOUCHED`: un file previsto non è stato toccato.
+- `UNDECLARED_FILE` (errore): hai toccato un file che il task non prevedeva (`crea`, `modifica` e `test` del file di wave). I file sotto `.team-memory/` e `docs/waves/` non contano.
+- `DECLARED_NOT_TOUCHED` (avviso): un file previsto non è stato toccato.
+- `ARGS_INVALID`: `--base` o `--head` non è un hash o un nome di riferimento git semplice (niente `..`, niente `-` iniziale): per un intervallo usa i due riferimenti separati.
 
 Ogni scostamento va nel report con il motivo. Se `plan-drift.py` e il report non concordano, il report è sbagliato.
 
@@ -90,8 +91,10 @@ Più la riga `Brief delle buone pratiche letto: <file>`. Per i task marcati dal 
 python "${CLAUDE_PLUGIN_ROOT}/skills/dev-tracking/scripts/report-check.py" --root "${CLAUDE_PROJECT_DIR}" <report.md>
 ```
 
-- `SECTION_MISSING`: manca una sezione.
-- `DRIFT_NOT_EXPLAINED`: c'è uno scostamento senza motivo.
+- `SECTION_MISSING` e `SECTION_ORDER`: manca una sezione `## ` o le sezioni non sono nell'ordine sopra.
+- `STATUS_INVALID`: la sezione `Stato` non contiene uno tra `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED`.
+- `DRIFT_NOT_EXPLAINED`: un `UNDECLARED_FILE` il cui percorso non compare nella sezione `Scostamenti dal piano`. Conta come spiegazione il percorso scritto in qualunque forma (testo semplice, tra apici inversi, in un elenco, anche con `\`), meglio se seguito dal motivo.
+- `DRIFT_NOT_CHECKED` (avviso): il controllo degli scostamenti non è stato possibile. Succede se il file non si chiama `<ID-task>.report.md` o se il registro della wave non ha per il task un `start` con `--base` e un `finish` con `--commits`; il resto del report si controlla lo stesso. Non vale come controllo fatto.
 
 ## Chiudere
 
@@ -120,6 +123,6 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/dev-tracking/scripts/progress.py" --root "$
 | `progress.py finish --task T --status S [--commits A..B] [--tests N/M]` | chiude il task | `TASK_NOT_STARTED` |
 | `progress.py now` | lavori in corso | `STALE_WORK` (avviso) |
 | `plan-drift.py --task T --base SHA --head SHA` | file toccati contro file dichiarati | `UNDECLARED_FILE`, `DECLARED_NOT_TOUCHED` |
-| `report-check.py <report.md>` | il report ha tutte le sezioni | `SECTION_MISSING`, `DRIFT_NOT_EXPLAINED` |
+| `report-check.py <report.md>` | sezioni, stato e scostamenti spiegati | `SECTION_MISSING`, `SECTION_ORDER`, `STATUS_INVALID`, `DRIFT_NOT_EXPLAINED`, `DRIFT_NOT_CHECKED` (avviso) |
 
-`plan-drift.py` e `report-check.py` possono non essere ancora disponibili (sono in consegna nel piano 1C-4). Se uno script manca o restituisce `not_run`, dichiaralo nel report e fai il controllo a mano: non è mai un successo.
+Se uno script restituisce `not_run` o `error` (per esempio `git` assente), dichiaralo nel report e fai il controllo a mano: non è mai un successo.

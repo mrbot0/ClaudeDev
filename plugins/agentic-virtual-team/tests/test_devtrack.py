@@ -1,0 +1,258 @@
+import shutil
+import subprocess
+
+import pytest
+
+from avt import devtrack, ledger, tools
+from avt.errors import AvtError
+
+DRIFT = "skills/dev-tracking/scripts/plan-drift.py"
+REPORT = "skills/dev-tracking/scripts/report-check.py"
+
+WAVE = """---
+type: wave
+id: W01
+---
+
+## Task
+
+### W01-T01: Esempio
+- **Agente:** BackendEngineer
+- **File:** crea `src/a.py`, test `tests/test_a.py`
+- **Interfacce:**
+  - Produce: `f()`
+- **Requisiti:** REQ-0001
+"""
+
+GOOD_REPORT = """# Report
+
+## Stato
+DONE
+
+## File toccati
+- src/a.py
+
+## Test
+python -m pytest: 3 passati
+
+## Scostamenti dal piano
+{drift}
+
+## Decisioni
+Nessuna
+
+## Dubbi
+Nessuno
+"""
+
+
+def _codes(details):
+    return [d.code for d in details]
+
+
+def _errors(details):
+    return [d.code for d in details if d.severity == "error"]
+
+
+def _git(repo, *args):
+    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+@pytest.fixture
+def repo(project_root):
+    if shutil.which("git") is None:
+        pytest.skip("git non installato")
+    _git(project_root, "init", "-q")
+    _git(project_root, "config", "user.name", "Test")
+    _git(project_root, "config", "user.email", "t@example.com")
+    _git(project_root, "config", "commit.gpgsign", "false")
+    (project_root / "README.md").write_text("x\n", encoding="utf-8")
+    _git(project_root, "add", "-A")
+    _git(project_root, "commit", "-q", "-m", "base")
+    waves = project_root / "docs" / "waves"
+    waves.mkdir(parents=True)
+    (waves / "wave-01-x.md").write_text(WAVE, encoding="utf-8")
+    return project_root
+
+
+def _commit_changes(repo):
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / "src").mkdir()
+    (repo / "src" / "a.py").write_text("a\n", encoding="utf-8")
+    (repo / "src" / "b.py").write_text("b\n", encoding="utf-8")
+    (repo / ".team-memory" / "stato").mkdir(parents=True)
+    (repo / ".team-memory" / "stato" / "x.md").write_text("m\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "work")
+    return base, _git(repo, "rev-parse", "HEAD")
+
+
+def test_drift(repo):
+    base, head = _commit_changes(repo)
+    extra, details = devtrack.drift(repo, "W01-T01", base, head)
+    found = {(d.code, d.where) for d in details}
+    assert found == {("UNDECLARED_FILE", "src/b.py"),
+                     ("DECLARED_NOT_TOUCHED", "tests/test_a.py")}
+    assert {d.code: d.severity for d in details} == {
+        "UNDECLARED_FILE": "error", "DECLARED_NOT_TOUCHED": "warning"}
+    assert extra["undeclared"] == ["src/b.py"]
+    assert extra["untouched"] == ["tests/test_a.py"]
+    assert extra["declared"] == ["src/a.py", "tests/test_a.py"]
+    assert extra["changed"] == [".team-memory/stato/x.md", "docs/waves/wave-01-x.md",
+                                "src/a.py", "src/b.py"]
+
+
+def test_drift_cli(repo, run_script):
+    base, head = _commit_changes(repo)
+    code, out = run_script(DRIFT, "--task", "W01-T01", "--base", base, "--head", head)
+    assert code == 1 and out["status"] == "fail"
+    assert out["undeclared"] == ["src/b.py"]
+    code, out = run_script(DRIFT, "--task", "W01-T01", "--base", "HEAD", "--head", "HEAD")
+    assert code == 0 and out["untouched"] == ["src/a.py", "tests/test_a.py"]
+
+
+def test_drift_odd_file_names(repo):
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / "src").mkdir()
+    (repo / "src" / "perché è.py").write_text("a\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "odd")
+    _, details = devtrack.drift(repo, "W01-T01", base, "HEAD")
+    assert ("UNDECLARED_FILE", "src/perché è.py") in {(d.code, d.where) for d in details}
+
+
+@pytest.mark.parametrize("bad", ["HEAD;rm", "a..b", "-x", "--output=x", "", "a b", "x" * 101,
+                                 "../x", "a/../b"])
+def test_drift_refs(bad, project_root, monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("git non va chiamato")
+    monkeypatch.setattr(tools, "run", boom)
+    with pytest.raises(AvtError) as exc:
+        devtrack.drift(project_root, "W01-T01", bad, "HEAD")
+    assert exc.value.code == "ARGS_INVALID"
+    with pytest.raises(AvtError) as exc:
+        devtrack.drift(project_root, "W01-T01", "HEAD", bad)
+    assert exc.value.code == "ARGS_INVALID"
+
+
+def test_drift_refs_cli(project_root, run_script):
+    for bad in ("HEAD;rm", "a..b"):
+        code, out = run_script(DRIFT, "--task", "W01-T01", "--base", bad, "--head", "HEAD")
+        assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+    code, out = run_script(DRIFT, "--task", "W01-T01", "--base=-x", "--head", "HEAD")
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+    code, out = run_script(DRIFT, "--task", "../W01", "--base", "HEAD", "--head", "HEAD")
+    assert code == 2 and out["details"][0]["code"] == "TASK_ID_INVALID"
+
+
+def test_drift_unknown_task_and_missing_git(repo, monkeypatch):
+    with pytest.raises(AvtError) as exc:
+        devtrack.drift(repo, "W01-T09", "HEAD", "HEAD")
+    assert exc.value.code == "TASK_NOT_FOUND" and exc.value.status == "fail"
+    missing = tools.ToolRun("git", ["git"], None, "", "", False, False, True, 0)
+    monkeypatch.setattr(tools, "run", lambda *a, **k: missing)
+    with pytest.raises(AvtError) as exc:
+        devtrack.drift(repo, "W01-T01", "HEAD", "HEAD")
+    assert exc.value.code == "TOOL_NOT_INSTALLED" and exc.value.status == "not_run"
+
+
+def test_drift_bad_revision_is_error(repo):
+    with pytest.raises(AvtError) as exc:
+        devtrack.drift(repo, "W01-T01", "deadbeefdeadbeef", "HEAD")
+    assert exc.value.code == "GIT_FAILED"
+
+
+def _write_report(root, text, name="W01-T01.report.md"):
+    folder = root / ".team-memory" / "stato" / "wave"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _ledger(root, base, head):
+    ledger.start(root, "W01-T01", "BackendEngineer", "sonnet", ["src/a.py"], base=base)
+    ledger.finish(root, "W01-T01", "DONE", commits=f"{base}..{head}")
+
+
+def test_report_sections(project_root):
+    path = _write_report(project_root, GOOD_REPORT.format(drift="Nessuno"), "r.md")
+    assert [d for d in devtrack.check_report(project_root, path) if d.severity == "error"] == []
+    no_test = GOOD_REPORT.format(drift="Nessuno").replace(
+        "## Test\npython -m pytest: 3 passati\n\n", "")
+    path = _write_report(project_root, no_test, "r.md")
+    details = devtrack.check_report(project_root, path)
+    assert _errors(details) == ["SECTION_MISSING"] and "Test" in details[0].message
+    text = GOOD_REPORT.format(drift="Nessuno").replace("## Decisioni", "## XX").replace(
+        "## Dubbi", "## Decisioni").replace("## XX", "## Dubbi")
+    path = _write_report(project_root, text, "r.md")
+    assert _errors(devtrack.check_report(project_root, path)) == ["SECTION_ORDER"]
+
+
+def test_report_status(project_root):
+    base = GOOD_REPORT.format(drift="Nessuno")
+    path = _write_report(project_root, base.replace("DONE\n", "Stato: fatto\n", 1), "r.md")
+    assert _errors(devtrack.check_report(project_root, path)) == ["STATUS_INVALID"]
+    for ok in ("Stato: DONE_WITH_CONCERNS", "BLOCKED", "**NEEDS_CONTEXT**"):
+        path = _write_report(project_root, base.replace("DONE\n", ok + "\n", 1), "r.md")
+        assert "STATUS_INVALID" not in _errors(devtrack.check_report(project_root, path)), ok
+    path = _write_report(project_root, base.replace("DONE\n", "DONE_X\n", 1), "r.md")
+    assert _errors(devtrack.check_report(project_root, path)) == ["STATUS_INVALID"]
+
+
+def test_report_headings_in_code_fence_ignored(project_root):
+    text = GOOD_REPORT.format(drift="Nessuno").replace("## Dubbi\nNessuno\n", "```\n## Dubbi\n```\n")
+    path = _write_report(project_root, text, "r.md")
+    assert _errors(devtrack.check_report(project_root, path)) == ["SECTION_MISSING"]
+
+
+def test_report_drift(repo):
+    base, head = _commit_changes(repo)
+    _ledger(repo, base, head)
+    path = _write_report(repo, GOOD_REPORT.format(drift="Nessuno"))
+    details = devtrack.check_report(repo, path)
+    assert [(d.code, d.severity, d.where) for d in details] == [
+        ("DRIFT_NOT_EXPLAINED", "error", "src/b.py")]
+    for form in ("- `src/b.py`: serviva un helper", "src\\b.py per un helper",
+                 "* src/b.py", "./src/b.py perche si", "Toccato src/b.py."):
+        path = _write_report(repo, GOOD_REPORT.format(drift=form))
+        assert devtrack.check_report(repo, path) == [], form
+    for form in ("- `src/b.pyc`", "- `other/src/b.py`", "- `xsrc/b.py`", "- src/b.py.bak"):
+        path = _write_report(repo, GOOD_REPORT.format(drift=form))
+        assert _codes(devtrack.check_report(repo, path)) == ["DRIFT_NOT_EXPLAINED"], form
+
+
+def test_report_drift_not_checked(repo):
+    path = _write_report(repo, GOOD_REPORT.format(drift="Nessuno"))
+    details = devtrack.check_report(repo, path)
+    assert [(d.code, d.severity) for d in details] == [("DRIFT_NOT_CHECKED", "warning")]
+    ledger.start(repo, "W01-T01", "BackendEngineer", "sonnet", ["src/a.py"],
+                 base=_git(repo, "rev-parse", "HEAD"))
+    assert _codes(devtrack.check_report(repo, path)) == ["DRIFT_NOT_CHECKED"]
+    other = _write_report(repo, GOOD_REPORT.format(drift="Nessuno"), "notes.md")
+    assert _codes(devtrack.check_report(repo, other)) == ["DRIFT_NOT_CHECKED"]
+
+
+def test_report_file_problems(project_root, tmp_path):
+    assert _codes(devtrack.check_report(project_root, project_root / "no.md")) == [
+        "REPORT_NOT_FOUND"]
+    outside = tmp_path / "out.md"
+    outside.write_text("x", encoding="utf-8")
+    assert _codes(devtrack.check_report(project_root, outside)) == ["REPORT_OUTSIDE_ROOT"]
+    big = project_root / "big.md"
+    big.write_bytes(b"a" * (5 * 1024 * 1024 + 1))
+    assert _codes(devtrack.check_report(project_root, big)) == ["INPUT_TOO_LARGE"]
+
+
+def test_report_check_cli(repo, run_script):
+    base, head = _commit_changes(repo)
+    _ledger(repo, base, head)
+    path = _write_report(repo, GOOD_REPORT.format(drift="Nessuno"))
+    code, out = run_script(REPORT, str(path))
+    assert code == 1 and out["details"][0]["code"] == "DRIFT_NOT_EXPLAINED"
+    path = _write_report(repo, GOOD_REPORT.format(drift="- `src/b.py` helper"))
+    code, out = run_script(REPORT, str(path))
+    assert code == 0 and out["status"] == "pass"
+    code, out = run_script(REPORT, "stato/wave/W01-T01.report.md")
+    assert code == 1 and out["details"][0]["code"] == "REPORT_NOT_FOUND"
