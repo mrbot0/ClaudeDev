@@ -1,3 +1,5 @@
+import os
+import subprocess
 import time
 
 import pytest
@@ -216,3 +218,95 @@ def test_induction_script(run_script, project_root):
     (project_root / "grande.md").write_bytes(b"x" * (5 * 1024 * 1024 + 1))
     code, out = run_script(INDUCTION, "--root", str(project_root), "grande.md")
     assert code == 1 and out["details"][0]["code"] == "INPUT_TOO_LARGE"
+
+
+# ---------------------------------------------------------------- fix round 1
+
+@pytest.mark.parametrize("complexity", ["O(n log(n))", "O(log(n))", "O(1)", "tempo O(n^2)"])
+def test_big_o_nested_parentheses(complexity):
+    text = GOOD.replace("O(n log n) tempo, O(n) spazio", complexity)
+    assert guardrails.check_induction(text) == []
+
+
+def test_big_o_unclosed_is_bounded():
+    text = "## Induzione\n- Invariante: a\n- Caso base: b\n- Passo: c\n- Complessità: " \
+        + "O(" * 5000 + "\n"
+    start = time.perf_counter()
+    details = guardrails.check_induction(text)
+    assert time.perf_counter() - start < 5
+    assert _codes(details) == ["COMPLEXITY_MISSING"]
+
+
+def test_many_custom_structures_are_bounded():
+    diff = _diff("src/a.py", ["class Heap:"] * 5000 + [f"class X{i}Base(ABC):" for i in range(300)])
+    extra, details = guardrails.check_diff(diff, None, PARAMS)
+    assert extra["custom_structures"] == 5000 and extra["abstractions"] == 300
+    assert len(extra["abstraction_names"]) == guardrails.MAX_NAMES
+    assert len(details) <= 1002
+    assert "DETAILS_TRUNCATED" in _codes(details) and "TOO_MANY_ABSTRACTIONS" in _codes(details)
+
+
+def test_absolute_path_under_root_rejects_links(project_root):
+    target = project_root / "real"
+    target.mkdir()
+    (target / "d.diff").write_text(_diff("a.py", ["x"]), encoding="utf-8")
+    try:
+        (project_root / "link").symlink_to(target, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        junction = subprocess.run(["cmd", "/c", "mklink", "/J", str(project_root / "link"),
+                                   str(target)], capture_output=True) if os.name == "nt" else None
+        if junction is None or junction.returncode != 0:
+            pytest.skip("collegamenti non creabili")
+    with pytest.raises(AvtError) as exc:
+        guardrails.read_input(project_root, str(project_root / "link" / "d.diff"), "Diff", "X")
+    assert exc.value.code == "INPUT_UNREADABLE"
+    assert guardrails.read_input(project_root, str(target / "d.diff"), "Diff", "X")
+
+
+@pytest.mark.parametrize("line", ["class Foo:  # not an ABC", "class Foo(Base):  # Protocol",
+                                  "class Foo {  // implements ABC"])
+def test_base_keywords_in_comments_do_not_count(line):
+    assert guardrails.check_diff(_diff("a.py", [line]), None, PARAMS)[0]["abstractions"] == 0
+
+
+@pytest.mark.parametrize("line", ["class Foo(Base, ABC):", "class Foo(abc.ABC):  # x",
+                                  "class Foo implements Protocol {"])
+def test_base_keywords_in_base_list_count(line):
+    assert guardrails.check_diff(_diff("a.py", [line]), None, PARAMS)[0]["abstractions"] == 1
+
+
+def test_low_gain_message_does_not_claim_a_measure():
+    diff = _diff("a.py", ["@cache"] + ["x"] * 9)
+    message = guardrails.check_diff(diff, 5, PARAMS)[1][0].message
+    assert "guadagno non dimostrato" in message and "atteso sotto" not in message
+
+
+@pytest.mark.parametrize("old,new", [
+    ("- Invariante:", "1. **Invariante**:"), ("- Passo:", "2) Passo:"),
+    ("- Complessità:", "- Complessita:"), ("- Complessità:", "**Complessità:**")])
+def test_induction_label_variants(old, new):
+    assert guardrails.check_induction(GOOD.replace(old, new)) == []
+
+
+def test_induction_nfd_input():
+    import unicodedata
+    assert guardrails.check_induction(unicodedata.normalize("NFD", GOOD)) == []
+
+
+def test_induction_h3_and_fences():
+    assert guardrails.check_induction(GOOD.replace("## Induzione", "### Induzione")) == []
+    fenced = "```\n## Induzione\n```\n" + GOOD.replace("## Induzione", "## Note")
+    assert len(guardrails.check_induction(fenced)) == 2
+    inner = GOOD.replace("- Passo:", "```\n## Titolo finto\n```\n- Passo:")
+    assert guardrails.check_induction(inner) == []
+    sub = GOOD.replace("- Passo:", "#### Dettaglio\n- Passo:")
+    assert guardrails.check_induction(sub) == []
+
+
+def test_complexity_label_absent_says_so():
+    text = GOOD.replace("- Complessità: O(n log n) tempo, O(n) spazio\n", "")
+    message = guardrails.check_induction(text)[0].message
+    assert _codes(guardrails.check_induction(text)) == ["COMPLEXITY_MISSING"]
+    assert "etichetta" in message and "notazione" not in message
+    no_o = guardrails.check_induction(GOOD.replace("O(n log n) tempo, O(n) spazio", "veloce"))
+    assert "notazione" in no_o[0].message
