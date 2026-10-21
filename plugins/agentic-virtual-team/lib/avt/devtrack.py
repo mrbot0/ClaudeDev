@@ -56,7 +56,7 @@ def _norm(path: str) -> str:
 
 def _git_changed(root: Path, base: str, head: str) -> list[str]:
     run = tools.run(["git", "-c", "core.quotepath=off", "diff", "--name-only", "--no-renames",
-                     "-z", base, head, "--"], root, GIT_TIMEOUT_S)
+                     "--relative", "-z", base, head, "--"], root, GIT_TIMEOUT_S)
     if run.missing:
         raise AvtError("TOOL_NOT_INSTALLED", "git non e installato", status="not_run")
     if run.timed_out:
@@ -78,6 +78,14 @@ def drift(root: Path, task: str, base: str, head: str) -> tuple[dict, list[Detai
     `UNDECLARED_FILE` (errore) per ogni cambiato non dichiarato, salvo sotto `.team-memory/` e
     `docs/waves/`; `DECLARED_NOT_TOUCHED` (avviso) per ogni dichiarato non cambiato. Un
     dichiarato che finisce con `/` vale come cartella."""
+    extra, details, _ = _drift_full(root, task, base, head)
+    return extra, cap_details(details)
+
+
+def _drift_full(root: Path, task: str, base: str, head: str
+                ) -> tuple[dict, list[Detail], list[str]]:
+    """Come `drift`, ma senza tetto sui dettagli; il terzo valore e l'elenco intero dei non
+    dichiarati."""
     root = Path(root)
     check_ref(base)
     check_ref(head)
@@ -106,7 +114,7 @@ def drift(root: Path, task: str, base: str, head: str) -> tuple[dict, list[Detai
                 for p in untouched]
     extra = {"changed": changed[:MAX_LISTED], "declared": declared[:MAX_LISTED],
              "undeclared": undeclared[:MAX_LISTED], "untouched": untouched[:MAX_LISTED]}
-    return extra, cap_details(details)
+    return extra, details, undeclared
 
 
 # ---------------------------------------------------------------- report
@@ -183,22 +191,29 @@ def _mentions(section_text: str, path: str) -> bool:
 
 
 def _ledger_range(root: Path, task: str) -> tuple[str, str]:
-    """(base, head) dal registro: ultimo `start` con `base=` e ultimo `finish` con `commits=`."""
-    base = head = None
+    """(base, head) della stessa esecuzione: l'ultimo `finish` con `commits=` e l'ultimo `start`
+    che lo precede (con `base=`)."""
+    base: str | None = None
+    pair: tuple[str | None, str] | None = None
     for row in ledger.read(root, ledger.wave_of(task)):
         if row["task"] != task:
             continue
-        for field in row["fields"]:
-            if row["event"] == "start" and _BASE.match(field):
-                base = _BASE.match(field).group(1)
-            elif row["event"] == "finish" and _COMMITS.match(field):
+        if row["event"] == "start":
+            base = next((m.group(1) for m in map(_BASE.match, row["fields"]) if m), None)
+        elif row["event"] == "finish":
+            for field in row["fields"]:
                 m = _COMMITS.match(field)
-                head = m.group(2) or m.group(1)
-    if base is None:
-        raise AvtError("DRIFT_BASE_MISSING", f"nel registro manca la base di {task}")
-    if head is None:
+                if m:
+                    pair = (base, m.group(2) or m.group(1))
+    if pair is None:
         raise AvtError("DRIFT_COMMITS_MISSING", f"nel registro mancano i commit di {task}")
-    return base, head
+    if pair[0] is None:
+        raise AvtError("DRIFT_BASE_MISSING", f"nel registro manca la base di {task}")
+    return pair[0], pair[1]
+
+
+_CANNOT_KNOW = {"REPORT_NAME", "DRIFT_BASE_MISSING", "DRIFT_COMMITS_MISSING",
+                "TOOL_NOT_INSTALLED"}
 
 
 def _drift_details(root: Path, path: Path, drift_text: str) -> list[Detail]:
@@ -208,15 +223,18 @@ def _drift_details(root: Path, path: Path, drift_text: str) -> list[Detail]:
             raise AvtError("REPORT_NAME", "il nome del file non e <task>.report.md")
         task = match.group(1)
         base, head = _ledger_range(root, task)
-        _, found = drift(root, task, base, head)
+        _, _, undeclared = _drift_full(root, task, base, head)
     except AvtError as exc:
-        return [Detail("DRIFT_NOT_CHECKED", "warning",
-                       f"Scostamenti non verificati ({exc.code}): {clip(exc.message)}")]
+        if exc.code in _CANNOT_KNOW:
+            return [Detail("DRIFT_NOT_CHECKED", "warning",
+                           f"Scostamenti non verificati ({exc.code}): {clip(exc.message)}")]
+        return [Detail("DRIFT_CHECK_FAILED", "error",
+                       f"Controllo degli scostamenti non riuscito ({exc.code}): "
+                       f"{clip(exc.message)}")]
     return [Detail("DRIFT_NOT_EXPLAINED", "error",
                    "File non dichiarato dal task e non spiegato in 'Scostamenti dal piano'",
-                   d.where)
-            for d in found
-            if d.code == "UNDECLARED_FILE" and not _mentions(drift_text, d.where or "")]
+                   clip(p))
+            for p in undeclared if not _mentions(drift_text, p)]
 
 
 def check_report(root: Path, path: Path) -> list[Detail]:
@@ -239,9 +257,9 @@ def check_report(root: Path, path: Path) -> list[Detail]:
                               "Sezioni nell'ordine sbagliato (atteso: "
                               + ", ".join(REPORT_SECTIONS) + ")"))
     state = found.get(_normalize_title("Stato"))
-    if state is not None and not _STATUS.search(state[1]):
+    if state is not None and len(_STATUS.findall(state[1])) != 1:
         details.append(Detail("STATUS_INVALID", "error",
-                              "Stato non valido: atteso uno tra " + ", ".join(REPORT_STATUSES)))
+                              "Stato non valido: atteso uno solo tra " + ", ".join(REPORT_STATUSES)))
     drift_section = found.get(_normalize_title(_DRIFT_SECTION))
     candidate = Path(path) if Path(path).is_absolute() else root / path
     details += _drift_details(root, candidate, drift_section[1] if drift_section else "")

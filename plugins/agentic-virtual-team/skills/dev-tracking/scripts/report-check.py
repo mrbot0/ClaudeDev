@@ -17,6 +17,9 @@ def handler(args) -> Result:
     root = paths.project_root(args.root)
     details = devtrack.check_report(root, Path(args.file))
     errors = sum(1 for d in details if d.severity == "error")
+    if any(d.code == "DRIFT_CHECK_FAILED" for d in details):
+        return Result(TOOL, VERSION, Status.ERROR,
+                      f"Controllo degli scostamenti non riuscito ({errors} problemi)", details)
     if errors:
         return Result(TOOL, VERSION, Status.FAIL, f"Report non valido: {errors} problemi",
                       details)

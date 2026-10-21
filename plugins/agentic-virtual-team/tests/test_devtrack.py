@@ -256,3 +256,92 @@ def test_report_check_cli(repo, run_script):
     assert code == 0 and out["status"] == "pass"
     code, out = run_script(REPORT, "stato/wave/W01-T01.report.md")
     assert code == 1 and out["details"][0]["code"] == "REPORT_NOT_FOUND"
+
+
+def test_report_drift_check_failed_is_error(repo, run_script):
+    ledger.start(repo, "W01-T01", "BackendEngineer", "sonnet", ["src/a.py"],
+                 base="deadbeefdeadbeef")
+    ledger.finish(repo, "W01-T01", "DONE", commits="deadbeefdeadbeef..cafebabecafebabe")
+    text = GOOD_REPORT.format(drift="Nessuno").replace("## Test\npython -m pytest: 3 passati\n\n", "")
+    path = _write_report(repo, text)
+    details = devtrack.check_report(repo, path)
+    assert sorted(_errors(details)) == ["DRIFT_CHECK_FAILED", "SECTION_MISSING"]
+    code, out = run_script(REPORT, str(path))
+    assert code == 2 and out["status"] == "error"
+    assert {"DRIFT_CHECK_FAILED", "SECTION_MISSING"} <= {d["code"] for d in out["details"]}
+
+
+def test_report_drift_git_missing_is_warning(repo, monkeypatch):
+    base, head = _commit_changes(repo)
+    _ledger(repo, base, head)
+    missing = tools.ToolRun("git", ["git"], None, "", "", False, False, True, 0)
+    monkeypatch.setattr(tools, "run", lambda *a, **k: missing)
+    path = _write_report(repo, GOOD_REPORT.format(drift="Nessuno"))
+    assert [(d.code, d.severity) for d in devtrack.check_report(repo, path)] == [
+        ("DRIFT_NOT_CHECKED", "warning")]
+
+
+def test_drift_project_in_repo_subfolder(tmp_path, monkeypatch):
+    if shutil.which("git") is None:
+        pytest.skip("git non installato")
+    proj = tmp_path / "repo" / "app"
+    (proj / "docs" / "waves").mkdir(parents=True)
+    (proj / "docs" / "waves" / "wave-01-x.md").write_text(WAVE, encoding="utf-8")
+    top = tmp_path / "repo"
+    _git(top, "init", "-q")
+    _git(top, "config", "user.name", "Test")
+    _git(top, "config", "user.email", "t@example.com")
+    _git(top, "config", "commit.gpgsign", "false")
+    (top / "README.md").write_text("x\n", encoding="utf-8")
+    _git(top, "add", "-A")
+    _git(top, "commit", "-q", "-m", "base")
+    base = _git(top, "rev-parse", "HEAD")
+    (proj / "src").mkdir()
+    (proj / "src" / "a.py").write_text("a\n", encoding="utf-8")
+    (top / "outside.py").write_text("o\n", encoding="utf-8")
+    _git(top, "add", "-A")
+    _git(top, "commit", "-q", "-m", "work")
+    extra, details = devtrack.drift(proj, "W01-T01", base, "HEAD")
+    assert extra["changed"] == ["src/a.py"]
+    assert extra["undeclared"] == []
+    assert [d.where for d in details] == ["tests/test_a.py"]
+
+
+def test_report_explanations_checked_beyond_the_cap(repo):
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / "gen").mkdir()
+    names = [f"gen/f{i}.py" for i in range(1005)]
+    for n in names:
+        (repo / n).write_text("x\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "many")
+    _ledger(repo, base, _git(repo, "rev-parse", "HEAD"))
+    listing = "\n".join(f"- {n}" for n in names[:-1])
+    path = _write_report(repo, GOOD_REPORT.format(drift=listing))
+    details = devtrack.check_report(repo, path)
+    assert [(d.code, d.where) for d in details if d.severity == "error"] == [
+        ("DRIFT_NOT_EXPLAINED", names[-1])]
+    path = _write_report(repo, GOOD_REPORT.format(drift=listing + "\n- " + names[-1]))
+    assert _errors(devtrack.check_report(repo, path)) == []
+
+
+def test_ledger_range_pairs_start_with_its_finish(repo):
+    first = _git(repo, "rev-parse", "HEAD")
+    ledger.start(repo, "W01-T01", "BackendEngineer", "sonnet", ["a"], base=first)
+    ledger.finish(repo, "W01-T01", "DONE", commits=f"{first}..{first}")
+    ledger.start(repo, "W01-T01", "BackendEngineer", "sonnet", ["a"])  # senza base
+    ledger.finish(repo, "W01-T01", "DONE", commits=f"{first}..{first}")
+    with pytest.raises(AvtError) as exc:
+        devtrack._ledger_range(repo, "W01-T01")
+    assert exc.value.code == "DRIFT_BASE_MISSING"
+    second = "a" * 7
+    ledger.start(repo, "W01-T01", "BackendEngineer", "sonnet", ["a"], base=second)
+    ledger.finish(repo, "W01-T01", "DONE", commits=f"{second}..{first}")
+    assert devtrack._ledger_range(repo, "W01-T01") == (second, first)
+
+
+@pytest.mark.parametrize("state", ["DONE | BLOCKED", "DONE BLOCKED", "DONE\nDONE_WITH_CONCERNS"])
+def test_report_status_must_be_single(project_root, state):
+    text = GOOD_REPORT.format(drift="Nessuno").replace("DONE\n", state + "\n", 1)
+    path = _write_report(project_root, text, "r.md")
+    assert _errors(devtrack.check_report(project_root, path)) == ["STATUS_INVALID"]

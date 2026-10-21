@@ -92,9 +92,10 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/dev-tracking/scripts/report-check.py" --roo
 ```
 
 - `SECTION_MISSING` e `SECTION_ORDER`: manca una sezione `## ` o le sezioni non sono nell'ordine sopra.
-- `STATUS_INVALID`: la sezione `Stato` non contiene uno tra `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED`.
+- `STATUS_INVALID`: la sezione `Stato` non contiene esattamente uno tra `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED`.
 - `DRIFT_NOT_EXPLAINED`: un `UNDECLARED_FILE` il cui percorso non compare nella sezione `Scostamenti dal piano`. Conta come spiegazione il percorso scritto in qualunque forma (testo semplice, tra apici inversi, in un elenco, anche con `\`), meglio se seguito dal motivo.
-- `DRIFT_NOT_CHECKED` (avviso): il controllo degli scostamenti non è stato possibile. Succede se il file non si chiama `<ID-task>.report.md` o se il registro della wave non ha per il task un `start` con `--base` e un `finish` con `--commits`; il resto del report si controlla lo stesso. Non vale come controllo fatto.
+- `DRIFT_CHECK_FAILED` (errore, stato `error`): il confronto con git è fallito (riferimento sconosciuto, non è un repository, tempo scaduto, wave o registro illeggibili). Correggi la causa; non vale come controllo fatto.
+- `DRIFT_NOT_CHECKED` (avviso): il controllo degli scostamenti non è stato possibile. Succede se il file non si chiama `<ID-task>.report.md` o se il registro della wave non ha per il task un `start` con `--base` e un `finish` con `--commits` (o se `git` manca); il resto del report si controlla lo stesso. Non vale come controllo fatto.
 
 ## Chiudere
 
@@ -123,6 +124,6 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/dev-tracking/scripts/progress.py" --root "$
 | `progress.py finish --task T --status S [--commits A..B] [--tests N/M]` | chiude il task | `TASK_NOT_STARTED` |
 | `progress.py now` | lavori in corso | `STALE_WORK` (avviso) |
 | `plan-drift.py --task T --base SHA --head SHA` | file toccati contro file dichiarati | `UNDECLARED_FILE`, `DECLARED_NOT_TOUCHED` |
-| `report-check.py <report.md>` | sezioni, stato e scostamenti spiegati | `SECTION_MISSING`, `SECTION_ORDER`, `STATUS_INVALID`, `DRIFT_NOT_EXPLAINED`, `DRIFT_NOT_CHECKED` (avviso) |
+| `report-check.py <report.md>` | sezioni, stato e scostamenti spiegati | `SECTION_MISSING`, `SECTION_ORDER`, `STATUS_INVALID`, `DRIFT_NOT_EXPLAINED`, `DRIFT_CHECK_FAILED`, `DRIFT_NOT_CHECKED` (avviso) |
 
 Se uno script restituisce `not_run` o `error` (per esempio `git` assente), dichiaralo nel report e fai il controllo a mano: non è mai un successo.
