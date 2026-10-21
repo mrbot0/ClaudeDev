@@ -14,7 +14,7 @@ from .locking import atomic_write_text, file_lock
 from .options import MAX_NODES, count_nodes, load_yaml, parse_yaml_map
 from .requirements import MAX_INPUT_BYTES
 from .result import Detail
-from .text import MAX_DETAILS, clip
+from .text import MAX_DETAILS, cap_details, clip
 
 BLOCKING_SEVERITIES = ("critical", "important")
 MAX_LISTED = 1000
@@ -196,6 +196,8 @@ def _read_stored(path: Path) -> tuple[dict, str]:
         meta, body = read_entry(path)
     except (OSError, UnicodeError) as exc:
         raise AvtError("FINDING_INVALID", f"{path.name}: illeggibile ({exc})") from None
+    except RecursionError:
+        raise AvtError("FINDING_INVALID", f"{path.name}: annidamento YAML troppo profondo") from None
     except AvtError as exc:
         if exc.code == "INPUT_TOO_LARGE":
             raise
@@ -258,7 +260,9 @@ def _summary(meta: dict) -> dict:
 
 
 class _Skips:
-    """Gli avvisi `FINDING_SKIPPED`: se ne tengono al massimo `MAX_DETAILS`, si conta il vero numero."""
+    """Avvisi `FINDING_SKIPPED`: i dettagli passano da `cap_details`; si tiene a parte il
+    numero vero dei file saltati (`cap_details` lo mette solo nel testo del riepilogo) e non si
+    costruiscono più di `MAX_DETAILS + 1` avvisi, così la memoria non cresce con l'input."""
 
     def __init__(self):
         self.count = 0
@@ -266,17 +270,18 @@ class _Skips:
 
     def add(self, name: str, reason: str) -> None:
         self.count += 1
-        if len(self._kept) < MAX_DETAILS:
+        if len(self._kept) <= MAX_DETAILS:
             self._kept.append(Detail("FINDING_SKIPPED", "warning",
                                      f"Rilievo saltato: {clip(reason, 300)}", name))
 
     def details(self) -> list[Detail]:
-        if self.count <= len(self._kept):
-            return list(self._kept)
-        return self._kept + [Detail(
-            "DETAILS_TRUNCATED", "warning",
-            f"Mostrati {len(self._kept)} avvisi su {self.count}: "
-            f"{self.count - len(self._kept)} omessi")]
+        out = cap_details(self._kept)
+        if self.count > len(self._kept):  # il riepilogo di cap_details conta solo quelli tenuti
+            out = out[:MAX_DETAILS] + [Detail(
+                "DETAILS_TRUNCATED", "warning",
+                f"Mostrati {MAX_DETAILS} avvisi su {self.count}: "
+                f"{self.count - MAX_DETAILS} omessi")]
+        return out
 
 
 def _finding_files(folder: Path) -> list[Path]:
