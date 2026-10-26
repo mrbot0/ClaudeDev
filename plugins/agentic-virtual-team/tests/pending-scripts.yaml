@@ -5,7 +5,5 @@ skills/playwright-testing/scripts/pw-flaky.py: 1C-4
 skills/playwright-testing/scripts/pw-lint.py: 1C-4
 skills/playwright-testing/scripts/pw-trace-summary.py: 1C-4
 skills/review-best-practices/scripts/practice-rule.py: 1C-4
-skills/practice-brief/scripts/practice-brief.py: 1C-4
-skills/practice-brief/scripts/brief-size.py: 1C-4
 skills/review-security-sast/scripts/semgrep-adapter.py: 1C-4
 skills/review-security-sast/scripts/gitleaks-adapter.py: 1C-4

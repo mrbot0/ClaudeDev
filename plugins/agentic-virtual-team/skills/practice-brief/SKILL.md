@@ -15,8 +15,9 @@ All'inizio di ogni wave, prima che gli sviluppatori comincino, quando sei `BestP
 
 Per ogni linguaggio e framework dei task della wave, un file `stato/wave/<W>-buone-pratiche-<linguaggio>.md` con:
 
-1. **Pratiche pertinenti** del catalogo (`conoscenza/buone-pratiche/`, voci `BPR`): scelte per linguaggio, framework e tag dei task (per esempio `pagamenti`, `async`). Per ognuna: ID, regola in una riga, un esempio giusto e uno sbagliato, brevi.
-2. **Lezioni attive** collegate (`LES-n`), una riga ciascuna.
+1. **Pratiche pertinenti** del catalogo (voci `BPR`): quelle il cui `applies_to` contiene il linguaggio o un framework di `stack.frameworks` di `project.yaml`, ordinate per `severity` (`critical`, `important`, `minor`) poi per ID. Per ognuna: `### BPR-n — titolo`, gravità, motivo, un esempio giusto e uno sbagliato in blocchi di codice (al massimo 2000 caratteri ciascuno).
+   Il catalogo è `.team-memory/conoscenza/buone-pratiche/BPR-*.md` del progetto, poi `buone-pratiche/BPR-*.md` della memoria generale (`~/.claude/team-memory`): a parità di ID vince il progetto. Le voci illeggibili, troppo grandi (oltre 5 MB) o collegamenti si saltano con un avviso.
+2. **Lezioni attive** collegate (`LES-n`), una riga ciascuna, nella sezione `## Lezioni collegate`: quelle con il linguaggio tra i `tags`.
 3. **Convenzioni del progetto**, dal `codebase_fingerprinter` del contesto.
 
 Lunghezza massima: `practice_brief.max_lines` (80 di default, da `calibrazione/parametri.yaml`). Il brief si tiene davvero in memoria solo se è breve: se supera il limite, togli le pratiche meno pertinenti, non gli esempi delle più importanti.
@@ -30,13 +31,14 @@ Lunghezza massima: `practice_brief.max_lines` (80 di default, da `calibrazione/p
 python "${CLAUDE_PLUGIN_ROOT}/skills/practice-brief/scripts/practice-brief.py" --root "${CLAUDE_PROJECT_DIR}" --wave <W> --lang <linguaggio>
 ```
 
+   - `--wave` è un ID `Wnn`, `--lang` un nome `[a-z0-9+#-]` di 1-30 caratteri (`python`, `typescript`, `c++`); altrimenti `ARGS_INVALID`. Wave inesistente → `WAVE_NOT_FOUND`. Lo script aggiunge la riga dei task della wave con file di quel linguaggio; le convenzioni del progetto le aggiungi tu.
    - `NO_PRACTICES_FOR_LANG` è un avviso: nel catalogo non c'è nulla per quel linguaggio. Il brief contiene allora solo lezioni e convenzioni, e lo scrivi nel `summary`.
    - `CATALOG_MISSING`: il catalogo non esiste. Non inventare pratiche: chiudi con `NEEDS_CONTEXT` indicando che serve il catalogo (lo cura `KnowledgeCurator`; le pratiche di un progetto nuovo partono dalle guide ufficiali del linguaggio).
 
 3. Controlla la lunghezza:
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/skills/practice-brief/scripts/brief-size.py" --root "${CLAUDE_PROJECT_DIR}" --file stato/wave/<W>-buone-pratiche-<linguaggio>.md
+python "${CLAUDE_PLUGIN_ROOT}/skills/practice-brief/scripts/brief-size.py" --root "${CLAUDE_PROJECT_DIR}" --file .team-memory/stato/wave/<W>-buone-pratiche-<linguaggio>.md
 ```
 
    `BRIEF_TOO_LONG`: riduci e ripeti. Non consegni un brief oltre il limite.
@@ -58,7 +60,7 @@ Se il linguaggio di un task non è deducibile dal file della wave, non indovinar
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `practice-brief.py --wave W --lang L` | seleziona dal catalogo le pratiche per linguaggio, framework e tag dei task e scrive il brief | `NO_PRACTICES_FOR_LANG` (avviso), `CATALOG_MISSING` |
-| `brief-size.py --file F` | verifica la lunghezza rispetto a `practice_brief.max_lines` | `BRIEF_TOO_LONG` |
+| `practice-brief.py --wave W --lang L` | seleziona dal catalogo le pratiche per linguaggio e framework e scrive `stato/wave/<W>-buone-pratiche-<L>.md`; uscita `file`, `practices` | `NO_PRACTICES_FOR_LANG` (avviso), `CATALOG_MISSING` (`fail`), `WAVE_NOT_FOUND`, `ARGS_INVALID`, avvisi `PRACTICE_UNREADABLE`, `PRACTICE_INVALID`, `INPUT_TOO_LARGE`, `PRACTICES_TRUNCATED` |
+| `brief-size.py --file F` | conta le righe non vuote del file (dentro la radice) rispetto a `practice_brief.max_lines`; uscita `lines`, `max_lines` | `BRIEF_TOO_LONG` (`fail`), `INPUT_NOT_FOUND`, `INPUT_OUTSIDE_ROOT`, `INPUT_TOO_LARGE` |
 
-Gli script sono in consegna nel piano 1C-4. Se mancano o danno `not_run`, dichiaralo nel `summary`: il brief non è stato prodotto e gli sviluppatori lo scrivono nel report come "non letto, assente". Non è mai un successo.
+Se uno script dà `error` o `not_run`, dichiaralo nel `summary`: il brief non è stato prodotto e gli sviluppatori lo scrivono nel report come "non letto, assente". Non è mai un successo.
