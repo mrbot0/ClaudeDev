@@ -17,8 +17,7 @@ def handler(args) -> Result:
     practices.check_wave(args.wave)
     practices.check_lang(args.lang)
     root = paths.project_root(args.root)
-    out, details = practices.brief(root, args.wave, args.lang)
-    chosen = practices.brief_ids(out.read_text(encoding="utf-8"))
+    out, chosen, details = practices.write_brief(root, args.wave, args.lang)
     extra = {"file": out.relative_to(root).as_posix(), "practices": chosen}
     return Result(TOOL, VERSION, Status.PASS,
                   f"Brief scritto con {len(chosen)} pratiche: {extra['file']}", details,

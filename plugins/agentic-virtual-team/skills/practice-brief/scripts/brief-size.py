@@ -18,7 +18,7 @@ def handler(args) -> Result:
     limit = practices.max_lines(root)
     path = practices.input_path(root, args.file)
     lines = practices.count_lines(path)
-    details = practices.brief_size(path, limit)
+    details = practices.size_details(lines, limit, path.name)
     extra = {"lines": lines, "max_lines": limit}
     if details:
         return Result(TOOL, VERSION, Status.FAIL,

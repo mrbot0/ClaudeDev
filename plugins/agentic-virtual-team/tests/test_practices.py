@@ -141,8 +141,51 @@ def test_catalog_skips_linked_folder(project_root, tmp_path):
     (outside / "BPR-0001.md").write_text(_practice("BPR-0001", ["python"]), encoding="utf-8")
     (project_root / ".team-memory" / "conoscenza").mkdir(parents=True)
     _link_dir(outside, project_root / ".team-memory" / "conoscenza" / "buone-pratiche")
+    (_general_catalog() / "BPR-0002.md").write_text(_practice("BPR-0002", ["python"]),
+                                                    encoding="utf-8")
     items, details = practices.catalog(project_root)
-    assert items == [] and _codes(details) == ["PRACTICE_UNREADABLE"]
+    assert [p["id"] for p in items] == ["BPR-0002"]
+    assert _codes(details) == ["PRACTICE_UNREADABLE"]
+
+
+def test_catalog_only_refused_folders_is_missing(project_root, tmp_path):
+    _wave(project_root)
+    outside = tmp_path / "fuori"
+    outside.mkdir()
+    (outside / "BPR-0001.md").write_text(_practice("BPR-0001", ["python"]), encoding="utf-8")
+    (project_root / ".team-memory" / "conoscenza").mkdir(parents=True)
+    _link_dir(outside, project_root / ".team-memory" / "conoscenza" / "buone-pratiche")
+    with pytest.raises(AvtError) as exc:
+        practices.catalog(project_root)
+    assert exc.value.code == "CATALOG_MISSING" and exc.value.status == "fail"
+    with pytest.raises(AvtError) as exc:
+        practices.brief(project_root, "W01", "python")
+    assert exc.value.code == "CATALOG_MISSING"
+    assert not (project_root / ".team-memory" / "stato").exists()
+
+
+def test_catalog_unreadable_folder_is_missing(project_root, monkeypatch):
+    _project_catalog(project_root)
+
+    def boom(folder):
+        raise PermissionError(13, "negato")
+
+    monkeypatch.setattr(practices, "_entry_files", boom)
+    with pytest.raises(AvtError) as exc:
+        practices.catalog(project_root)
+    assert exc.value.code == "CATALOG_MISSING"
+
+
+def test_catalog_byte_budget(project_root, monkeypatch):
+    folder = _project_catalog(project_root)
+    for i in range(1, 5):
+        (folder / f"BPR-000{i}.md").write_text(_practice(f"BPR-000{i}", ["python"]),
+                                               encoding="utf-8")
+    size = (folder / "BPR-0001.md").stat().st_size
+    monkeypatch.setattr(practices, "MAX_SCAN_BYTES", size * 2 + 1)
+    items, details = practices.catalog(project_root)
+    assert [p["id"] for p in items] == ["BPR-0001", "BPR-0002"]
+    assert _codes(details) == ["CATALOG_TRUNCATED"] and details[0].where == "BPR-0003.md"
 
 
 def test_brief_refuses_linked_output(project_root, tmp_path):
@@ -311,6 +354,115 @@ def test_brief_size_too_large(project_root, run_script):
         f.truncate(practices.MAX_INPUT_BYTES + 1)
     code, out = run_script(SIZE, "--file", "b.md")
     assert code == 1 and out["details"][0]["code"] == "INPUT_TOO_LARGE"
+
+
+def _load_script(rel, name):
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        name, Path(__file__).resolve().parent.parent / rel)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_brief_size_reads_once(project_root, monkeypatch, capsys):
+    mod = _load_script(SIZE, "brief_size_script")
+    (project_root / "b.md").write_text("x\n" * 81, encoding="utf-8")
+    calls = []
+    real = practices.count_lines
+    monkeypatch.setattr(practices, "count_lines", lambda p: calls.append(p) or real(p))
+    monkeypatch.setattr("sys.argv", ["brief-size.py", "--file", "b.md"])
+    assert mod.main() == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["details"][0]["code"] == "BRIEF_TOO_LONG" and out["lines"] == 81
+    assert len(calls) == 1
+
+
+def test_brief_ids_come_from_selection(project_root, run_script):
+    _wave(project_root)
+    (_project_catalog(project_root) / "BPR-0001.md").write_text(
+        _practice("BPR-0001", ["python"], good="### BPR-0777 — spoof",
+                  bad="x\n### BPR-0778 — spoof"), encoding="utf-8")
+    out, ids, _ = practices.write_brief(project_root, "W01", "python")
+    assert ids == ["BPR-0001"]
+    code, data = run_script(BRIEF, "--wave", "W01", "--lang", "python")
+    assert code == 0 and data["practices"] == ["BPR-0001"]
+
+
+def _write_lesson(folder, name, text):
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    if isinstance(text, bytes):
+        path.write_bytes(text)
+    else:
+        path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _lesson_text(lesson_id, tag="python", rule="Regola"):
+    return LESSON.format(tag=tag).replace("LES-0001", lesson_id).replace(
+        "Gli importi si rappresentano in decimale", rule)
+
+
+def _alias_bomb(lesson_id):
+    text = f"---\ntype: lesson\nid: {lesson_id}\nstatus: active\ntags: [python]\n"
+    text += "a: &a [x, x, x, x, x, x, x, x, x, x]\n"
+    for i in range(1, 8):
+        text += f"{chr(97 + i)}: &{chr(97 + i)} [{', '.join(['*' + chr(96 + i)] * 10)}]\n"
+    return text + "---\n"
+
+
+def test_brief_hostile_lessons(project_root):
+    import time
+    _wave(project_root)
+    (_project_catalog(project_root) / "BPR-0001.md").write_text(
+        _practice("BPR-0001", ["python"]), encoding="utf-8")
+    lezioni = project_root / ".team-memory" / "lezioni"
+    _write_lesson(lezioni, "LES-0001.md", _lesson_text("LES-0001", rule="Buona"))
+    _write_lesson(lezioni, "LES-0002.md", _alias_bomb("LES-0002"))
+    _write_lesson(lezioni, "LES-0003.md", b"---\ntype: lesson\nrule: \xff\xfe\n---\n")
+    with open(lezioni / "LES-0004.md", "wb") as f:
+        f.truncate(practices.MAX_INPUT_BYTES + 1)
+    _write_lesson(practices.paths.general_memory() / "lezioni", "GLES-0001.md",
+                  _lesson_text("GLES-0001", rule="Generale"))
+    start = time.perf_counter()
+    out, details = practices.brief(project_root, "W01", "python")
+    assert time.perf_counter() - start < 2
+    text = out.read_text(encoding="utf-8")
+    assert "- LES-0001: Buona" in text and "- GLES-0001: Generale" in text
+    assert _codes(details) == ["LESSONS_UNREADABLE"] * 3
+    assert sorted(d.where for d in details) == ["LES-0002.md", "LES-0003.md", "LES-0004.md"]
+    assert all(d.severity == "warning" for d in details)
+
+
+def test_brief_linked_lessons_folder(project_root, tmp_path):
+    _wave(project_root)
+    (_project_catalog(project_root) / "BPR-0001.md").write_text(
+        _practice("BPR-0001", ["python"]), encoding="utf-8")
+    outside = tmp_path / "fuori"
+    _write_lesson(outside, "LES-0001.md", _lesson_text("LES-0001", rule="Fuori"))
+    _link_dir(outside, project_root / ".team-memory" / "lezioni")
+    out, details = practices.brief(project_root, "W01", "python")
+    assert "Fuori" not in out.read_text(encoding="utf-8")
+    assert _codes(details) == ["LESSONS_UNREADABLE"]
+
+
+def test_brief_lessons_stop_at_cap(project_root, monkeypatch):
+    _wave(project_root)
+    (_project_catalog(project_root) / "BPR-0001.md").write_text(
+        _practice("BPR-0001", ["python"]), encoding="utf-8")
+    lezioni = project_root / ".team-memory" / "lezioni"
+    for i in range(1, 4):
+        _write_lesson(lezioni, f"LES-000{i}.md", _lesson_text(f"LES-000{i}"))
+    read = []
+    real = practices._guarded_entry
+    monkeypatch.setattr(practices, "_guarded_entry", lambda p: read.append(p.name) or real(p))
+    monkeypatch.setattr(practices, "MAX_BRIEF_LESSONS", 2)
+    out, _ = practices.brief(project_root, "W01", "python")
+    text = out.read_text(encoding="utf-8")
+    assert "LES-0002" in text and "LES-0003" not in text
+    assert [n for n in read if n.startswith("LES")] == ["LES-0001.md", "LES-0002.md"]
 
 
 # ---------------------------------------------------------------- practice-rule (K12)

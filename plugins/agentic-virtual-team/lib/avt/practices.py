@@ -11,7 +11,7 @@ import stat
 import tempfile
 from pathlib import Path
 
-from avt import checks, config, lessons, paths, scheduler, tools, waves
+from avt import checks, config, paths, scheduler, tools, waves
 from avt.entries import EntryTooLarge, read_entry, render_entry
 from avt.errors import AvtError
 from avt.links import is_link, is_link_info
@@ -25,6 +25,7 @@ LANG = re.compile(r"[a-z0-9+#-]{1,30}")
 BPR_FILE = re.compile(r"BPR-(\d{4,})\.md")
 SEVERITY_ORDER = {"critical": 0, "important": 1, "minor": 2}
 MAX_CATALOG_FILES = 5000  # per cartella: oltre si avvisa e il resto non si legge
+MAX_SCAN_BYTES = 50 * 1024 * 1024  # byte letti in tutto da una scansione (come K11)
 MAX_APPLIES_TO = 50
 MAX_EXAMPLE_CHARS = 2000
 MAX_BRIEF_PRACTICES = 100
@@ -84,6 +85,27 @@ def _entry_files(folder: Path) -> tuple[list[tuple[int, str]], bool]:
     return sorted(found), False
 
 
+class _Budget:
+    """Byte ancora leggibili in una scansione (`MAX_SCAN_BYTES`, letto alla creazione)."""
+
+    def __init__(self):
+        self.left = MAX_SCAN_BYTES
+        self.exhausted = False
+
+    def take(self, path: Path) -> bool:
+        """Scala la dimensione del file; `False` (e niente lettura) se il budget non basta.
+        Un file che qui non si legge passa: lo rifiuta poi `_guarded_entry`."""
+        try:
+            size = os.lstat(path).st_size
+        except OSError:
+            return True
+        if size > self.left:
+            self.exhausted = True
+            return False
+        self.left -= size
+        return True
+
+
 def _guarded_entry(path: Path) -> tuple[dict, str]:
     """(frontmatter, corpo) di una voce del catalogo con i guardiani; i problemi sono
     `AvtError`."""
@@ -130,13 +152,15 @@ def _read_practice(path: Path) -> dict:
     }
 
 
-def _scan(folder: Path, seen: dict[str, dict], details: list[Detail]) -> None:
+def _scan(folder: Path, seen: dict[str, dict], details: list[Detail],
+          budget: _Budget) -> bool:
+    """Legge le voci di `folder` in `seen`; `False` se la cartella stessa è illeggibile."""
     try:
         files, more = _entry_files(folder)
     except OSError as exc:
         details.append(Detail("PRACTICE_UNREADABLE", "warning",
                               f"Catalogo illeggibile ({exc.strerror})", clip(str(folder))))
-        return
+        return False
     if more:
         details.append(Detail("CATALOG_TRUNCATED", "warning",
                               f"Più di {MAX_CATALOG_FILES} voci in {clip(str(folder))}: "
@@ -145,11 +169,17 @@ def _scan(folder: Path, seen: dict[str, dict], details: list[Detail]) -> None:
         stem = name[:-3]
         if stem in seen:  # già dal progetto
             continue
+        if budget.exhausted or not budget.take(folder / name):
+            details.append(Detail("CATALOG_TRUNCATED", "warning",
+                                  f"Letti già {MAX_SCAN_BYTES} byte di catalogo: le voci da "
+                                  f"{name} in poi ({clip(str(folder))}) non si leggono", name))
+            break
         try:
             seen[stem] = _read_practice(folder / name)
         except AvtError as exc:
             details.append(Detail(exc.code, "warning",
                                   f"Pratica saltata ({clip(str(folder))}): {exc.message}", name))
+    return True
 
 
 def catalog(root: Path) -> tuple[list[dict], list[Detail]]:
@@ -179,8 +209,13 @@ def catalog(root: Path) -> tuple[list[dict], list[Detail]]:
                        "conoscenza/buone-pratiche nel progetto né buone-pratiche nella "
                        "memoria generale", status="fail")
     seen: dict[str, dict] = {}
-    for folder in folders:
-        _scan(folder, seen, details)
+    budget = _Budget()
+    usable = sum(_scan(folder, seen, details, budget) for folder in folders)
+    if not usable:
+        refused = "; ".join(f"{d.where}: {d.message}" for d in details[:2])
+        raise AvtError("CATALOG_MISSING",
+                       f"Catalogo delle buone pratiche non utilizzabile: ogni cartella è stata "
+                       f"rifiutata ({clip(refused, 400)})", status="fail")
     items = sorted(seen.values(), key=lambda p: int(p["id"][4:]))
     return items, cap_details(details)
 
@@ -220,17 +255,85 @@ def _code_block(text: str | None, lang: str) -> list[str]:
     return [f"{fence}{lang}", text.rstrip("\n"), fence]
 
 
+_LESSON_FILE = re.compile(r"G?LES-(\d{4,})\.md")
+
+
+def _lesson_folders(root: Path) -> tuple[list[Path], list[Detail]]:
+    """Cartelle delle lezioni (progetto, poi generale) da leggere; le rifiutate sono avvisi."""
+    folders, details = [], []
+    project = paths.area_path(root, "lezioni")
+    if project.is_dir() or is_link(project):
+        if _has_link(root, project):
+            details.append(Detail("LESSONS_UNREADABLE", "warning",
+                                  "Lezioni di progetto saltate: il percorso passa da un "
+                                  "collegamento", clip(str(project))))
+        else:
+            folders.append(project)
+    general = paths.area_path(root, "lezioni", general=True)
+    if is_link(general):
+        details.append(Detail("LESSONS_UNREADABLE", "warning",
+                              "Lezioni generali saltate: la cartella è un collegamento",
+                              clip(str(general))))
+    elif general.is_dir():
+        folders.append(general)
+    return folders, details
+
+
+def _lesson_names(folder: Path) -> tuple[list[str], bool]:
+    """Nomi `LES-n.md` / `GLES-n.md` in ordine di numero, al massimo `MAX_CATALOG_FILES`."""
+    found: list[tuple[int, str]] = []
+    more = False
+    with os.scandir(folder) as it:
+        for item in it:
+            m = _LESSON_FILE.fullmatch(item.name)
+            if not m:
+                continue
+            if len(found) >= MAX_CATALOG_FILES:
+                more = True
+                break
+            found.append((int(m.group(1)), item.name))
+    return [name for _, name in sorted(found)], more
+
+
 def _linked_lessons(root: Path, lang: str) -> tuple[list[dict], list[Detail]]:
-    """Lezioni attive con `lang` tra le tecnologie (`tags`), via `lessons.query`."""
-    try:
-        found, warnings = lessons.query(root, BRIEF_AGENT, {lang})
-    except (TypeError, RecursionError):
-        return [], [Detail("LESSONS_UNREADABLE", "warning",
-                           "Lezioni non lette: una voce ha campi di tipo non valido")]
-    linked = [m for m in found
-              if isinstance(m.get("tags"), list) and lang in m["tags"]]
-    linked.sort(key=lambda m: str(m.get("id")))
-    return linked, warnings
+    """Lezioni attive (progetto, poi generali) con `lang` tra le tecnologie (`tags`), lette
+    con gli stessi guardiani del catalogo; ci si ferma a `MAX_BRIEF_LESSONS`."""
+    folders, details = _lesson_folders(root)
+    linked: list[dict] = []
+    budget = _Budget()
+    for folder in folders:
+        try:
+            names, more = _lesson_names(folder)
+        except OSError as exc:
+            details.append(Detail("LESSONS_UNREADABLE", "warning",
+                                  f"Cartella delle lezioni illeggibile ({exc.strerror})",
+                                  clip(str(folder))))
+            continue
+        if more:
+            details.append(Detail("LESSONS_UNREADABLE", "warning",
+                                  f"Più di {MAX_CATALOG_FILES} lezioni in {clip(str(folder))}: "
+                                  f"lette solo le prime", clip(str(folder))))
+        for name in names:
+            if len(linked) >= MAX_BRIEF_LESSONS:
+                return linked, details
+            if budget.exhausted or not budget.take(folder / name):
+                details.append(Detail("LESSONS_UNREADABLE", "warning",
+                                      f"Letti già {MAX_SCAN_BYTES} byte di lezioni: le altre "
+                                      f"non si leggono", name))
+                return linked, details
+            try:
+                meta, _ = _guarded_entry(folder / name)
+            except AvtError as exc:
+                details.append(Detail("LESSONS_UNREADABLE", "warning",
+                                      f"Lezione saltata ({clip(str(folder))}): {exc.message}",
+                                      name))
+                continue
+            tags = meta.get("tags")
+            if (meta.get("type") == "lesson" and meta.get("status") == "active"
+                    and isinstance(tags, list) and lang in tags):
+                linked.append({"id": _text(meta.get("id"), 30) or name[:-3],
+                               "rule": _text(meta.get("rule"))})
+    return linked, details
 
 
 def _wave_tasks(wave: waves.Wave, lang: str) -> list[str]:
@@ -274,16 +377,15 @@ def _render(wave_id: str, lang: str, frameworks: set[str], selected: list[dict],
     return "\n".join(out).rstrip("\n") + "\n"
 
 
-_BRIEF_ID = re.compile(r"^### (BPR-\d{4,}) — ", re.MULTILINE)
-
-
-def brief_ids(text: str) -> list[str]:
-    """Gli ID delle pratiche di un brief scritto da `brief`, nell'ordine del brief."""
-    return _BRIEF_ID.findall(text)
-
-
 def brief(root: Path, wave: str, lang: str) -> tuple[Path, list[Detail]]:
     """Scrive `stato/wave/<W>-buone-pratiche-<L>.md` (K12) e ne restituisce il percorso."""
+    out, _, details = write_brief(root, wave, lang)
+    return out, details
+
+
+def write_brief(root: Path, wave: str, lang: str) -> tuple[Path, list[str], list[Detail]]:
+    """Come `brief`, con in più gli ID delle pratiche scritte, presi dalla selezione (mai dal
+    testo scritto, che contiene gli esempi del catalogo)."""
     root = Path(root)
     check_wave(wave)
     check_lang(lang)
@@ -304,7 +406,8 @@ def brief(root: Path, wave: str, lang: str) -> tuple[Path, list[Detail]]:
                               f"{MAX_BRIEF_PRACTICES}"))
     linked, lesson_warnings = _linked_lessons(root, lang)
     details += lesson_warnings
-    text = _render(wave, lang, frameworks, chosen[:MAX_BRIEF_PRACTICES], len(chosen), linked,
+    selected = chosen[:MAX_BRIEF_PRACTICES]
+    text = _render(wave, lang, frameworks, selected, len(chosen), linked,
                    _wave_tasks(parsed, lang))
     target = paths.area_path(root, "wave") / f"{wave}-buone-pratiche-{lang}.md"
     if _has_link(root, target):
@@ -313,7 +416,7 @@ def brief(root: Path, wave: str, lang: str) -> tuple[Path, list[Detail]]:
     target.parent.mkdir(parents=True, exist_ok=True)
     with file_lock(target):
         atomic_write_text(target, text)
-    return target, cap_details(details)
+    return target, [p["id"] for p in selected], cap_details(details)
 
 
 # ---------------------------------------------------------------- lunghezza
@@ -354,11 +457,15 @@ def count_lines(path: Path) -> int:
 
 def brief_size(path: Path, max_lines: int) -> list[Detail]:
     """`BRIEF_TOO_LONG` se le righe non vuote superano `max_lines`."""
-    lines = count_lines(path)
+    return size_details(count_lines(path), max_lines, Path(path).name)
+
+
+def size_details(lines: int, max_lines: int, where: str) -> list[Detail]:
+    """`BRIEF_TOO_LONG` per `lines` righe non vuote già contate."""
     if lines > max_lines:
         return [Detail("BRIEF_TOO_LONG", "error",
                        f"Il brief ha {lines} righe non vuote: il massimo è {max_lines}",
-                       clip(Path(path).name))]
+                       clip(where))]
     return []
 
 
