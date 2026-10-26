@@ -60,7 +60,8 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/overengineering-guardrails/scripts/guardrail-check.py",
            "skills/induction-method/scripts/induction-notes-check.py",
            "skills/practice-brief/scripts/practice-brief.py",
-           "skills/practice-brief/scripts/brief-size.py"]
+           "skills/practice-brief/scripts/brief-size.py",
+           "skills/review-best-practices/scripts/practice-rule.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -129,6 +130,8 @@ READ_ONLY_COMMANDS = {
     "skills/induction-method/scripts/induction-notes-check.py": ["r.md"],
     "skills/practice-brief/scripts/practice-brief.py": ["--wave", "W01", "--lang", "python"],
     "skills/practice-brief/scripts/brief-size.py": ["--file", "b.md"],
+    "skills/review-best-practices/scripts/practice-rule.py": ["generate", "--practice",
+                                                              "BPR-0001"],
 }
 
 

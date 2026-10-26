@@ -1,6 +1,10 @@
+import json
+
 import pytest
+from fakes import FakeRunner
 
 from avt import practices
+from avt.entries import read_entry
 from avt.errors import AvtError
 
 BRIEF = "skills/practice-brief/scripts/practice-brief.py"
@@ -307,3 +311,205 @@ def test_brief_size_too_large(project_root, run_script):
         f.truncate(practices.MAX_INPUT_BYTES + 1)
     code, out = run_script(SIZE, "--file", "b.md")
     assert code == 1 and out["details"][0]["code"] == "INPUT_TOO_LARGE"
+
+
+# ---------------------------------------------------------------- practice-rule (K12)
+
+RULE = "skills/review-best-practices/scripts/practice-rule.py"
+RULE_YAML = ("rules:\n  - id: no-ko\n    pattern: ko()\n    message: niente ko\n"
+             "    languages: [python]\n    severity: WARNING\n")
+
+
+def _mechanical(bpr, rule_file="regole/no-ko.yaml", check="mechanical",
+                applies_to=("python",), tested=None):
+    text = (f"---\nschema_version: 1\nid: {bpr}\ntype: practice\ntitle: \"Niente ko\"\n"
+            f"applies_to: [{', '.join(applies_to)}]\nrationale: \"Motivo\"\n"
+            f"example_good: \"ok()\\n\"\nexample_bad: \"ko()\\n\"\ncheck: {check}\n"
+            f"severity: important\n")
+    if rule_file is not None:
+        text += f"rule_file: {rule_file}\n"
+    if tested is not None:
+        text += f"rule_tested: {str(tested).lower()}\n"
+    return text + "---\nCorpo della pratica.\n"
+
+
+def _rule_setup(root, **kw):
+    folder = _project_catalog(root)
+    (folder / "regole").mkdir(exist_ok=True)
+    (folder / "regole" / "no-ko.yaml").write_text(RULE_YAML, encoding="utf-8")
+    entry = folder / "BPR-0001.md"
+    entry.write_text(_mechanical("BPR-0001", **kw), encoding="utf-8")
+    return entry
+
+
+def _semgrep_out(*paths):
+    return json.dumps({"results": [{"check_id": "no-ko", "path": p, "start": {"line": 1}}
+                                   for p in paths], "errors": []})
+
+
+def _meta(entry):
+    return read_entry(entry)
+
+
+def test_rule_passes(project_root, monkeypatch):
+    entry = _rule_setup(project_root)
+    fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
+    ok, details = practices.test_rule(project_root, "BPR-0001")
+    assert ok is True and details == []
+    argv, cwd = fake.calls[0]
+    assert "--metrics=off" in argv and "--json" in argv and "--config" in argv
+    assert "good.py" in argv and "bad.py" in argv
+    assert not cwd.is_relative_to(project_root)  # cartella temporanea
+    meta, body = _meta(entry)
+    assert meta["rule_tested"] is True and body == "Corpo della pratica.\n"
+    assert meta["rule_file"] == "regole/no-ko.yaml" and meta["id"] == "BPR-0001"
+
+
+def test_rule_fails(project_root, monkeypatch):
+    entry = _rule_setup(project_root, tested=True)
+    FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("good.py", "bad.py"))
+    ok, details = practices.test_rule(project_root, "BPR-0001")
+    assert ok is False and _codes(details) == ["RULE_TEST_FAILED"]
+    assert _meta(entry)[0]["rule_tested"] is False
+    _rule_setup(project_root, tested=True)
+    FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out())  # nulla sul file sbagliato
+    ok, details = practices.test_rule(project_root, "BPR-0001")
+    assert ok is False and _codes(details) == ["RULE_TEST_FAILED"]
+    assert _meta(entry)[0]["rule_tested"] is False
+
+
+@pytest.mark.parametrize("kw", [{"check": "judgment"}, {"rule_file": None}])
+def test_rule_not_applicable(project_root, monkeypatch, kw):
+    entry = _rule_setup(project_root, **kw)
+    before = entry.read_bytes()
+    fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
+    with pytest.raises(AvtError) as exc:
+        practices.test_rule(project_root, "BPR-0001")
+    assert exc.value.code == "RULE_NOT_APPLICABLE" and exc.value.status == "fail"
+    assert fake.calls == [] and entry.read_bytes() == before
+
+
+def test_rule_tool_missing(project_root, monkeypatch):
+    entry = _rule_setup(project_root, tested=True)
+    before = entry.read_bytes()
+    FakeRunner(monkeypatch)  # semgrep non preparato: mancante
+    ok, details = practices.test_rule(project_root, "BPR-0001")
+    assert ok is None and _codes(details) == ["TOOL_NOT_INSTALLED"]
+    assert entry.read_bytes() == before
+
+
+@pytest.mark.parametrize("spec,code", [
+    ({"timed_out": True, "returncode": None}, "TOOL_TIMEOUT"),
+    ({"returncode": 2, "stderr": "boom"}, "TOOL_ERROR"),
+    ({"returncode": None, "stderr": "Avvio non riuscito"}, "TOOL_ERROR"),
+    ({"stdout": "non json"}, "TOOL_ERROR"),
+    ({"stdout": "[]"}, "TOOL_ERROR"),
+    ({"stdout": _semgrep_out("bad.py"), "truncated": True}, "TOOL_ERROR"),
+    ({"stdout": '{"results": [], "errors": [{"level": "error", "message": "x"}]}'},
+     "TOOL_ERROR"),
+])
+def test_rule_tool_error_writes_nothing(project_root, monkeypatch, spec, code):
+    entry = _rule_setup(project_root, tested=True)
+    before = entry.read_bytes()
+    FakeRunner(monkeypatch).set("semgrep", **spec)
+    with pytest.raises(AvtError) as exc:
+        practices.test_rule(project_root, "BPR-0001")
+    assert exc.value.code == code and exc.value.status == "error"
+    assert entry.read_bytes() == before
+
+
+@pytest.mark.parametrize("rule_file", ["../fuori.yaml", "regole/../../fuori.yaml",
+                                       "regole/manca.yaml", "regole"])
+def test_rule_file_invalid(project_root, monkeypatch, rule_file):
+    entry = _rule_setup(project_root, rule_file=rule_file)
+    (entry.parent.parent / "fuori.yaml").write_text(RULE_YAML, encoding="utf-8")
+    before = entry.read_bytes()
+    fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
+    with pytest.raises(AvtError) as exc:
+        practices.test_rule(project_root, "BPR-0001")
+    assert exc.value.code == "RULE_FILE_INVALID" and exc.value.status == "fail"
+    assert fake.calls == [] and entry.read_bytes() == before
+
+
+def test_rule_file_absolute_outside(project_root, monkeypatch, tmp_path):
+    outside = tmp_path / "fuori.yaml"
+    outside.write_text(RULE_YAML, encoding="utf-8")
+    _rule_setup(project_root, rule_file=f"'{outside.as_posix()}'")
+    fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
+    with pytest.raises(AvtError) as exc:
+        practices.test_rule(project_root, "BPR-0001")
+    assert exc.value.code == "RULE_FILE_INVALID" and fake.calls == []
+
+
+def test_rule_file_link(project_root, monkeypatch, tmp_path):
+    outside = tmp_path / "fuori"
+    outside.mkdir()
+    (outside / "no-ko.yaml").write_text(RULE_YAML, encoding="utf-8")
+    entry = _rule_setup(project_root, rule_file="collegate/no-ko.yaml")
+    _link_dir(outside, entry.parent / "collegate")
+    fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
+    with pytest.raises(AvtError) as exc:
+        practices.test_rule(project_root, "BPR-0001")
+    assert exc.value.code == "RULE_FILE_INVALID" and fake.calls == []
+
+
+def test_rule_file_too_large(project_root, monkeypatch):
+    entry = _rule_setup(project_root)
+    with open(entry.parent / "regole" / "no-ko.yaml", "wb") as f:
+        f.truncate(practices.MAX_INPUT_BYTES + 1)
+    fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
+    with pytest.raises(AvtError) as exc:
+        practices.test_rule(project_root, "BPR-0001")
+    assert exc.value.code == "INPUT_TOO_LARGE" and fake.calls == []
+
+
+def test_rule_unknown_practice(project_root):
+    _rule_setup(project_root)
+    with pytest.raises(AvtError) as exc:
+        practices.test_rule(project_root, "BPR-0099")
+    assert exc.value.code == "PRACTICE_NOT_FOUND" and exc.value.status == "fail"
+    with pytest.raises(AvtError) as exc:
+        practices.test_rule(project_root, "../BPR-0001")
+    assert exc.value.code == "ARGS_INVALID"
+
+
+def test_rule_language_extension(project_root, monkeypatch):
+    _rule_setup(project_root, applies_to=("django", "typescript", "python"))
+    fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.ts"))
+    ok, _ = practices.test_rule(project_root, "BPR-0001")
+    assert ok is True and "good.ts" in fake.calls[0][0]
+    _rule_setup(project_root, applies_to=("django",))
+    with pytest.raises(AvtError) as exc:
+        practices.test_rule(project_root, "BPR-0001")
+    assert exc.value.code == "RULE_NOT_APPLICABLE"
+
+
+@pytest.mark.parametrize("args", [
+    ["generate", "--practice", "../x"],
+    ["generate", "--practice", "BPR-1"],
+    ["generate"],
+    ["altro", "--practice", "BPR-0001"],
+])
+def test_rule_args(project_root, run_script, args):
+    entry = _rule_setup(project_root)
+    before = entry.read_bytes()
+    code, out = run_script(RULE, *args)
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+    assert entry.read_bytes() == before
+
+
+def test_rule_script(project_root, run_script):
+    entry = _rule_setup(project_root, tested=True)
+    config = project_root / ".team-memory" / "config"
+    config.mkdir(parents=True)
+    (config / "project.yaml").write_text(
+        "tools:\n  semgrep: [semgrep-che-non-esiste-avt]\n", encoding="utf-8")
+    before = entry.read_bytes()
+    code, out = run_script(RULE, "generate", "--practice", "BPR-0001")
+    assert code == 3 and out["status"] == "not_run"
+    assert out["details"][0]["code"] == "TOOL_NOT_INSTALLED"
+    assert out["practice"] == "BPR-0001" and out["rule_tested"] is None
+    assert entry.read_bytes() == before
+    entry.write_text(_mechanical("BPR-0001", check="judgment"), encoding="utf-8")
+    code, out = run_script(RULE, "generate", "--practice", "BPR-0001")
+    assert code == 1 and out["details"][0]["code"] == "RULE_NOT_APPLICABLE"
