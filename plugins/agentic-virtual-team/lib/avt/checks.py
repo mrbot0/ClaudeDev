@@ -45,7 +45,7 @@ LEVEL3_TIMEOUT_S = 1800.0
 LEVEL4_TIMEOUT_S = 1800.0
 # Livello 3 (K3): nome noto -> argv (il primo elemento si sostituisce con `tools.<nome>` di
 # project.yaml se dichiarato). `None`: non e un processo lanciato da qui. `semgrep` e `gitleaks`
-# passeranno dagli adattatori (Task 9): oggi `not_run` `NOT_AVAILABLE_YET`. `openapi-lint` usa
+# passano dagli adattatori di `avt.sast` (K11) sui file di --files. `openapi-lint` usa
 # nel processo le regole interne dello script del piano 1C-3 su ogni contratto OpenAPI.
 LEVEL3_TOOLS: dict[str, list[str] | None] = {
     "pytest": ["pytest"],
@@ -669,11 +669,30 @@ def _openapi_lint(root: Path, deadline: float) -> dict:
     return res
 
 
+def _adapter(root: Path, name: str, rels: list[str], deadline: float
+             ) -> tuple[dict, list[Detail]]:
+    """`semgrep`/`gitleaks` del livello 3 con gli adattatori (K11) sui file di --files."""
+    from avt import sast  # import tardivo: sast importa practices, che importa questo modulo
+    try:
+        status, own, findings = sast.scan_files(root, name, rels, deadline - time.monotonic())
+    except AvtError as exc:
+        status = exc.status if exc.status in ("fail", "not_run") else "error"
+        own, findings = [Detail(exc.code, "error", clip(exc.message))], []
+    res: dict = {"tool": name, "status": status, "files": rels[:_MAX_RESULT_FILES]}
+    if len(rels) > _MAX_RESULT_FILES:
+        res["files_total"] = len(rels)
+    res["findings"] = findings
+    first = next((d for d in own if d.code != "FILE_SKIPPED"), None)
+    res["output"] = "" if status == "pass" or first is None else clip(first.message)
+    return res, own
+
+
 def run_level3(root: Path, files: list[str] | None, wave: str | None,
                timeout_s: float = LEVEL3_TIMEOUT_S) -> tuple[Status, list[Detail], list[dict]]:
     """Livello 3 (K3): gli strumenti di `checks.level3` sull'intero progetto, con una sola
     scadenza. Con `wave` ogni risultato si scrive in `stato/wave/<W>.tools/<nome>.json` per il
-    gate della wave; `files` vale per le voci `{files}` (e per gli adattatori del Task 9)."""
+    gate della wave; `files` vale per le voci `{files}` e per gli adattatori `semgrep` e
+    `gitleaks` (K11)."""
     root = Path(root)
     if wave is not None and (not isinstance(wave, str) or not waves.WAVE_ID.fullmatch(wave)):
         raise AvtError("ARGS_INVALID", f"Wave non valida: {clip(wave)} (forma Wnn)")
@@ -705,10 +724,7 @@ def run_level3(root: Path, files: list[str] | None, wave: str | None,
             res = _run_command(name, cmd, root, deadline)
             own = _result_details(name, res, clip(", ".join(cmd[3])) or None, timeout_s)
         elif name in _ADAPTERS:
-            res = {"tool": name, "status": "not_run", "output": "adattatore non ancora disponibile"}
-            own = [Detail("NOT_AVAILABLE_YET", "warning",
-                          f"{name}: l'adattatore non è ancora disponibile (piano 1C-4, Task 9): "
-                          "controllo non eseguito")]
+            res, own = _adapter(root, name, rels, deadline)
         elif name == "openapi-lint":
             res = _openapi_lint(root, deadline)
             if res["status"] == "not_run":  # nessun contratto, o nessuno controllabile

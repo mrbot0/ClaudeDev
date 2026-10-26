@@ -1,6 +1,6 @@
 ---
 name: review-security-sast
-description: Checklist of the Agentic Virtual Team static security reviewer - OWASP Top 10 and CWE issues, taint from source to sink, injection patterns, crypto and password hashing, authentication and authorization, input validation and leaked secrets - with Semgrep, CodeQL, Bandit and gitleaks run before the model's own analysis.
+description: Checklist of the Agentic Virtual Team static security reviewer - OWASP Top 10 and CWE issues, taint from source to sink, injection patterns, crypto and password hashing, authentication and authorization, input validation and leaked secrets - with Semgrep (local rules only) and gitleaks (secrets redacted) run before the model's own analysis.
 allowed-tools: Bash(python "${CLAUDE_PLUGIN_ROOT}/skills/*)
 user-invocable: false
 ---
@@ -20,9 +20,16 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/review-security-sast/scripts/semgrep-adapte
 python "${CLAUDE_PLUGIN_ROOT}/skills/review-security-sast/scripts/gitleaks-adapter.py" --root "${CLAUDE_PROJECT_DIR}" scan --diff <pacchetto>
 ```
 
-- Gli adattatori normalizzano anche l'esito di CodeQL e Bandit quando il progetto li usa.
-- Un'occorrenza di gitleaks è un segreto: nel rilievo scrivi file, riga e tipo, **mai il valore**.
-- Strumento non installato, adattatore mancante o `not_run`: dichiaralo nel verdetto ("analisi statica non eseguita"). La tua analisi resta valida ma ha `tool_result: null` e il verdetto lo dice.
+- Si controllano i file aggiunti o modificati del pacchetto, presi dall'albero di lavoro e copiati in una cartella temporanea (al massimo 10.000 file, 5 MB ciascuno, 50 MB in tutto): lo strumento gira lì. File cancellati, binari, fuori dalla radice, collegamenti, oltre i tetti e le configurazioni degli strumenti del repository (`.semgrep.yml`, `.semgrepignore`, `.gitleaks.toml`, `.gitleaksignore`, `.git/`) non si copiano e danno `FILE_SKIPPED` (`warning`): citali nel verdetto come non controllati.
+- **Regole Semgrep solo locali.** Valgono soltanto i file elencati in `checks.semgrep_rules` di `project.yaml` (percorsi relativi alla radice, dentro il progetto, non collegamenti) e le regole provate del catalogo delle buone pratiche (`check: mechanical`, `rule_tested: true`, vedi `review-best-practices`). Mai il registro online (`p/...`, `--config auto`, URL): nessuna richiesta di rete, metriche spente. Per aggiungere una regola scrivila in un file del progetto e dichiarala:
+  ```yaml
+  checks:
+    semgrep_rules: [regole/semgrep/sql-injection.yml]
+  ```
+  Nessuna regola → `NO_RULES` (`not_run`); una voce che non è un file locale valido → `CONFIG_INVALID` (`error`); regole che Semgrep rifiuta → `RULES_INVALID` (`error`).
+- **Segreti mai mostrati.** gitleaks gira con `--redact` e l'adattatore non legge mai il valore del segreto: nel JSON ci sono solo regola, file e riga. Nel rilievo scrivi file, riga e tipo, **mai il valore**, neppure in parte.
+- Ogni risultato dà `CHECK_FAILED` con `where` `<file>:<riga>` e messaggio `<regola>: <testo>`; `findings[]` (`rule`, `file`, `line`, `severity`, al massimo 1000) è pronto per `findings.py add` con `tool_result: "semgrep:<regola>"` o `"gitleaks:<regola>"`.
+- Strumento non installato o `not_run`: dichiaralo nel verdetto ("analisi statica non eseguita"). La tua analisi resta valida ma ha `tool_result: null` e il verdetto lo dice. Un `error` (guasto, tempo scaduto, uscita illeggibile) non è mai un successo.
 
 ## 2. Checklist (le sei competenze)
 
@@ -57,7 +64,7 @@ Una funzione di validazione definita in un file non modificato, una configurazio
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `semgrep-adapter.py scan --diff <pacchetto>` | esegue Semgrep (o CodeQL/Bandit) sul diff e normalizza i risultati | `TOOL_NOT_INSTALLED`, `CHECK_FAILED` |
-| `gitleaks-adapter.py scan --diff <pacchetto>` | cerca segreti nel diff e normalizza i risultati | `TOOL_NOT_INSTALLED`, `CHECK_FAILED` |
+| `semgrep-adapter.py scan --diff <pacchetto>` | esegue Semgrep con le sole regole locali sui file del pacchetto e normalizza i risultati | `CHECK_FAILED`, `NO_RULES`, `NO_FILES`, `FILE_SKIPPED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT`, `TOOL_ERROR`, `RULES_INVALID`, `CONFIG_INVALID`, `DIFF_INVALID` |
+| `gitleaks-adapter.py scan --diff <pacchetto>` | cerca segreti nei file del pacchetto (`--redact`) e normalizza i risultati senza i valori | `CHECK_FAILED`, `NO_FILES`, `FILE_SKIPPED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT`, `TOOL_ERROR`, `DIFF_INVALID` |
 
-Entrambi sono in consegna nel piano 1C-4. Se mancano o danno `not_run`, dichiaralo nel verdetto: l'analisi statica non è stata eseguita e non è mai un successo.
+Uscita: `status` `pass` (0), `fail` (1, risultati trovati), `error` (2), `not_run` (3); in più `files` (file del pacchetto da controllare) e `findings`. Se danno `not_run` o `error`, dichiaralo nel verdetto: l'analisi statica non è stata eseguita e non è mai un successo.

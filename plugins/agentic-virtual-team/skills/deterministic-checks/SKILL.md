@@ -37,7 +37,7 @@ Una voce `{name: <nome>, command: [<comando>, ..., "{files}"]}` aggiunge un coma
 - `vitest`: `vitest run`.
 - `osv-scanner`: `osv-scanner --format json -r .`; uscita 1 (vulnerabilità) → `CHECK_FAILED`, uscita 128 (nessun file di dipendenze) → `NO_PACKAGE_SOURCES` (`not_run`).
 - `openapi-lint`: le regole interne di `openapi-lint.py` (skill `api-design`) su ogni contratto OpenAPI (YAML o JSON con `openapi` come chiave di primo livello) in `progetto/contratti/`, entro lo stesso tempo massimo (oltre → `TOOL_TIMEOUT`); un contratto con errori dà `CHECK_FAILED`; nessun contratto dà `NO_CHECKS_CONFIGURED` (`not_run`).
-- `semgrep`, `gitleaks`: oggi `NOT_AVAILABLE_YET` (`not_run`): passeranno dagli adattatori della skill `review-security-sast` (piano 1C-4, Task 9).
+- `semgrep`, `gitleaks`: gli adattatori della skill `review-security-sast` sui file di `--files` (copiati in una cartella temporanea; regole Semgrep solo locali, segreti mai mostrati). Senza `--files` → `NO_FILES` (`not_run`); Semgrep senza regole locali → `NO_RULES` (`not_run`). Ogni risultato dà `CHECK_FAILED` con `where` `<file>:<riga>`, e il risultato dello strumento ha `findings[]`. Passa sempre `--files` con i file della wave quando `checks.level3` li nomina.
 
 Una voce `{name: <nome>, command: [...]}` funziona come al livello 2: `"{files}"` diventa l'elenco di `--files` (senza `--files` l'elemento si toglie). Il nome è fatto di lettere, cifre, `.`, `_`, `-` (diventa il nome del file del risultato), non è un nome di dispositivo di Windows (`con`, `nul`, `com1`, …) e non si ripete; `"{files}"` non può essere il primo elemento del comando.
 
@@ -72,7 +72,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py"
 ## Come leggere il JSON
 
 - `status`: `pass` (uscita 0), `fail` (1, un controllo ha trovato problemi), `error` (2, strumento in errore o oltre il tempo: `TOOL_TIMEOUT`, `TOOL_ERROR`), `not_run` (3).
-- `details[].code`: `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT`, `TOOL_ERROR`, `FILE_SKIPPED`, `NO_CHECKS_CONFIGURED`, `NO_RELATED_TESTS` (livello 2), `NOT_AVAILABLE_YET`, `RUN_INCOMPLETE` e `NO_PACKAGE_SOURCES` (livello 3), `TARGET_NOT_ALLOWED` e `WARNINGS_FOUND` (livello 4), `ARGS_INVALID`, `CONFIG_INVALID`.
+- `details[].code`: `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT`, `TOOL_ERROR`, `FILE_SKIPPED`, `NO_CHECKS_CONFIGURED`, `NO_RELATED_TESTS` (livello 2), `RUN_INCOMPLETE`, `NO_PACKAGE_SOURCES`, `NO_RULES`, `NO_FILES` e `RULES_INVALID` (livello 3), `TARGET_NOT_ALLOWED` e `WARNINGS_FOUND` (livello 4), `ARGS_INVALID`, `CONFIG_INVALID`.
 - `results[]`: per ogni strumento, `tool`, `status` e `output` (le prime 20 righe); al livello 1 anche `file`, ai livelli 2 e 3 `files` (al massimo 20, `files_total` se di più), `truncated` se l'uscita è stata tagliata e `timed_out` se dopo un gruppo fallito o in errore è scaduto il tempo (con un `TOOL_TIMEOUT` in più). Al livello 3 con `--wave` il JSON ha anche `wave`.
 
 ## Strumenti mancanti

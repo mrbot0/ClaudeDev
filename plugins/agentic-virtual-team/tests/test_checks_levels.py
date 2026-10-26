@@ -363,14 +363,15 @@ def test_level3_known_tools(project_root, monkeypatch):
     assert fake.argvs("python") == [["python", "-m", "pytest"]]
     assert fake.argvs("vitest") == [["vitest", "run"]]
     assert fake.argvs("osv-scanner") == [["osv-scanner", "--format", "json", "-r", "."]]
+    # adattatori (K11): senza regole locali ne file da controllare non parte nulla
     assert fake.argvs("semgrep") == [] and fake.argvs("gitleaks") == []
     assert [(r["tool"], r["status"]) for r in results] == [
         ("pytest", "pass"), ("vitest", "pass"), ("osv-scanner", "pass"),
         ("semgrep", "not_run"), ("gitleaks", "not_run")]
-    assert [d.code for d in details] == ["NOT_AVAILABLE_YET", "NOT_AVAILABLE_YET"]
+    assert [d.code for d in details] == ["NO_RULES", "NO_FILES"]
     assert status == Status.NOT_RUN
     data = json.loads((_tools_dir(project_root) / "semgrep.json").read_text(encoding="utf-8"))
-    assert data["status"] == "not_run" and data["details"][0]["code"] == "NOT_AVAILABLE_YET"
+    assert data["status"] == "not_run" and data["details"][0]["code"] == "NO_RULES"
     assert set(checks.LEVEL3_TOOLS) == {"pytest", "vitest", "semgrep", "gitleaks",
                                         "osv-scanner", "openapi-lint"}
 

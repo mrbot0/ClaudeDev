@@ -61,7 +61,9 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/induction-method/scripts/induction-notes-check.py",
            "skills/practice-brief/scripts/practice-brief.py",
            "skills/practice-brief/scripts/brief-size.py",
-           "skills/review-best-practices/scripts/practice-rule.py"]
+           "skills/review-best-practices/scripts/practice-rule.py",
+           "skills/review-security-sast/scripts/semgrep-adapter.py",
+           "skills/review-security-sast/scripts/gitleaks-adapter.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -132,6 +134,8 @@ READ_ONLY_COMMANDS = {
     "skills/practice-brief/scripts/brief-size.py": ["--file", "b.md"],
     "skills/review-best-practices/scripts/practice-rule.py": ["generate", "--practice",
                                                               "BPR-0001"],
+    "skills/review-security-sast/scripts/semgrep-adapter.py": ["scan", "--diff", "p.diff"],
+    "skills/review-security-sast/scripts/gitleaks-adapter.py": ["scan", "--diff", "p.diff"],
 }
 
 

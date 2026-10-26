@@ -4,5 +4,3 @@ skills/playwright-testing/scripts/pw-run.py: 1C-4
 skills/playwright-testing/scripts/pw-flaky.py: 1C-4
 skills/playwright-testing/scripts/pw-lint.py: 1C-4
 skills/playwright-testing/scripts/pw-trace-summary.py: 1C-4
-skills/review-security-sast/scripts/semgrep-adapter.py: 1C-4
-skills/review-security-sast/scripts/gitleaks-adapter.py: 1C-4
