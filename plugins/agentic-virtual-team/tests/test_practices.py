@@ -472,7 +472,7 @@ RULE_YAML = ("rules:\n  - id: no-ko\n    pattern: ko()\n    message: niente ko\n
              "    languages: [python]\n    severity: WARNING\n")
 
 
-def _mechanical(bpr, rule_file="regole/no-ko.yaml", check="mechanical",
+def _mechanical(bpr, rule_file="buone-pratiche/regole/no-ko.yaml", check="mechanical",
                 applies_to=("python",), tested=None):
     text = (f"---\nschema_version: 1\nid: {bpr}\ntype: practice\ntitle: \"Niente ko\"\n"
             f"applies_to: [{', '.join(applies_to)}]\nrationale: \"Motivo\"\n"
@@ -485,12 +485,12 @@ def _mechanical(bpr, rule_file="regole/no-ko.yaml", check="mechanical",
     return text + "---\nCorpo della pratica.\n"
 
 
-def _rule_setup(root, **kw):
-    folder = _project_catalog(root)
+def _rule_setup(root, folder=None, bpr="BPR-0001", rule_name="no-ko.yaml", **kw):
+    folder = _project_catalog(root) if folder is None else folder
     (folder / "regole").mkdir(exist_ok=True)
-    (folder / "regole" / "no-ko.yaml").write_text(RULE_YAML, encoding="utf-8")
-    entry = folder / "BPR-0001.md"
-    entry.write_text(_mechanical("BPR-0001", **kw), encoding="utf-8")
+    (folder / "regole" / rule_name).write_text(RULE_YAML, encoding="utf-8")
+    entry = folder / f"{bpr}.md"
+    entry.write_text(_mechanical(bpr, **kw), encoding="utf-8")
     return entry
 
 
@@ -511,10 +511,76 @@ def test_rule_passes(project_root, monkeypatch):
     argv, cwd = fake.calls[0]
     assert "--metrics=off" in argv and "--json" in argv and "--config" in argv
     assert "good.py" in argv and "bad.py" in argv
+    limit = [a for a in argv if a.startswith("--max-target-bytes=")]
+    assert len(limit) == 1 and int(limit[0].split("=")[1]) > practices.MAX_INPUT_BYTES
     assert not cwd.is_relative_to(project_root)  # cartella temporanea
+    assert not cwd.exists()  # e poi tolta
     meta, body = _meta(entry)
     assert meta["rule_tested"] is True and body == "Corpo della pratica.\n"
-    assert meta["rule_file"] == "regole/no-ko.yaml" and meta["id"] == "BPR-0001"
+    assert meta["rule_file"] == "buone-pratiche/regole/no-ko.yaml" and meta["id"] == "BPR-0001"
+
+
+SPEC_RULE = "buone-pratiche/regole/BPR-0051.semgrep.yml"  # forma dello spec 00 §3.5
+
+
+@pytest.mark.parametrize("where", ["project", "general"])
+def test_rule_spec_form(project_root, monkeypatch, where):
+    folder = _project_catalog(project_root) if where == "project" else _general_catalog()
+    entry = _rule_setup(project_root, folder=folder, bpr="BPR-0051",
+                        rule_name="BPR-0051.semgrep.yml", rule_file=SPEC_RULE)
+    FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
+    ok, details = practices.test_rule(project_root, "BPR-0051")
+    assert ok is True and details == []
+    assert _meta(entry)[0]["rule_tested"] is True
+    item = next(p for p in practices.catalog(project_root)[0] if p["id"] == "BPR-0051")
+    assert practices.rule_path(item) == folder / "regole" / "BPR-0051.semgrep.yml"
+    assert item["rule_tested"] is True
+
+
+def test_rule_general_memory_entry(project_root, monkeypatch):
+    entry = _rule_setup(project_root, folder=_general_catalog())
+    assert not (project_root / ".team-memory" / "conoscenza").exists()
+    FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
+    ok, _ = practices.test_rule(project_root, "BPR-0001")
+    assert ok is True and _meta(entry)[0]["rule_tested"] is True
+
+
+@pytest.mark.parametrize("spec", [
+    {"returncode": 4, "stderr": "invalid pattern"},
+    {"returncode": 5, "stderr": "invalid yaml"},
+    {"returncode": 7, "stderr": "invalid config"},
+    {"returncode": 8, "stderr": "invalid language"},
+    {"stdout": json.dumps({"results": [], "errors": [
+        {"level": "error", "type": "Rule parse error", "message": "x"}]})},
+    {"stdout": json.dumps({"results": [], "errors": [
+        {"level": "error", "type": ["InvalidRuleSchemaError", "x"], "message": "x"}]})},
+])
+def test_rule_broken_rule_fails(project_root, monkeypatch, spec):
+    entry = _rule_setup(project_root, tested=True)
+    FakeRunner(monkeypatch).set("semgrep", **spec)
+    ok, details = practices.test_rule(project_root, "BPR-0001")
+    assert ok is False and _codes(details) == ["RULE_INVALID"]
+    assert _meta(entry)[0]["rule_tested"] is False
+
+
+def test_rule_ascii_ids_only(project_root):
+    entry = _rule_setup(project_root)
+    arabic = "BPR-٠٠٠٢"
+    (entry.parent / f"{arabic}.md").write_text(_mechanical(arabic), encoding="utf-8")
+    items, details = practices.catalog(project_root)
+    assert [p["id"] for p in items] == ["BPR-0001"] and details == []
+    for value in (arabic, "BPR-١٢٣٤"):
+        with pytest.raises(AvtError) as exc:
+            practices.test_rule(project_root, value)
+        assert exc.value.code == "ARGS_INVALID"
+
+
+def test_rule_path_too_long(project_root):
+    entry = _rule_setup(project_root)
+    item = {"path": str(entry), "rule_file": "buone-pratiche/" + "a" * 600}
+    with pytest.raises(AvtError) as exc:
+        practices.rule_path(item)
+    assert exc.value.code == "RULE_FILE_INVALID"
 
 
 def test_rule_fails(project_root, monkeypatch):
@@ -559,6 +625,8 @@ def test_rule_tool_missing(project_root, monkeypatch):
     ({"stdout": _semgrep_out("bad.py"), "truncated": True}, "TOOL_ERROR"),
     ({"stdout": '{"results": [], "errors": [{"level": "error", "message": "x"}]}'},
      "TOOL_ERROR"),
+    ({"stdout": '{"results": [], "errors": [{"level": "error", "type": "Timeout"}]}'},
+     "TOOL_ERROR"),
 ])
 def test_rule_tool_error_writes_nothing(project_root, monkeypatch, spec, code):
     entry = _rule_setup(project_root, tested=True)
@@ -570,11 +638,16 @@ def test_rule_tool_error_writes_nothing(project_root, monkeypatch, spec, code):
     assert entry.read_bytes() == before
 
 
-@pytest.mark.parametrize("rule_file", ["../fuori.yaml", "regole/../../fuori.yaml",
-                                       "regole/manca.yaml", "regole"])
+@pytest.mark.parametrize("rule_file", [
+    "../fuori.yaml", "buone-pratiche/../fuori.yaml", "fuori.yaml",
+    "regole/no-ko.yaml",  # relativo alla cartella del catalogo: non è la forma dello spec
+    "buone-pratiche/regole/manca.yaml", "buone-pratiche/regole", "buone-pratiche"])
 def test_rule_file_invalid(project_root, monkeypatch, rule_file):
     entry = _rule_setup(project_root, rule_file=rule_file)
-    (entry.parent.parent / "fuori.yaml").write_text(RULE_YAML, encoding="utf-8")
+    base = entry.parent.parent
+    (base / "fuori.yaml").write_text(RULE_YAML, encoding="utf-8")
+    (base / "regole").mkdir(exist_ok=True)
+    (base / "regole" / "no-ko.yaml").write_text(RULE_YAML, encoding="utf-8")
     before = entry.read_bytes()
     fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
     with pytest.raises(AvtError) as exc:
@@ -597,7 +670,7 @@ def test_rule_file_link(project_root, monkeypatch, tmp_path):
     outside = tmp_path / "fuori"
     outside.mkdir()
     (outside / "no-ko.yaml").write_text(RULE_YAML, encoding="utf-8")
-    entry = _rule_setup(project_root, rule_file="collegate/no-ko.yaml")
+    entry = _rule_setup(project_root, rule_file="buone-pratiche/collegate/no-ko.yaml")
     _link_dir(outside, entry.parent / "collegate")
     fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
     with pytest.raises(AvtError) as exc:

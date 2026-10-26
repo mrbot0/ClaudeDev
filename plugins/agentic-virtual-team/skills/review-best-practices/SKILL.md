@@ -20,7 +20,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py"
 ```
 
 2. Le regole meccaniche del catalogo delle buone pratiche (`conoscenza/buone-pratiche/`, pratiche `BPR` con `check: mechanical` e `rule_tested: true`), che girano come regole di lint o Semgrep.
-3. Per trasformare in regola una pratica verificabile in modo meccanico: scrivi tu la regola Semgrep nel file indicato da `rule_file` (dentro la cartella del catalogo, accanto alla voce `BPR`), poi lo script la prova sugli esempi `example_good` ed `example_bad` della pratica (0 risultati sul giusto, almeno 1 sullo sbagliato) e registra l'esito in `rule_tested`:
+3. Per trasformare in regola una pratica verificabile in modo meccanico: scrivi tu la regola Semgrep nel file indicato da `rule_file`, poi lo script la prova sugli esempi `example_good` ed `example_bad` della pratica (0 risultati sul giusto, almeno 1 sullo sbagliato) e registra l'esito in `rule_tested`. `rule_file` si scrive come nello spec 00 §3.5, relativo alla radice della memoria che contiene il catalogo, e deve stare dentro la cartella del catalogo: per esempio `buone-pratiche/regole/BPR-0051.semgrep.yml`, cioè `.team-memory/conoscenza/buone-pratiche/regole/...` per il progetto e `buone-pratiche/regole/...` della memoria generale. Una regola guasta (pattern, YAML o linguaggio non validi) dà `fail` `RULE_INVALID` e `rule_tested: false`. Per una pratica della memoria generale `rule_tested` vale per tutti i progetti che la usano:
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/review-best-practices/scripts/practice-rule.py" --root "${CLAUDE_PROJECT_DIR}" generate --practice <BPR-n>
@@ -67,7 +67,7 @@ Una convenzione del progetto che dipende da file non modificati, una duplicazion
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `practice-rule.py generate --practice BPR-n` | prova con Semgrep la regola che hai scritto in `rule_file` sugli esempi giusto e sbagliato e scrive `rule_tested: true\|false` nella voce | `RULE_TEST_FAILED`, `RULE_NOT_APPLICABLE`, `RULE_FILE_INVALID`, `PRACTICE_NOT_FOUND`, `TOOL_NOT_INSTALLED`, `TOOL_ERROR`, `TOOL_TIMEOUT` |
+| `practice-rule.py generate --practice BPR-n` | prova con Semgrep la regola che hai scritto in `rule_file` sugli esempi giusto e sbagliato e scrive `rule_tested: true\|false` nella voce | `RULE_TEST_FAILED`, `RULE_INVALID`, `RULE_NOT_APPLICABLE`, `RULE_FILE_INVALID`, `PRACTICE_NOT_FOUND`, `TOOL_NOT_INSTALLED`, `TOOL_ERROR`, `TOOL_TIMEOUT` |
 | `run-checks.py run --level 1 --files F...` (skill `deterministic-checks`) | formatter e linter sui file del diff | vedi `deterministic-checks` |
 
 Se `practice-rule.py` dà `not_run` o `error`, dichiaralo: non è mai un successo, e la voce non cambia.

@@ -26,8 +26,9 @@ def handler(args) -> Result:
         return Result(TOOL, VERSION, Status.PASS,
                       f"{args.practice}: regola provata, rule_tested: true", details,
                       extra=extra)
-    return Result(TOOL, VERSION, Status.FAIL,
-                  f"{args.practice}: la regola non distingue gli esempi, rule_tested: false",
+    why = ("la regola non è valida" if any(d.code == "RULE_INVALID" for d in details)
+           else "la regola non distingue gli esempi")
+    return Result(TOOL, VERSION, Status.FAIL, f"{args.practice}: {why}, rule_tested: false",
                   details, extra=extra)
 
 

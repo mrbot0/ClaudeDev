@@ -22,12 +22,13 @@ from avt.result import Detail
 from avt.text import cap_details, clip
 
 LANG = re.compile(r"[a-z0-9+#-]{1,30}")
-BPR_FILE = re.compile(r"BPR-(\d{4,})\.md")
+BPR_FILE = re.compile(r"BPR-([0-9]{4,})\.md")  # solo cifre ASCII
 SEVERITY_ORDER = {"critical": 0, "important": 1, "minor": 2}
 MAX_CATALOG_FILES = 5000  # per cartella: oltre si avvisa e il resto non si legge
 MAX_SCAN_BYTES = 50 * 1024 * 1024  # byte letti in tutto da una scansione (come K11)
 MAX_APPLIES_TO = 50
 MAX_EXAMPLE_CHARS = 2000
+MAX_RULE_PATH = 500
 MAX_BRIEF_PRACTICES = 100
 MAX_BRIEF_LESSONS = 50
 MAX_BRIEF_TASKS = 50
@@ -146,7 +147,8 @@ def _read_practice(path: Path) -> dict:
         "example_good": _text(meta.get("example_good"), MAX_EXAMPLE_CHARS),
         "example_bad": _text(meta.get("example_bad"), MAX_EXAMPLE_CHARS),
         "check": _text(meta.get("check"), 30),
-        "rule_file": _text(meta.get("rule_file")),
+        # oltre MAX_RULE_PATH il testo tagliato resta più lungo del tetto: `rule_path` lo rifiuta
+        "rule_file": _text(meta.get("rule_file"), MAX_RULE_PATH + 1),
         "rule_tested": meta.get("rule_tested") is True,
         "source": _text(meta.get("source")),
     }
@@ -482,9 +484,8 @@ def max_lines(root: Path) -> int:
 
 # ---------------------------------------------------------------- prova della regola
 
-BPR_ID = re.compile(r"BPR-\d{4,}")
+BPR_ID = re.compile(r"BPR-[0-9]{4,}")  # solo cifre ASCII
 RULE_TIMEOUT_S = 120.0
-MAX_RULE_PATH = 500
 # estensione dei file d'esempio per il primo linguaggio noto di `applies_to`
 RULE_EXTENSIONS = {
     "python": ".py", "typescript": ".ts", "javascript": ".js", "go": ".go", "rust": ".rs",
@@ -495,6 +496,11 @@ RULE_EXTENSIONS = {
 }
 # niente rete: metriche e controllo della versione spenti anche dall'ambiente
 SEMGREP_ENV = {"SEMGREP_SEND_METRICS": "off", "SEMGREP_ENABLE_VERSION_CHECK": "0"}
+# codici di uscita di Semgrep per una regola guasta: la prova non è superata (sentenza S9)
+RULE_EXIT_CODES = {4: "pattern non valido", 5: "YAML non leggibile",
+                   7: "configurazione non valida", 8: "linguaggio non valido"}
+# tipi di `errors[]` che vengono dalla regola o dalla configurazione, non dallo strumento
+_RULE_ERROR = re.compile(r"rule|pattern|config|yaml|language|schema", re.IGNORECASE)
 
 
 def check_bpr(value: str) -> str:
@@ -517,18 +523,26 @@ def _too_large(what: str) -> AvtError:
                     status="fail")
 
 
-def _rule_path(folder: Path, raw) -> Path:
-    """`rule_file` dentro la cartella del catalogo della pratica, file regolare, nessun
-    collegamento lungo il percorso, al massimo `MAX_INPUT_BYTES`."""
+def rule_path(practice: dict) -> Path:
+    """Il file della regola di una pratica del catalogo (`path` e `rule_file` come li dà
+    `catalog`). Come nello spec 00 §3.5 (`rule_file: buone-pratiche/regole/BPR-n.semgrep.yml`)
+    un percorso relativo parte dalla radice della memoria che contiene il catalogo (la cartella
+    sopra `buone-pratiche`: `.team-memory/conoscenza` o la memoria generale). Il file deve
+    stare dentro la cartella del catalogo, senza collegamenti in nessun tratto, essere un file
+    regolare e al massimo `MAX_INPUT_BYTES`; altrimenti `AvtError` `RULE_FILE_INVALID` (o
+    `INPUT_TOO_LARGE`), stato `fail`."""
+    raw = practice.get("rule_file")
     if not isinstance(raw, str) or len(raw) > MAX_RULE_PATH or "\x00" in raw:
         raise _rule_invalid("rule_file deve essere un percorso di testo (al massimo "
                             f"{MAX_RULE_PATH} caratteri)")
-    folder = Path(os.path.normpath(folder))
+    folder = Path(os.path.normpath(Path(practice["path"]).parent))
+    base = folder.parent
     given = Path(raw.strip())
-    candidate = Path(os.path.normpath(given if given.is_absolute() else folder / given))
+    candidate = Path(os.path.normpath(given if given.is_absolute() else base / given))
     if candidate == folder or not candidate.is_relative_to(folder):
-        raise _rule_invalid(f"rule_file deve stare dentro la cartella del catalogo: {clip(raw)}")
-    if _has_link(folder, candidate):
+        raise _rule_invalid(f"rule_file deve stare dentro la cartella del catalogo "
+                            f"({folder.name}/): {clip(raw)}")
+    if _has_link(base, candidate):
         raise _rule_invalid(f"rule_file passa da un collegamento: {clip(raw)}")
     try:
         info = os.lstat(candidate)
@@ -578,13 +592,27 @@ def _tool_error(message: str) -> AvtError:
     return AvtError("TOOL_ERROR", clip(message), status="error")
 
 
-def _match_counts(run: "tools.ToolRun", good: str, bad: str) -> tuple[int, int]:
-    """Risultati di Semgrep sul file giusto e su quello sbagliato; ogni anomalia è `error`."""
+def _error_type(item) -> str:
+    kind = item.get("type") if isinstance(item, dict) else None
+    if isinstance(kind, list) and kind:
+        kind = kind[0]
+    return kind if isinstance(kind, str) else ""
+
+
+def _match_counts(run: "tools.ToolRun", good: str, bad: str) -> tuple[int, int, str | None]:
+    """(risultati sul file giusto, su quello sbagliato, motivo se la regola è guasta).
+    Una regola guasta (codici di uscita di `RULE_EXIT_CODES` o errori di regola/configurazione
+    in `errors[]`) è un difetto del contenuto: la prova non è superata (sentenza S9). Ogni
+    altra anomalia è un guasto dello strumento -> `AvtError` `error`."""
     if run.timed_out:
         raise AvtError("TOOL_TIMEOUT", f"semgrep oltre {RULE_TIMEOUT_S:g} secondi",
                        status="error")
     if run.returncode is None:
         raise _tool_error(f"semgrep non avviato: {run.stderr.strip() or 'motivo ignoto'}")
+    if run.returncode in RULE_EXIT_CODES:
+        text = run.stderr.strip() or run.stdout.strip() or "nessun messaggio"
+        return 0, 0, clip(f"semgrep uscito con {run.returncode} "
+                          f"({RULE_EXIT_CODES[run.returncode]}): {text}")
     if run.returncode != 0:
         raise _tool_error(f"semgrep uscito con {run.returncode}: "
                           f"{run.stderr.strip() or run.stdout.strip() or 'nessun messaggio'}")
@@ -599,17 +627,24 @@ def _match_counts(run: "tools.ToolRun", good: str, bad: str) -> tuple[int, int]:
     if not isinstance(results, list) or not isinstance(errors, list):
         raise _tool_error("uscita di semgrep senza 'results' o 'errors' validi")
     serious = [e for e in errors if not (isinstance(e, dict) and e.get("level") == "warn")]
-    if serious:
-        first = serious[0]
+    broken = [e for e in serious if _RULE_ERROR.search(_error_type(e))]
+    for group, rule_fault in ((broken, True), (serious, False)):
+        if not group:
+            continue
+        first = group[0]
         text = first.get("message") if isinstance(first, dict) else first
-        raise _tool_error(f"semgrep ha segnalato {len(serious)} errori: {clip(text)}")
+        message = (f"semgrep ha segnalato {len(group)} errori ({clip(_error_type(first), 60)}): "
+                   f"{clip(text)}")
+        if rule_fault:
+            return 0, 0, message
+        raise _tool_error(message)
     counts = {good: 0, bad: 0}
     for item in results:
         where = item.get("path") if isinstance(item, dict) else None
         name = Path(where).name if isinstance(where, str) else None
         if name in counts:
             counts[name] += 1
-    return counts[good], counts[bad]
+    return counts[good], counts[bad], None
 
 
 def _store_tested(path: Path, bpr_id: str, rule_file: str, value: bool) -> None:
@@ -651,27 +686,34 @@ def test_rule(root: Path, bpr_id: str) -> tuple[bool | None, list[Detail]]:
     raw_rule = meta.get("rule_file")
     if raw_rule is None or (isinstance(raw_rule, str) and not raw_rule.strip()):
         raise _not_applicable(f"{bpr_id} non ha rule_file: scrivi prima la regola")
-    rule = _rule_path(path.parent, raw_rule)
+    rule = rule_path({"path": str(path), "rule_file": raw_rule})
     ext = _extension(practice["applies_to"])
     good_text, bad_text = _example(meta, "example_good"), _example(meta, "example_bad")
     rule_bytes = _read_rule(rule)
     good, bad = f"good{ext}", f"bad{ext}"
-    with tempfile.TemporaryDirectory(prefix="avt-rule-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="avt-rule-", ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
         (work / "rule.yaml").write_bytes(rule_bytes)
         (work / good).write_text(good_text, encoding="utf-8", newline="")
         (work / bad).write_text(bad_text, encoding="utf-8", newline="")
+        # gli esempi arrivano fino a MAX_INPUT_BYTES: oltre il tetto predefinito di Semgrep
+        # (1 MB) verrebbero saltati in silenzio e la prova sembrerebbe superata
         argv = _semgrep_command(root) + ["scan", "--json", "--metrics=off",
-                                         "--disable-version-check", "--config", "rule.yaml",
-                                         good, bad]
+                                         "--disable-version-check",
+                                         f"--max-target-bytes={MAX_INPUT_BYTES + 1}",
+                                         "--config", "rule.yaml", good, bad]
         run = tools.run(argv, work, RULE_TIMEOUT_S, SEMGREP_ENV)
     if run.missing:
         return None, [Detail("TOOL_NOT_INSTALLED", "warning",
                              "semgrep non installato: la regola non è stata provata e la voce "
                              "non cambia", bpr_id)]
-    on_good, on_bad = _match_counts(run, good, bad)
-    ok = on_good == 0 and on_bad >= 1
+    on_good, on_bad, broken = _match_counts(run, good, bad)
+    ok = broken is None and on_good == 0 and on_bad >= 1
     _store_tested(path, bpr_id, raw_rule, ok)
+    if broken is not None:
+        return False, [Detail("RULE_INVALID", "error",
+                              f"La regola non è valida e non è stata provata: {broken}",
+                              clip(str(raw_rule)))]
     if ok:
         return True, []
     return False, [Detail("RULE_TEST_FAILED", "error",
