@@ -123,7 +123,8 @@ def test_wave_exit_not_green(project_root, run_script, monkeypatch):
     _green(project_root, monkeypatch)
     _record(project_root, "new-project")
     (_tm(project_root) / "stato" / "wave" / "W03.tools" / "pytest.json").write_text(
-        json.dumps({"tool": "pytest", "status": "fail"}), encoding="utf-8")
+        json.dumps({"tool": "pytest", "status": "fail", "run_at": "2026-10-17T10:00:00+02:00"}),
+        encoding="utf-8")
     code, out = run_script(SCRIPT, "sviluppo", "--wave", "W03")
     assert code == 1 and out["status"] == "fail"
     assert "TESTS_FAILING" in [d["code"] for d in out["details"]]

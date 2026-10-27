@@ -41,6 +41,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py"
 `<file della wave>` sono i file cambiati dalla wave: l'elenco `changed` di `plan-drift.py` (skill `dev-tracking`) per i task della wave, oppure `git diff --name-only <base della wave>`. Senza `--files` `semgrep` e `gitleaks` danno `NO_FILES` (`not_run`) e il gate resta chiuso (`REQUIRED_TOOL_NOT_RUN`).
 
 - file assente, `not_run` o `error`: `REQUIRED_TOOL_NOT_RUN`;
+- `run_at` assente o precedente all'ultimo `complete` dei task del registro: `REQUIRED_TOOL_NOT_RUN` ("risultato precedente all'ultimo complete"): il codice è cambiato dopo i controlli, quindi il livello 3 va rieseguito;
 - `fail`: `TESTS_FAILING`, con il nome dello strumento;
 - `checks.level3` vuoto o assente: un `REQUIRED_TOOL_NOT_RUN` ("nessuno strumento di livello 3 configurato"), perché vuoto vale `not_run`, mai successo.
 

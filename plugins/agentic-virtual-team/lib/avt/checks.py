@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from avt import config, locking, openapi, paths, tools, waves
+from avt import clock, config, locking, openapi, paths, tools, waves
 from avt.errors import AvtError
 from avt.links import is_link
 from avt.requirements import MAX_INPUT_BYTES
@@ -570,14 +570,15 @@ def _results_dir(root: Path, wave: str) -> Path:
 
 
 def _write_result(out_dir: Path, wave: str, res: dict, own: list[Detail],
-                  duration_ms: int) -> None:
-    """Un JSON del contratto degli script (7.1) per strumento, scritto sotto lock."""
+                  duration_ms: int, run_at: str) -> None:
+    """Un JSON del contratto degli script (7.1) per strumento, scritto sotto lock. `run_at` e
+    l'ora d'avvio dell'esecuzione del livello 3: il gate la confronta con l'ultimo `complete`."""
     name = res["tool"]
     summaries = {"pass": f"{name}: controlli superati", "fail": f"{name}: controlli falliti",
                  "error": f"{name}: strumento in errore o oltre il tempo",
                  "not_run": f"{name}: controlli non eseguiti"}
     extra = {k: v for k, v in res.items() if k not in ("tool", "status")}
-    extra.update(level=3, wave=wave)
+    extra.update(level=3, wave=wave, run_at=run_at)
     data = Result(name, RESULTS_VERSION, Status(res["status"]), summaries[res["status"]],
                   cap_details(own), duration_ms, extra).to_dict()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -717,6 +718,7 @@ def run_level3(root: Path, files: list[str] | None, wave: str | None,
                               "Nessuno strumento di livello 3 configurato (checks.level3)."))
         return Status.NOT_RUN, details, results
     out_dir = _results_dir(root, wave) if wave is not None else None
+    run_at = clock.iso(clock.now())  # una sola ora per tutti i risultati di questa esecuzione
     if out_dir is not None:
         # Prima dei controlli ogni strumento riceve `not_run`: un'esecuzione interrotta non
         # lascia al gate un `pass` di un'esecuzione precedente.
@@ -725,7 +727,7 @@ def run_level3(root: Path, files: list[str] | None, wave: str | None,
                        "output": "esecuzione del livello 3 in corso o interrotta"}
             _write_result(out_dir, wave, pending,
                           [Detail("RUN_INCOMPLETE", "warning",
-                                  f"{name}: esecuzione del livello 3 non conclusa")], 0)
+                                  f"{name}: esecuzione del livello 3 non conclusa")], 0, run_at)
     before = len(details)
     rels = _project_rels(root, files or [], details)
     upstream = len(details) - before  # file di --files saltati: fuori dalla radice o non trovati
@@ -753,7 +755,8 @@ def run_level3(root: Path, files: list[str] | None, wave: str | None,
         results.append(res)
         details.extend(own)
         if out_dir is not None:
-            _write_result(out_dir, wave, res, own, int((time.monotonic() - started) * 1000))
+            _write_result(out_dir, wave, res, own, int((time.monotonic() - started) * 1000),
+                          run_at)
     return _overall(results), cap_details(details), results
 
 

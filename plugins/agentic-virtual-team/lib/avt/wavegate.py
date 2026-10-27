@@ -48,8 +48,11 @@ def _task_details(rows: list[dict], task_ids: list[str]
     return not_complete, failing, max(completed.values(), default=None)
 
 
-def _tool_details(root: Path, wave_id: str) -> tuple[list[Detail], list[Detail]]:
-    """(TESTS_FAILING, REQUIRED_TOOL_NOT_RUN) dai risultati di livello 3."""
+def _tool_details(root: Path, wave_id: str, last_complete: datetime | None
+                  ) -> tuple[list[Detail], list[Detail]]:
+    """(TESTS_FAILING, REQUIRED_TOOL_NOT_RUN) dai risultati di livello 3. Un risultato senza
+    `run_at` o con `run_at` precedente all'ultimo `complete` dei task non vale: il codice e
+    cambiato dopo i controlli."""
     checks = config.load_project(root).get("checks") or {}
     tools = checks.get("level3") if isinstance(checks, dict) else None
     if not tools:
@@ -67,8 +70,15 @@ def _tool_details(root: Path, wave_id: str) -> tuple[list[Detail], list[Detail]]
         try:
             data = json.loads((base / f"{tool}.json").read_text(encoding="utf-8"))
             status = data.get("status") if isinstance(data, dict) else None
-        except (OSError, ValueError):
-            status = None
+        except (OSError, ValueError, RecursionError):
+            data, status = None, None
+        if status is not None and (last_complete is not None and not clock.at_or_after(
+                data.get("run_at"), last_complete)):
+            not_run.append(_detail(
+                "REQUIRED_TOOL_NOT_RUN",
+                f"lo strumento {tool}: risultato precedente all'ultimo complete dei task "
+                f"(rieseguire il livello 3)", tool))
+            continue
         if status == "pass":
             continue
         if status == "fail":
@@ -128,7 +138,7 @@ def check(root: Path, wave_id: str) -> list[Detail]:
         ledger.read(root, wave_id), list(wave.tasks))
     if not wave.tasks:
         not_complete.append(_detail("TASK_NOT_COMPLETE", "nessun task nel file di wave", wave_id))
-    tool_failing, tool_not_run = _tool_details(root, wave_id)
+    tool_failing, tool_not_run = _tool_details(root, wave_id, last_complete)
     blocking = [_detail(
         "OPEN_BLOCKING_FINDING",
         f"{f['id']} ({f.get('severity')}) è aperto: {f.get('category') or 'senza categoria'}",
