@@ -129,3 +129,17 @@ def test_unhashable_values_do_not_raise():
     assert [x.where for x in d] == ["impact"]
     d = validate_entry({**FND, "status": {"a": 1}})
     assert any(x.where == "status" and x.code == "SCHEMA_INVALID" for x in d)
+
+
+HOSTILE = [b"---\nk: " + b"[" * 5000 + b"\n---\n",   # annidamento oltre la ricorsione
+           b"---\nk: \xff\xfe caff\xe8\n---\n"]       # non UTF-8
+
+
+@pytest.mark.parametrize("data", HOSTILE)
+def test_read_entry_hostile_is_schema_invalid(tmp_path, data):
+    """M3: mai RecursionError o UnicodeDecodeError fuori da read_entry."""
+    p = tmp_path / "x.md"
+    p.write_bytes(data)
+    with pytest.raises(AvtError) as exc:
+        read_entry(p)
+    assert exc.value.code == "SCHEMA_INVALID"

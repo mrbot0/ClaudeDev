@@ -113,8 +113,8 @@ def batches(argv_prefix: list[str], items: list[str], launcher: str | None = Non
     """Divide `items` in comandi `prefix + gruppo + suffix` che restano sotto il limite della
     riga di comando: `CMD_LINE_LIMIT` per un lanciatore `.cmd`/`.bat` (`launcher`, predefinito
     l'eseguibile che `resolve` trova per `argv_prefix[0]` rispetto a `cwd`, la cartella corrente
-    se assente), `LINE_LIMIT` altrimenti. Senza elementi: un solo
-    comando. Un elemento che da solo supera il limite -> `AvtError` `ARGS_INVALID`."""
+    se assente), `LINE_LIMIT` altrimenti. Senza elementi: un solo comando. Un elemento che da
+    solo supera il limite -> `AvtError` `ARGS_INVALID` (`error`)."""
     prefix, tail = [str(a) for a in argv_prefix], [str(a) for a in suffix]
     if launcher is None:
         launcher = resolve(prefix[0], cwd if cwd is not None else os.getcwd()) or prefix[0]
@@ -187,9 +187,9 @@ def _name_of(argv: list[str]) -> str:
 
 def run(argv: list[str], cwd: Path, timeout_s: float, env: dict | None = None) -> ToolRun:
     """Esegue `argv` (senza shell) nella cartella `cwd` per al massimo `timeout_s` secondi.
-    `env` aggiunge o sostituisce variabili sull'ambiente corrente (`None` ne toglie
-    una). Argomenti non ammessi per un
-    lanciatore `.cmd`/`.bat` -> `AvtError` `ARGS_INVALID` e nessun processo avviato.
+    `env` aggiunge o sostituisce variabili sull'ambiente corrente (`None` ne toglie una).
+    Argomenti non ammessi per un lanciatore `.cmd`/`.bat` -> `AvtError` `ARGS_INVALID`
+    (`error`) e nessun processo avviato.
     Mancante (`missing`) solo se l'eseguibile non si trova; ogni altro errore di avvio (riga
     troppo lunga, carattere NUL, permessi) -> `returncode=None` con il motivo in `stderr`."""
     argv = [str(a) for a in argv]

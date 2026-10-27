@@ -171,6 +171,7 @@ def test_lint_script(run_script, project_root):
     code, out = run_script(LINT, "--root", str(project_root), "--path", "vuota")
     assert code == 3 and out["status"] == "not_run"  # S14
     assert out["details"][0]["code"] == "NO_TEST_FILES" and out["files"] == 0
+    assert out["details"][0]["severity"] == "warning"  # M8: lo stato resta not_run
 
 
 def test_lint_unreadable_subfolder(project_root, monkeypatch):
@@ -881,3 +882,40 @@ def test_summaries_errors_outside_tests(project_root, monkeypatch, capsys):
     assert "0 sempre falliti" in out["summary"]
     assert "1 errori fuori dai test" in out["summary"]
     assert [d["code"] for d in out["details"]] == ["RUN_ERROR"]
+
+
+def _odd_lstat(monkeypatch, fifo: str, broken: str):
+    """`os.lstat` che vede `fifo` come una FIFO e non riesce a leggere `broken` (M5)."""
+    import stat as _stat
+    real = os.lstat
+
+    def fake(path, *a, **k):
+        name = os.path.basename(os.fspath(path))
+        if name == broken:
+            raise PermissionError(13, "negato", os.fspath(path))
+        info = real(path, *a, **k)
+        if name == fifo:
+            return os.stat_result((_stat.S_IFIFO | 0o644,) + tuple(info)[1:10], {
+                k: getattr(info, k, 0) for k in ('st_file_attributes', 'st_reparse_tag')})
+        return info
+    monkeypatch.setattr(os, "lstat", fake)
+
+
+def test_lint_non_regular_and_unstatable_files_skipped(project_root, monkeypatch):
+    body = "import { test, expect } from '@playwright/test';\n" \
+           "test('REQ-0001 a', async ({ page }) => { expect(1).toBe(1); });\n"
+    for name in ("a.spec.ts", "b.spec.ts", "c.spec.ts"):
+        _write(project_root, f"e2e/{name}", body)
+    _odd_lstat(monkeypatch, "b.spec.ts", "c.spec.ts")
+    extra, details = playwright.lint(project_root, "e2e")
+    skipped = {d.where: d.message for d in details if d.code == "FILE_SKIPPED"}
+    assert "regolare" in skipped["e2e/b.spec.ts"]
+    assert "illeggibile" in skipped["e2e/c.spec.ts"].lower()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFO non disponibili")
+def test_lint_real_fifo_skipped(project_root):
+    _write(project_root, "e2e/a.spec.ts", "test('REQ-0001 a', () => { expect(1); });\n")
+    os.mkfifo(project_root / "e2e" / "pipe.spec.ts")
+    _, details = playwright.lint(project_root, "e2e")
+    assert "e2e/pipe.spec.ts" in [d.where for d in details if d.code == "FILE_SKIPPED"]

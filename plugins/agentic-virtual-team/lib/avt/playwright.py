@@ -12,6 +12,7 @@ caratteri: il costo resta lineare anche con una riga di qualche MB.
 
 import json
 import os
+import stat
 import re
 import struct
 import zipfile
@@ -192,9 +193,15 @@ def _test_files(root: Path, base: Path, out: _Details) -> list[tuple[Path, int]]
             try:
                 info = os.lstat(path)
             except OSError:
+                out.add(Detail("FILE_SKIPPED", "warning", "File illeggibile",
+                               clip(_rel(root, path))))
                 continue
             if is_link_info(info):
                 out.add(Detail("FILE_SKIPPED", "warning", "Collegamento non seguito",
+                               clip(_rel(root, path))))
+                continue
+            if not stat.S_ISREG(info.st_mode):  # una FIFO bloccherebbe la lettura
+                out.add(Detail("FILE_SKIPPED", "warning", "Non e un file regolare",
                                clip(_rel(root, path))))
                 continue
             found.append((path, info.st_size))
@@ -309,7 +316,7 @@ def lint(root: Path, arg: str) -> tuple[dict, list[Detail]]:
         linted += 1
         tests += _lint_text(data.decode("utf-8", errors="replace"), where, out)
     if not linted:  # S14: niente controllato -> not_run (lo decide lo script)
-        out.add(Detail("NO_TEST_FILES", "error",
+        out.add(Detail("NO_TEST_FILES", "warning",
                        f"Nessun file *.spec.* o *.test.* letto sotto {clip(arg)}", clip(arg)))
     return {"files": linted, "tests": tests}, out.result()
 
@@ -465,13 +472,15 @@ def _invalid(arg: str, reason: str) -> AvtError:
 
 def _check_central_directory(path: Path, arg: str) -> None:
     """S12: prima di `zipfile.ZipFile`, che legge tutta la directory centrale, si legge solo
-    il record finale (e quello zip64 se c'e) dagli ultimi 64 KB + 22 byte: voci dichiarate
-    oltre `MAX_MEMBERS` o directory oltre `MAX_CENTRAL_DIR_BYTES` -> `INPUT_TOO_LARGE`;
+    il record finale (e quello zip64 se c'e) dagli ultimi `ZIP_MAX_COMMENT` + 22 byte: voci
+    dichiarate oltre `MAX_MEMBERS` o directory oltre `MAX_CENTRAL_DIR_BYTES` -> `INPUT_TOO_LARGE`;
     record assente o incoerente -> `TRACE_INVALID`."""
     try:
         with open(path, "rb") as f:
             size = f.seek(0, os.SEEK_END)
-            start = max(0, size - (_EOCD_SIZE + (1 << 16)))  # la stessa finestra di zipfile
+            # il commento dello zip e lungo al massimo ZIP_MAX_COMMENT byte: il record finale
+            # sta per intero negli ultimi _EOCD_SIZE + ZIP_MAX_COMMENT byte
+            start = max(0, size - (_EOCD_SIZE + zipfile.ZIP_MAX_COMMENT))
             f.seek(start)
             tail = f.read()
             # come `zipfile._EndRecData`: prima il record senza commento in coda, poi l'ultimo
@@ -1122,7 +1131,8 @@ def flaky(root: Path, tests: list[str], repeat: int | None,
             bad += 1
             details.append(Detail("FLAKY", "error",
                                   f"Test instabile: {_name(entry)}: riuscito {passes} volte su "
-                                  f"{runs} ({_rate_percent(passes, runs)}, soglia {_percent(threshold)})",
+                                  f"{runs} ({_rate_percent(passes, runs)}, "
+                                  f"soglia {_percent(threshold)})",
                                   _where(entry)))
     empty = _outside_tests(report)
     if empty:

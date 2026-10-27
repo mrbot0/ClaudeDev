@@ -212,7 +212,7 @@ def _ledger_range(root: Path, task: str) -> tuple[str, str]:
     return pair[0], pair[1]
 
 
-_CANNOT_KNOW = {"REPORT_NAME", "DRIFT_BASE_MISSING", "DRIFT_COMMITS_MISSING",
+_CANNOT_KNOW = {"REPORT_NAME", "TASK_ID_INVALID", "DRIFT_BASE_MISSING", "DRIFT_COMMITS_MISSING",
                 "TOOL_NOT_INSTALLED"}
 
 

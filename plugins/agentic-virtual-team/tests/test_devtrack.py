@@ -370,3 +370,11 @@ def test_report_link_is_input_unreadable(project_root, tmp_path):
             pytest.skip("collegamenti non disponibili")
     details = devtrack.check_report(project_root, project_root / "link" / "r.md")
     assert _codes(details) == ["INPUT_UNREADABLE"]
+
+
+def test_report_name_not_a_task_is_drift_not_checked(project_root):
+    """M2: `notes.report.md` non nomina un task: scostamenti non verificabili (avviso)."""
+    path = _write_report(project_root, GOOD_REPORT.format(drift="Nessuno"), "notes.report.md")
+    details = devtrack.check_report(project_root, path)
+    assert [(d.code, d.severity) for d in details] == [("DRIFT_NOT_CHECKED", "warning")]
+    assert "TASK_ID_INVALID" in details[0].message

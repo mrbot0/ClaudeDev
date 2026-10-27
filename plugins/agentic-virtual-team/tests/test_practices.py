@@ -554,6 +554,13 @@ def test_rule_general_memory_entry(project_root, monkeypatch):
         {"level": "error", "type": "Rule parse error", "message": "x"}]})},
     {"stdout": json.dumps({"results": [], "errors": [
         {"level": "error", "type": ["InvalidRuleSchemaError", "x"], "message": "x"}]})},
+    # M11: un esempio che non si analizza e un difetto del contenuto (S9), non dello strumento
+    {"stdout": json.dumps({"results": [], "errors": [
+        {"level": "error", "type": "Syntax error", "message": "x"}]})},
+    {"stdout": json.dumps({"results": [], "errors": [
+        {"level": "error", "type": ["PartialParsing", "x"], "message": "x"}]})},
+    {"stdout": json.dumps({"results": [], "errors": [
+        {"level": "error", "type": "Lexical error", "message": "x"}]})},
 ])
 def test_rule_broken_rule_fails(project_root, monkeypatch, spec):
     entry = _rule_setup(project_root, tested=True)
@@ -795,3 +802,31 @@ def test_rule_disables_nosem(project_root, monkeypatch):
     fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
     practices.test_rule(project_root, "BPR-0001")
     assert "--disable-nosem" in fake.calls[0][0]
+
+
+def test_catalog_non_regular_entry_unreadable(project_root, monkeypatch):
+    """M5: una voce del catalogo che non e un file regolare non si apre (una FIFO bloccherebbe)."""
+    import os
+    import stat as _stat
+    folder = _project_catalog(project_root)
+    (folder / "BPR-0001.md").write_text(_practice("BPR-0001", ["python"]), encoding="utf-8")
+    (folder / "BPR-0002.md").write_text(_practice("BPR-0002", ["python"]), encoding="utf-8")
+    real = os.lstat
+
+    def fake(path, *a, **k):
+        info = real(path, *a, **k)
+        if os.path.basename(os.fspath(path)) == "BPR-0002.md":
+            return os.stat_result((_stat.S_IFIFO | 0o644,) + tuple(info)[1:10], {
+                k: getattr(info, k, 0) for k in ('st_file_attributes', 'st_reparse_tag')})
+        return info
+    monkeypatch.setattr(os, "lstat", fake)
+    items, details, _ = practices.catalog_report(project_root)
+    assert [p["id"] for p in items] == ["BPR-0001"]
+    bad = [d for d in details if d.code == "PRACTICE_UNREADABLE"]
+    assert len(bad) == 1 and "regolare" in bad[0].message
+
+
+def test_lesson_file_ascii_digits_only():
+    """M10: solo cifre ASCII: cifre di altri alfabeti non fanno un nome di lezione."""
+    assert practices._LESSON_FILE.fullmatch("LES-0001.md")
+    assert practices._LESSON_FILE.fullmatch("LES-\u0661\u0662\u0663\u0664.md") is None

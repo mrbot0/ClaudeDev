@@ -116,12 +116,12 @@ def _guarded_entry(path: Path) -> tuple[dict, str]:
         raise AvtError("PRACTICE_UNREADABLE", f"illeggibile ({exc.strerror})") from None
     if is_link_info(info):
         raise AvtError("PRACTICE_UNREADABLE", "è un collegamento: non si segue")
+    if not stat.S_ISREG(info.st_mode):  # una FIFO bloccherebbe la lettura
+        raise AvtError("PRACTICE_UNREADABLE", "non è un file regolare: non si legge")
     if info.st_size > MAX_INPUT_BYTES:
         raise AvtError("INPUT_TOO_LARGE", f"supera {MAX_INPUT_BYTES} byte: non viene letta")
     try:
         meta, body = read_entry(path)
-    except (UnicodeError, RecursionError):
-        raise AvtError("PRACTICE_UNREADABLE", "testo o frontmatter illeggibile") from None
     except AvtError as exc:
         raise AvtError("PRACTICE_UNREADABLE", clip(exc.message)) from None
     if count_nodes(meta, MAX_NODES) > MAX_NODES:
@@ -270,7 +270,7 @@ def _code_block(text: str | None, lang: str) -> list[str]:
     return [f"{fence}{lang}", text.rstrip("\n"), fence]
 
 
-_LESSON_FILE = re.compile(r"G?LES-(\d{4,})\.md")
+_LESSON_FILE = re.compile(r"G?LES-([0-9]{4,})\.md")
 
 
 def _lesson_folders(root: Path) -> tuple[list[Path], list[Detail]]:
@@ -512,8 +512,10 @@ SEMGREP_ENV = {"SEMGREP_SEND_METRICS": "off", "SEMGREP_ENABLE_VERSION_CHECK": "0
 # codici di uscita di Semgrep per una regola guasta: la prova non è superata (sentenza S9)
 RULE_EXIT_CODES = {4: "pattern non valido", 5: "YAML non leggibile",
                    7: "configurazione non valida", 8: "linguaggio non valido"}
-# tipi di `errors[]` che vengono dalla regola o dalla configurazione, non dallo strumento
-_RULE_ERROR = re.compile(r"rule|pattern|config|yaml|language|schema", re.IGNORECASE)
+# tipi di `errors[]` che vengono dalla regola, dalla configurazione o dagli esempi (un esempio
+# che non si analizza: S9), non dallo strumento
+_RULE_ERROR = re.compile(r"rule|pattern|config|yaml|language|schema|syntax|lexical|pars(?:e|ing)",
+                         re.IGNORECASE)
 
 
 def check_bpr(value: str) -> str:

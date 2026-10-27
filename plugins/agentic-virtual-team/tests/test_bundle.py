@@ -193,4 +193,47 @@ def test_bundle_no_counted_files_is_not_run(project_root, run_script):
     code, out = run_script(SCRIPT, "--build", "dist")
     assert code == 3 and out["status"] == "not_run"
     assert out["details"][0]["code"] == "NO_BUNDLE_FILES"
+    assert out["details"][0]["severity"] == "warning"  # M8: lo stato resta not_run
     assert out["total_kb"] == 0 and out["files"] == []
+
+
+def _odd_lstat(monkeypatch, fifo: str, broken: str):
+    """`os.lstat` che vede `fifo` come una FIFO e non riesce a leggere `broken` (M5)."""
+    import stat as _stat
+    real = os.lstat
+
+    def fake(path, *a, **k):
+        name = os.path.basename(os.fspath(path))
+        if name == broken:
+            raise PermissionError(13, "negato", os.fspath(path))
+        info = real(path, *a, **k)
+        if name == fifo:
+            return os.stat_result((_stat.S_IFIFO | 0o644,) + tuple(info)[1:10], {
+                k: getattr(info, k, 0) for k in ('st_file_attributes', 'st_reparse_tag')})
+        return info
+    monkeypatch.setattr(os, "lstat", fake)
+
+
+def test_non_regular_and_unstatable_files_skipped(project_root, monkeypatch):
+    for name in ("a.js", "b.js", "c.js"):
+        _write(project_root, f"dist/{name}", b"var a = 1;\n" * 10)
+    _odd_lstat(monkeypatch, "b.js", "c.js")
+    extra, details = bundle.measure(project_root, "dist", 300)
+    assert [f["path"] for f in extra["files"]] == ["dist/a.js"]
+    skipped = {d.where: d.message for d in details if d.code == "FILE_SKIPPED"}
+    assert "regolare" in skipped["dist/b.js"] and "illeggibile" in skipped["dist/c.js"].lower()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFO non disponibili")
+def test_real_fifo_skipped(project_root):
+    _write(project_root, "dist/a.js", b"var a = 1;\n")
+    os.mkfifo(project_root / "dist" / "pipe.js")
+    extra, details = bundle.measure(project_root, "dist", 300)
+    assert extra["files_total"] == 1
+    assert [d.where for d in details if d.code == "FILE_SKIPPED"] == ["dist/pipe.js"]
+
+
+def test_limit_is_always_float(project_root):
+    """M10: `limit_kb` esce sempre come numero decimale (300 -> 300.0)."""
+    assert isinstance(bundle.limit(project_root, 300), float)
+    assert isinstance(bundle.limit(project_root, None), float)

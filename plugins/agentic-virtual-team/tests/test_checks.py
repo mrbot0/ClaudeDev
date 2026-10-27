@@ -76,6 +76,12 @@ def test_skipped_files(project_root, tmp_path):
         project_root, [str(outside), str(project_root / "missing.py"), _py(project_root)])
     assert status == Status.PASS
     assert [d.code for d in details] == ["FILE_SKIPPED", "FILE_SKIPPED"]
+    # M1: come al livello 2: avviso, motivo "non trovato", percorso tagliato
+    assert all(d.severity == "warning" for d in details)
+    assert "fuori dalla radice" in details[0].message and "non trovato" in details[1].message
+    long = "x" * 5000 + ".py"
+    _, details, _ = run_level1(project_root, [long])
+    assert len(details[0].where) < 1000 and len(details[0].message) < 1200
 
 
 def test_unknown_tool_name(project_root):

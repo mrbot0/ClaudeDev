@@ -12,16 +12,30 @@ from avt.defaults import (
     TASK_TYPE_SHIFT,
 )
 from avt.errors import AvtError
+from avt.requirements import MAX_INPUT_BYTES
 
 
 def load_yaml(path: Path) -> dict:
-    """Legge un file YAML (UTF-8); malformato o non mappa -> CONFIG_INVALID."""
+    """Legge un file YAML (UTF-8); malformato, non mappa, oltre `MAX_INPUT_BYTES` o annidato
+    oltre la ricorsione -> CONFIG_INVALID."""
     try:
-        data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+        with open(path, "rb") as f:
+            raw = f.read(MAX_INPUT_BYTES + 1)
+        if len(raw) > MAX_INPUT_BYTES:
+            raise AvtError("CONFIG_INVALID",
+                           f"Il file {path} supera {MAX_INPUT_BYTES} byte: non viene letto")
+        text = raw.decode("utf-8")
+        if text.startswith("\ufeff"):
+            text = text[1:]
+        data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise AvtError("CONFIG_INVALID", f"YAML non valido in {path}: {exc}") from exc
     except (OSError, UnicodeDecodeError) as exc:
         raise AvtError("CONFIG_INVALID", f"File illeggibile {path}: {exc}") from exc
+    except RecursionError:
+        raise AvtError("CONFIG_INVALID", f"YAML annidato troppo in profondità in {path}") from None
+    except ValueError as exc:  # per esempio una data impossibile (2026-13-45)
+        raise AvtError("CONFIG_INVALID", f"Valore non valido in {path}: {exc}") from None
     if data is None:
         return {}
     if not isinstance(data, dict):

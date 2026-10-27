@@ -166,3 +166,17 @@ def test_scheduler_cli_malformed_config_exit_2(project_root, run_script):
                            "SecuritySAST", "--task", "x", "--task-type", "review",
                            "--priority", "2")
     assert code == 2 and out["details"][0]["code"] == "CONFIG_INVALID"
+
+
+@pytest.mark.parametrize("data", [
+    b"a: " + b"[" * 5000 + b"\n",            # annidamento oltre la ricorsione
+    b"a: 2026-13-45\n",                       # data impossibile: ValueError da safe_load
+    b"a: " + b"x" * (5 * 1024 * 1024) + b"\n"],  # oltre MAX_INPUT_BYTES
+    ids=["deep", "bad-date", "too-large"])
+def test_load_yaml_hostile_is_config_invalid(tmp_path, data):
+    """M4: mai RecursionError o ValueError, e nessuna lettura oltre il tetto."""
+    p = tmp_path / "c.yaml"
+    p.write_bytes(data)
+    with pytest.raises(AvtError) as exc:
+        load_yaml(p)
+    assert exc.value.code == "CONFIG_INVALID"

@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import time
@@ -18,7 +19,7 @@ from urllib.parse import urlsplit
 
 from avt import clock, config, locking, openapi, paths, tools, waves
 from avt.errors import AvtError
-from avt.links import is_link
+from avt.links import is_link, is_link_info
 from avt.requirements import MAX_INPUT_BYTES
 from avt.result import Detail, Result, Status
 from avt.text import cap_details, clip
@@ -221,10 +222,13 @@ def run_level1(root: Path, files: list[str], timeout_s: float = DEFAULT_TOTAL_TI
         p = Path(raw)
         p = p if p.is_absolute() else root / p
         if not is_inside(p, root):
-            details.append(Detail("FILE_SKIPPED", "info", f"File fuori dal progetto: {raw}", raw))
+            details.append(Detail("FILE_SKIPPED", "warning",
+                                  f"File non controllato (fuori dalla radice): {clip(raw)}",
+                                  clip(raw)))
             continue
         if not p.is_file():
-            details.append(Detail("FILE_SKIPPED", "info", f"File inesistente: {raw}", raw))
+            details.append(Detail("FILE_SKIPPED", "warning",
+                                  f"File non controllato (non trovato): {clip(raw)}", clip(raw)))
             continue
         language = language_of(str(p))
         if language is None:
@@ -263,7 +267,7 @@ def _checks_section(project: dict) -> dict:
     return checks if isinstance(checks, dict) else {}
 
 
-def _entry_specs(entries, where: str, known, placeholder: str, level: int,
+def entry_specs(entries, where: str, known, placeholder: str, level: int,
                  unique: bool = False) -> list[tuple[str, list[str] | None]]:
     """Voci di una lista di strumenti (livelli 2-4): `(nome noto, None)` oppure
     `(nome, command)`. Una voce propria usa la chiave `command` del livello 1, `cmd` e un
@@ -312,7 +316,7 @@ def level2_specs(project: dict, language: str) -> list[tuple[str, list[str] | No
     """Voci di `checks.level2.<linguaggio>`: `(nome noto, None)` oppure `(nome, command)`."""
     level2 = _checks_section(project).get("level2")
     entries = level2.get(language) if isinstance(level2, dict) else None
-    return _entry_specs(entries or [], f"checks.level2.{language}", LEVEL2_TOOLS, "{files}", 2)
+    return entry_specs(entries or [], f"checks.level2.{language}", LEVEL2_TOOLS, "{files}", 2)
 
 
 def _base_command(project: dict, name: str) -> list[str]:
@@ -629,10 +633,12 @@ def _write_result(out_dir: Path, wave: str, res: dict, own: list[Detail],
         locking.atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
-def _contracts(root: Path) -> list[str]:
+def _contracts(root: Path, skipped: list[Detail] | None = None) -> list[str]:
     """Contratti OpenAPI (YAML o JSON con la chiave `openapi`) in `progetto/contratti/`,
-    senza collegamenti; oltre `_MAX_CONTRACTS` -> `CONFIG_INVALID`."""
+    senza collegamenti; oltre `_MAX_CONTRACTS` -> `CONFIG_INVALID`. Un file illeggibile o non
+    regolare (una FIFO bloccherebbe la lettura) -> `FILE_SKIPPED` in `skipped`."""
     base = paths.area_path(root, "contratti")
+    skipped = [] if skipped is None else skipped
     if not base.is_dir() or is_link(base):
         return []
     found: list[str] = []
@@ -640,7 +646,20 @@ def _contracts(root: Path) -> list[str]:
         dirs[:] = sorted(d for d in dirs if not is_link(Path(current) / d))
         for filename in sorted(filenames):
             path = Path(current) / filename
-            if path.suffix.lower() not in (".yaml", ".yml", ".json") or is_link(path):
+            if path.suffix.lower() not in (".yaml", ".yml", ".json"):
+                continue
+            where = clip(path.relative_to(root).as_posix())
+            try:
+                info = os.lstat(path)
+            except OSError:
+                skipped.append(Detail("FILE_SKIPPED", "warning",
+                                      f"openapi-lint: contratto illeggibile: {where}", where))
+                continue
+            if is_link_info(info):
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                skipped.append(Detail("FILE_SKIPPED", "warning",
+                                      f"openapi-lint: non e un file regolare: {where}", where))
                 continue
             if len(found) >= _MAX_CONTRACTS:
                 raise AvtError("CONFIG_INVALID",
@@ -652,14 +671,15 @@ def _contracts(root: Path) -> list[str]:
 
 def _is_openapi(path: Path) -> bool:
     """Contratto OpenAPI: `openapi` come chiave di primo livello (JSON: della radice letta;
-    YAML: a inizio riga, senza rientro)."""
+    YAML: a inizio riga, senza rientro). Un `.yaml` il cui testo comincia con `{` e JSON
+    (un sottoinsieme di YAML) e si legge come tale."""
     try:
         if path.stat().st_size > MAX_INPUT_BYTES:
             return True  # openapi.load lo rifiuta con INPUT_TOO_LARGE
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return True  # openapi.load segnala il file illeggibile
-    if path.suffix.lower() == ".json":
+    if path.suffix.lower() == ".json" or text.lstrip("\ufeff \t\r\n").startswith("{"):
         try:
             data = json.loads(text)
         except (ValueError, RecursionError):
@@ -668,11 +688,11 @@ def _is_openapi(path: Path) -> bool:
     return _OPENAPI_KEY.search(text) is not None
 
 
-def _openapi_lint(root: Path, deadline: float) -> dict:
+def _openapi_lint(root: Path, deadline: float, skipped: list[Detail] | None = None) -> dict:
     """Regole interne di `openapi-lint.py` (piano 1C-3) su ogni contratto: un contratto con
     errori -> `fail`; nessun contratto -> `not_run`; tempo finito prima di un contratto ->
     `TOOL_TIMEOUT` (come per gli strumenti esterni)."""
-    contracts = _contracts(root)
+    contracts = _contracts(root, skipped)
     res: dict = {"tool": "openapi-lint", "files": contracts[:_MAX_RESULT_FILES]}
     if len(contracts) > _MAX_RESULT_FILES:
         res["files_total"] = len(contracts)
@@ -749,7 +769,7 @@ def run_level3(root: Path, files: list[str] | None, wave: str | None,
     if wave is not None and (not isinstance(wave, str) or not waves.WAVE_ID.fullmatch(wave)):
         raise AvtError("ARGS_INVALID", f"Wave non valida: {clip(wave)} (forma Wnn)")
     project = config.load_project(root)
-    specs = _entry_specs(_checks_section(project).get("level3"), "checks.level3",
+    specs = entry_specs(_checks_section(project).get("level3"), "checks.level3",
                          tuple(LEVEL3_TOOLS), "{files}", 3, unique=True)
     details: list[Detail] = []
     results: list[dict] = []
@@ -781,11 +801,13 @@ def run_level3(root: Path, files: list[str] | None, wave: str | None,
         elif name in _ADAPTERS:
             res, own = _adapter(root, name, rels, upstream, deadline)
         elif name == "openapi-lint":
-            res = _openapi_lint(root, deadline)
+            skipped: list[Detail] = []
+            res = _openapi_lint(root, deadline, skipped)
             if res["status"] == "not_run":  # nessun contratto, o nessuno controllabile
                 own = [Detail("NO_CHECKS_CONFIGURED", "warning", f"openapi-lint: {res['output']}")]
             else:
                 own = _result_details(name, res, None, timeout_s)
+            own = skipped + own
         else:
             argv = _known_argv(project, LEVEL3_TOOLS[name] or [name], name)
             res = _run_command(name, (argv, [], [], []), root, deadline,
@@ -938,7 +960,7 @@ def run_level4(root: Path, target: str, timeout_s: float = LEVEL4_TIMEOUT_S
     if refused is not None:
         return Status.FAIL, [Detail("TARGET_NOT_ALLOWED", "error",
                                     f"Destinazione non ammessa: {refused}", clip(target))], []
-    specs = _entry_specs(_checks_section(project).get("level4"), "checks.level4",
+    specs = entry_specs(_checks_section(project).get("level4"), "checks.level4",
                          tuple(LEVEL4_TOOLS), "{url}", 4)
     details: list[Detail] = []
     results: list[dict] = []

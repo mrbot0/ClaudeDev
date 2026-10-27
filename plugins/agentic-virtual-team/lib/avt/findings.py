@@ -194,10 +194,6 @@ def _read_stored(path: Path) -> tuple[dict, str]:
             raise AvtError("INPUT_TOO_LARGE",
                            f"{path.name} supera {MAX_INPUT_BYTES} byte: non viene letto", "fail")
         meta, body = read_entry(path)
-    except (OSError, UnicodeError) as exc:
-        raise AvtError("FINDING_INVALID", f"{path.name}: illeggibile ({exc})") from None
-    except RecursionError:
-        raise AvtError("FINDING_INVALID", f"{path.name}: annidamento YAML troppo profondo") from None
     except AvtError as exc:
         if exc.code == "INPUT_TOO_LARGE":
             raise

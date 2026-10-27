@@ -304,3 +304,33 @@ def test_malformed_heading_fails_the_gate(green, run_script):
     _write_wave(green, text)
     code, res = run_script(SCRIPT, "--root", str(green), "check", "--wave", "W03")
     assert code == 1 and res["details"][0]["code"] == "WAVE_INVALID"
+
+
+@pytest.mark.parametrize("data", [b"---\nk: " + b"[" * 5000 + b"\n---\n",
+                                  b"---\nk: \xff\xfe\n---\n"])
+def test_hostile_finding_is_finding_invalid(green, data, run_script):
+    """M3: un FND annidato o non UTF-8, da findings.load e dal gate: FINDING_INVALID, mai
+    INTERNAL_ERROR."""
+    d = _tm(green) / "rilievi"
+    d.mkdir(parents=True)
+    (d / "FND-0003.md").write_bytes(data)
+    with pytest.raises(AvtError) as exc:
+        findings.load(green)
+    assert exc.value.code == "FINDING_INVALID"
+    code, out = run_script(SCRIPT, "--root", str(green), "check", "--wave", "W03")
+    assert [d["code"] for d in out["details"]] == ["FINDING_INVALID"] and code == 2
+
+
+@pytest.mark.parametrize("level3", [
+    [{"name": "con", "command": ["x"]}],                         # nome di dispositivo
+    [{"command": ["x"]}],                                        # voce senza nome
+    ["pytest", {"name": "PyTest", "command": ["x"]}],            # doppione di maiuscole
+    ["pytest", "pytest"],
+    "pytest"])
+def test_level3_entries_validated_like_run_checks(green, level3):
+    """M7: il gate legge `checks.level3` con le stesse regole di run-checks (entry_specs)."""
+    (_tm(green) / "config" / "project.yaml").write_text(
+        yaml.safe_dump({"name": "p", "checks": {"level3": level3}}), encoding="utf-8")
+    with pytest.raises(AvtError) as exc:
+        wavegate.check(green, "W03")
+    assert exc.value.code == "CONFIG_INVALID"

@@ -7,6 +7,7 @@ ogni file compresso a blocchi di `CHUNK_BYTES` senza tenerlo in memoria, al mass
 
 import math
 import os
+import stat
 import zlib
 from pathlib import Path
 
@@ -41,11 +42,11 @@ def limit(root: Path, limit_kb: float | None) -> float:
         if not _valid_limit(value):
             raise AvtError("PARAMETER_INVALID", f"{PARAMETER} deve essere un numero in "
                            f"(0, {MAX_LIMIT_KB}], non {clip(value)}")
-        return value
+        return float(value)
     if not _valid_limit(limit_kb):
         raise AvtError("ARGS_INVALID", f"--limit-kb deve essere un numero in "
                        f"(0, {MAX_LIMIT_KB}], non {clip(limit_kb)}")
-    return limit_kb
+    return float(limit_kb)
 
 
 def _resolve(root: Path, arg: str) -> tuple[Path, Path]:
@@ -120,9 +121,15 @@ def _bundle_files(root: Path, base: Path, details: list[Detail]) -> list[Path]:
             try:
                 info = os.lstat(path)
             except OSError:
+                details.append(Detail("FILE_SKIPPED", "warning", "File illeggibile",
+                                      clip(_rel(root, path))))
                 continue
             if is_link_info(info):
                 details.append(Detail("FILE_SKIPPED", "warning", "Collegamento non seguito",
+                                      clip(_rel(root, path))))
+                continue
+            if not stat.S_ISREG(info.st_mode):  # una FIFO bloccherebbe la lettura
+                details.append(Detail("FILE_SKIPPED", "warning", "Non e un file regolare",
                                       clip(_rel(root, path))))
                 continue
             found.append(path)
@@ -193,7 +200,7 @@ def measure(root: Path, arg: str, limit_kb: float | None) -> tuple[dict, list[De
     }
     if not sizes:
         names = ", ".join(EXTENSIONS)
-        details.insert(0, Detail("NO_BUNDLE_FILES", "error",
+        details.insert(0, Detail("NO_BUNDLE_FILES", "warning",
                                  f"Nessun file {names} letto sotto {rel_base}", rel_base))
     elif total > limit_value * 1024:
         heaviest = ", ".join(f"{p} ({_kb(s)} KB)" for s, p in sizes[:MAX_HEAVIEST])

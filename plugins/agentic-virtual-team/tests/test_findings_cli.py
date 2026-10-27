@@ -490,15 +490,18 @@ def test_deeply_nested_yaml_is_skipped_not_a_crash(project_root, run_script):
     assert [x["where"] for x in out["details"] if x["code"] == "FINDING_SKIPPED"] == ["FND-0003.md"]
 
 
-@pytest.mark.parametrize("value", ["-1", "2.5", "abc"])
-def test_dedupe_bad_distance_parameter(project_root, run_script, value):
+# un valore non numerico lo rifiuta gia il caricamento dei parametri (CONFIG_INVALID);
+# un numero fuori dominio lo rifiuta dedupe (PARAMETER_INVALID)
+@pytest.mark.parametrize("value,expected", [("-1", "PARAMETER_INVALID"),
+                                            ("2.5", "PARAMETER_INVALID"),
+                                            ("abc", "CONFIG_INVALID")])
+def test_dedupe_bad_distance_parameter(project_root, run_script, value, expected):
     cfg = area_path(project_root, "calibrazione", create=True) / "parametri.yaml"
-    cfg.write_text(
-        os.linesep.join(["profiles:", "  cloud:",
-                         f"    findings.near_line_distance: {{value: {value}}}", ""]),
-        encoding="utf-8")
+    cfg.write_text("\n".join(["profiles:", "  cloud:",
+                               f"    findings.near_line_distance: {{value: {value}}}", ""]),
+                   encoding="utf-8", newline="\n")
     code, out = run_script(DEDUPE, "--task", "W03-T02")
-    assert code == 2 and out["details"][0]["code"] in ("PARAMETER_INVALID", "CONFIG_INVALID")
+    assert code == 2 and out["details"][0]["code"] == expected
 
 
 def test_validate_md_outside_root_is_input_outside_root(project_root, run_script, tmp_path):

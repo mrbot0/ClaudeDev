@@ -918,3 +918,44 @@ def test_level2_nothing_configured_single_detail(project_root, monkeypatch):
     status, details, results = checks.run_level2(project_root, ["a.ts"], 300)
     assert status == Status.NOT_RUN and results == []
     assert [d.code for d in details] == ["NO_CHECKS_CONFIGURED"]
+
+
+def test_level3_openapi_non_regular_contract_skipped(project_root, monkeypatch):
+    """M5: un contratto che non e un file regolare (FIFO) non si apre: FILE_SKIPPED."""
+    import os
+    import stat as _stat
+    _config(project_root, {"level3": ["openapi-lint"]})
+    _write(project_root, ".team-memory/progetto/contratti/api.yaml", GOOD_CONTRACT)
+    _write(project_root, ".team-memory/progetto/contratti/pipe.yaml", GOOD_CONTRACT)
+    _write(project_root, ".team-memory/progetto/contratti/rotto.yaml", GOOD_CONTRACT)
+    real = os.lstat
+
+    def fake(path, *a, **k):
+        name = os.path.basename(os.fspath(path))
+        if name == "rotto.yaml":
+            raise PermissionError(13, "negato", os.fspath(path))
+        info = real(path, *a, **k)
+        if name == "pipe.yaml":
+            return os.stat_result((_stat.S_IFIFO | 0o644,) + tuple(info)[1:10], {
+                k: getattr(info, k, 0) for k in ('st_file_attributes', 'st_reparse_tag')})
+        return info
+    monkeypatch.setattr(os, "lstat", fake)
+    status, details, results = checks.run_level3(project_root, None, None, 600)
+    assert status == Status.PASS
+    assert results[0]["files"] == [".team-memory/progetto/contratti/api.yaml"]
+    skipped = {d.where: d.message for d in details if d.code == "FILE_SKIPPED"}
+    assert "regolare" in skipped[".team-memory/progetto/contratti/pipe.yaml"]
+    assert "illeggibile" in skipped[".team-memory/progetto/contratti/rotto.yaml"]
+
+
+def test_level3_openapi_yaml_file_with_json_text(project_root, monkeypatch):
+    """M6: un .yaml scritto in JSON (`{` iniziale) si riconosce come il JSON."""
+    import json
+    _config(project_root, {"level3": ["openapi-lint"]})
+    base = ".team-memory/progetto/contratti/"
+    _write(project_root, base + "api.yaml", json.dumps(yaml.safe_load(GOOD_CONTRACT)))
+    _write(project_root, base + "schema.yml",
+           json.dumps({"type": "object", "properties": {"openapi": {"type": "string"}}}))
+    FakeRunner(monkeypatch)
+    status, _, results = checks.run_level3(project_root, None, None, 600)
+    assert results[0]["files"] == [base + "api.yaml"] and status == Status.PASS

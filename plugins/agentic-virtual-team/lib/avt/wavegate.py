@@ -3,7 +3,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from . import clock, config, findings, ledger, paths, scheduler, trace, waves
+from . import checks, clock, config, findings, ledger, paths, scheduler, trace, waves
 from .errors import AvtError
 from .result import Detail
 
@@ -53,20 +53,17 @@ def _tool_details(root: Path, wave_id: str, last_complete: datetime | None
     """(TESTS_FAILING, REQUIRED_TOOL_NOT_RUN) dai risultati di livello 3. Un risultato senza
     `run_at` o con `run_at` precedente all'ultimo `complete` dei task non vale: il codice e
     cambiato dopo i controlli."""
-    checks = config.load_project(root).get("checks") or {}
-    tools = checks.get("level3") if isinstance(checks, dict) else None
+    section = config.load_project(root).get("checks") or {}
+    tools = section.get("level3") if isinstance(section, dict) else None
     if not tools:
         return [], [_detail("REQUIRED_TOOL_NOT_RUN", "nessuno strumento di livello 3 configurato")]
-    if not isinstance(tools, list):
-        raise AvtError("CONFIG_INVALID", "checks.level3 deve essere una lista.")
+    # stesse regole di run-checks.py (nomi, voci proprie, doppioni); una voce propria
+    # `{name, command}` scrive il risultato con il suo `name`
+    specs = checks.entry_specs(tools, "checks.level3", tuple(checks.LEVEL3_TOOLS), "{files}", 3,
+                               unique=True)
     base = paths.area_path(root, "wave") / f"{wave_id}.tools"
     failing, not_run = [], []
-    # una voce propria `{name, command}` scrive il risultato con il suo `name` (run-checks.py)
-    names = [entry.get("name") if isinstance(entry, dict) else entry for entry in tools]
-    for tool in map(str, names):
-        if Path(tool).name != tool or tool in ("", ".", ".."):
-            raise AvtError("CONFIG_INVALID",
-                           f"checks.level3: nome di strumento non valido: {tool!r}")
+    for tool, _ in specs:
         try:
             data = json.loads((base / f"{tool}.json").read_text(encoding="utf-8"))
             status = data.get("status") if isinstance(data, dict) else None

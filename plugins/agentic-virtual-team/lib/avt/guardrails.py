@@ -107,7 +107,10 @@ def check_diff(text: str, expected_n: int | None, params: dict) -> tuple[dict, l
     removed = sum(len(c.removed) for c in changes)
     abstraction_total = custom_total = 0
     abstractions: list[tuple[str, str]] = []  # solo i primi MAX_NAMES
-    customs: list[tuple[str, str]] = []  # solo i primi MAX_DETAILS
+    # solo i primi MAX_DETAILS - 3: con TOO_MANY_ABSTRACTIONS, DETAILS_TRUNCATED e
+    # LOW_GAIN_HIGH_COST restano sotto il tetto di cap_details (un solo DETAILS_TRUNCATED)
+    customs: list[tuple[str, str]] = []
+    max_customs = MAX_DETAILS - 3
     first_cache: str | None = None
     for change in changes:
         cached = False
@@ -128,7 +131,7 @@ def check_diff(text: str, expected_n: int | None, params: dict) -> tuple[dict, l
                     abstractions.append((name, change.path))
             if kind == "class" and name in STDLIB_ALTERNATIVES:
                 custom_total += 1
-                if len(customs) < MAX_DETAILS:
+                if len(customs) < max_customs:
                     customs.append((name, change.path))
     details: list[Detail] = []
     if abstraction_total > max_abstractions:

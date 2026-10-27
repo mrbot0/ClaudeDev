@@ -323,3 +323,18 @@ def test_read_input_outside_root_refused(project_root, tmp_path, run_script):
     assert code == 1 and out["details"][0]["code"] == "INPUT_OUTSIDE_ROOT"
     inside = _write(project_root, "dentro.md", GOOD)
     assert guardrails.read_input(project_root, str(inside), "Report", "X") == GOOD
+
+
+def test_many_custom_structures_single_truncation():
+    """M10: oltre il tetto un solo DETAILS_TRUNCATED, e LOW_GAIN_HIGH_COST resta visibile."""
+    from avt.text import MAX_DETAILS
+    text = _diff("src/a.py", ["class FooBase(ABC):", "class BarBase(ABC):", "class BazBase(ABC):"])
+    for i in range(MAX_DETAILS + 5):
+        text += _diff(f"src/s{i}.py", ["class Stack:", "    pass"])
+    extra, details = guardrails.check_diff(text, 1, PARAMS)
+    codes = _codes(details)
+    assert codes.count("DETAILS_TRUNCATED") == 1 and len(details) <= MAX_DETAILS + 1
+    truncated = details[codes.index("DETAILS_TRUNCATED")]
+    assert f"su {MAX_DETAILS + 5}" in truncated.message  # il totale vero delle strutture
+    assert "LOW_GAIN_HIGH_COST" in codes and "TOO_MANY_ABSTRACTIONS" in codes
+    assert extra["custom_structures"] == MAX_DETAILS + 5
