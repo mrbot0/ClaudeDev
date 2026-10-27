@@ -71,7 +71,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/frontend-engineering/scripts/bundle-size.py
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `run-checks.py run --level 1-2 [--files ...]` | controlli del livello indicato | `CHECK_FAILED`, `TOOL_NOT_INSTALLED` |
-| `bundle-size.py --build D [--limit-kb N]` | peso gzip dei file `.js`, `.mjs`, `.css` sotto `D` rispetto al limite (`frontend.bundle_max_kb`, default 300 KB) | `BUNDLE_TOO_LARGE`, `BUILD_NOT_FOUND`, `NO_BUNDLE_FILES` |
+| `bundle-size.py --build D [--limit-kb N]` | peso gzip dei file `.js`, `.mjs`, `.css` sotto `D` rispetto al limite (`frontend.bundle_max_kb`, default 300 KB) | `BUNDLE_TOO_LARGE`, `BUILD_NOT_FOUND`, `INPUT_OUTSIDE_ROOT`, `INPUT_UNREADABLE`, `INPUT_TOO_LARGE` (`fail`); `NO_BUNDLE_FILES` (avviso, `not_run`); `FILE_SKIPPED` (avviso); `ARGS_INVALID`, `PARAMETER_INVALID` (`error`) |
 
 Se uno script manca o dà `not_run`, dichiaralo nel report: il controllo non è eseguito e non è un successo.
 
