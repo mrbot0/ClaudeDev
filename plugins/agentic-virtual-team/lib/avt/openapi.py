@@ -297,8 +297,7 @@ def check_argv(argv: list[str]) -> None:
         for arg in argv[1:]:
             if any(ch in str(arg) for ch in _CMD_META):
                 raise AvtError("ARGS_INVALID",
-                               f"Argomento non ammesso per {Path(argv[0]).name}: {arg}",
-                               status="fail")
+                               f"Argomento non ammesso per {Path(argv[0]).name}: {arg}")
 
 
 def run_tool(argv: list[str], cwd: str | None = None) -> str:

@@ -972,8 +972,9 @@ def _execute(root: Path, extra: list[str]) -> tuple[str, "_Report | None", list[
     except AvtError as exc:
         if exc.code != "ARGS_INVALID":
             raise
-        # S16: ARGS_INVALID e sempre `error`. `tools.run` rifiuta (con `fail`) gli argomenti
-        # che cmd.exe interpreterebbe quando npx e un lanciatore .cmd/.bat (Windows).
+        # S16: ARGS_INVALID e sempre `error` (anche da `tools.run`, che rifiuta gli argomenti
+        # che cmd.exe interpreterebbe quando npx e un lanciatore .cmd/.bat): qui si aggiunge
+        # solo il suggerimento.
         raise AvtError("ARGS_INVALID",
                        f"{exc.message}. npx e un lanciatore .cmd: cmd.exe non ammette & | < > "
                        "^ % negli argomenti; usa una forma equivalente (per esempio "

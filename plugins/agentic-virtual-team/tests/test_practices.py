@@ -738,3 +738,17 @@ def test_rule_script(project_root, run_script):
     entry.write_text(_mechanical("BPR-0001", check="judgment"), encoding="utf-8")
     code, out = run_script(RULE, "generate", "--practice", "BPR-0001")
     assert code == 1 and out["details"][0]["code"] == "RULE_NOT_APPLICABLE"
+
+
+def test_rule_args_invalid_from_runner_is_error(project_root, monkeypatch):
+    """S16: un argomento rifiutato da `tools.run` (lanciatore .cmd) arriva come `error`."""
+    from avt import tools
+    entry = _rule_setup(project_root)
+    before = entry.read_bytes()
+    real = tools.run
+    monkeypatch.setattr(tools, "run", lambda argv, cwd, t, env=None:
+                        real(["semgrep.cmd", "a&b"], cwd, t, env))
+    with pytest.raises(AvtError) as exc:
+        practices.test_rule(project_root, "BPR-0001")
+    assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"
+    assert entry.read_bytes() == before

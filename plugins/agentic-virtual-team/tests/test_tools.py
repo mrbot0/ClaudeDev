@@ -243,3 +243,13 @@ def test_nul_in_program_is_error_not_missing(tmp_path):
     run = tools.run(["py\x00thon", "-c", "pass"], tmp_path, 30)
     assert run.missing is False and run.returncode is None
     assert tools.status_of(run) == "error" and "NUL" in run.stderr
+
+
+def test_args_invalid_is_error_at_the_source(tmp_path):
+    """S16: ARGS_INVALID e sempre `error`, anche quando nasce in `run` o `batches`."""
+    for call in (lambda: tools.run(["x.cmd", "a&b"], tmp_path, 30),
+                 lambda: tools.run([], tmp_path, 30),
+                 lambda: tools.batches(["tsc"], ["y" * 9000], "tsc.cmd")):
+        with pytest.raises(AvtError) as exc:
+            call()
+        assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"

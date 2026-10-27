@@ -108,8 +108,7 @@ def batches(argv_prefix: list[str], items: list[str], launcher: str | None = Non
         cost = len(subprocess.list2cmdline([str(item)])) + 1
         if fixed + cost > limit:
             raise AvtError("ARGS_INVALID",
-                           f"Argomento troppo lungo per la riga di comando: {str(item)[:80]}…",
-                           status="fail")
+                           f"Argomento troppo lungo per la riga di comando: {str(item)[:80]}…")
         if group and size + cost > limit:
             out.append(prefix + group + tail)
             group, size = [], fixed
@@ -174,7 +173,7 @@ def run(argv: list[str], cwd: Path, timeout_s: float, env: dict | None = None) -
     troppo lunga, carattere NUL, permessi) -> `returncode=None` con il motivo in `stderr`."""
     argv = [str(a) for a in argv]
     if not argv:
-        raise AvtError("ARGS_INVALID", "Comando vuoto.", status="fail")
+        raise AvtError("ARGS_INVALID", "Comando vuoto.")
     check_argv(argv)
     name = _name_of(argv)
     start = time.monotonic()

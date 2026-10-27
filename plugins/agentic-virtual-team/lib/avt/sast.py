@@ -518,7 +518,7 @@ def scan_files(root: Path, tool: str, files: list[str], timeout_s: float = SCAN_
     strumento non avviato (sentenza S10); nessun file copiato per altri motivi -> `not_run`."""
     if tool not in TOOLS:
         raise AvtError("ARGS_INVALID", f"Strumento non previsto: {clip(tool)} (attesi "
-                       f"{', '.join(TOOLS)})", status="fail")
+                       f"{', '.join(TOOLS)})")
     counts = {} if counts is None else counts
     counts.update(scanned=0, skipped=0, findings=0)
     root = Path(root)

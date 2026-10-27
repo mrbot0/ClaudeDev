@@ -225,7 +225,7 @@ def test_level2_args_invalid_is_tool_error_and_continues(project_root, monkeypat
 
     def runner(argv, cwd, timeout_s, env=None):
         if argv[0] == "bad":
-            raise AvtError("ARGS_INVALID", "Argomento non ammesso per bad.cmd: a&b", status="fail")
+            raise AvtError("ARGS_INVALID", "Argomento non ammesso per bad.cmd: a&b")
         return fake(argv, cwd, timeout_s, env)
     monkeypatch.setattr(tools, "run", runner)
     status, details, results = checks.run_level2(project_root, ["src/a.py"], 300)

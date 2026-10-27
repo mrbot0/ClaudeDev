@@ -220,7 +220,7 @@ def test_no_files(project_root, monkeypatch):
 def test_unknown_tool(project_root):
     with pytest.raises(AvtError) as exc:
         sast.scan_files(project_root, "bandit", ["a.py"])
-    assert exc.value.code == "ARGS_INVALID"
+    assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"  # S16
 
 
 # ---------------------------------------------------------------- gitleaks
