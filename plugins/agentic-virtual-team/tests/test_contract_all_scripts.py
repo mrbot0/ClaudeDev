@@ -65,7 +65,9 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/review-security-sast/scripts/semgrep-adapter.py",
            "skills/review-security-sast/scripts/gitleaks-adapter.py",
            "skills/playwright-testing/scripts/pw-lint.py",
-           "skills/playwright-testing/scripts/pw-trace-summary.py"]
+           "skills/playwright-testing/scripts/pw-trace-summary.py",
+           "skills/playwright-testing/scripts/pw-run.py",
+           "skills/playwright-testing/scripts/pw-flaky.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -140,6 +142,10 @@ READ_ONLY_COMMANDS = {
     "skills/review-security-sast/scripts/gitleaks-adapter.py": ["scan", "--diff", "p.diff"],
     "skills/playwright-testing/scripts/pw-lint.py": ["--path", "tests/e2e"],
     "skills/playwright-testing/scripts/pw-trace-summary.py": ["--trace", "t.zip"],
+    # pw-run e pw-flaky avviano Playwright: qui contano solo i controlli che precedono l'avvio
+    # (radice mancante); senza argomenti pw-run e valido e non si prova
+    "skills/playwright-testing/scripts/pw-run.py": [],
+    "skills/playwright-testing/scripts/pw-flaky.py": ["--tests", "a"],
 }
 
 

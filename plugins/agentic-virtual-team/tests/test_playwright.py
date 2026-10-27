@@ -4,14 +4,19 @@ import struct
 import time
 import types
 import zipfile
+from pathlib import Path
 
 import pytest
+from fakes import FakeRunner
 
 from avt import playwright
 from avt.errors import AvtError
 
+PLUGIN = Path(__file__).resolve().parent.parent
 LINT = "skills/playwright-testing/scripts/pw-lint.py"
 TRACE = "skills/playwright-testing/scripts/pw-trace-summary.py"
+RUN = "skills/playwright-testing/scripts/pw-run.py"
+FLAKY = "skills/playwright-testing/scripts/pw-flaky.py"
 
 SPEC = """import { test, expect } from '@playwright/test';
 
@@ -488,3 +493,294 @@ def test_trace_script(run_script, project_root):
     (project_root / "x.zip").write_bytes(b"no")
     code, out = run_script(TRACE, "--root", str(project_root), "--trace", "x.zip")
     assert code == 1 and out["details"][0]["code"] == "TRACE_INVALID"
+
+
+# ---------------------------------------------------------------- run e flaky
+
+def _res(status="passed", message=None):
+    out = {"status": status, "duration": 10, "retry": 0, "errors": []}
+    if message is not None:
+        out["error"] = {"message": message}
+    return out
+
+
+def _case(status, results, project="chromium", expected="passed"):
+    return {"projectName": project, "expectedStatus": expected, "status": status,
+            "results": results}
+
+
+def _spec(title, line, tests, file="e2e/a.spec.ts"):
+    return {"title": title, "file": file, "line": line, "column": 5, "tests": tests}
+
+
+def _report(root, specs, errors=(), root_dir=None):
+    file_suite = {"title": "e2e/a.spec.ts", "file": "e2e/a.spec.ts", "line": 0, "column": 0,
+                  "specs": [], "suites": [{"title": "Ordini", "file": "e2e/a.spec.ts",
+                                           "line": 3, "specs": specs}]}
+    return json.dumps({"config": {"rootDir": root_dir or str(root / "tests")},
+                       "suites": [file_suite], "errors": list(errors), "stats": {}})
+
+
+def _three(root):
+    return _report(root, [
+        _spec("REQ-0010 lista", 4, [_case("expected", [_res()])]),
+        _spec("REQ-0011 dettaglio", 8, [_case("expected", [_res()])]),
+        _spec("REQ-0012 export", 12, [_case("unexpected", [
+            _res("failed", "\x1b[31mError: expect(locator).toBeVisible()\x1b[39m failed")])]),
+    ])
+
+
+def test_run_results(project_root, monkeypatch):
+    fake = FakeRunner(monkeypatch).set("npx", returncode=1, stdout=_three(project_root))
+    status, extra, details = playwright.run(project_root, None, None)
+    assert status == "fail"
+    assert extra == {"passed": 2, "failed": 1, "skipped": 0, "flaky": 0}
+    assert _codes(details) == ["TESTS_FAILED"]
+    failed = details[0]
+    assert failed.severity == "error" and failed.where == "tests/e2e/a.spec.ts:12"
+    assert "Ordini › REQ-0012 export" in failed.message and "[chromium]" in failed.message
+    assert "expect(locator).toBeVisible() failed" in failed.message
+    assert "\x1b" not in failed.message
+    argv, cwd = fake.calls[0]
+    assert argv == ["npx", "--no-install", "playwright", "test", "--reporter=json"]
+    assert cwd == project_root
+
+
+def test_run_pass_skip_flaky(project_root, monkeypatch):
+    report = _report(project_root, [
+        _spec("REQ-0010 lista", 4, [_case("expected", [_res()])]),
+        _spec("REQ-0011 ritenta", 8, [_case("flaky", [_res("failed", "boom"), _res()])]),
+        _spec("REQ-0012 saltato", 12, [_case("skipped", [_res("skipped")], expected="skipped")]),
+    ])
+    FakeRunner(monkeypatch).set("npx", returncode=0, stdout=report)
+    status, extra, details = playwright.run(project_root, None, None)
+    assert status == "pass"
+    assert extra == {"passed": 1, "failed": 0, "skipped": 1, "flaky": 1}
+    assert _codes(details) == ["TEST_FLAKY"] and details[0].severity == "warning"
+
+
+def test_run_path_outside_root_dir(project_root, monkeypatch, tmp_path):
+    report = _report(project_root, [_spec("REQ-0012 x", 12, [_case("unexpected", [
+        _res("failed", "boom")])])], root_dir=str(tmp_path / "altrove"))
+    FakeRunner(monkeypatch).set("npx", returncode=1, stdout=report)
+    _, _, details = playwright.run(project_root, None, None)
+    assert details[0].where == "e2e/a.spec.ts:12"
+
+
+def test_run_not_installed(project_root, monkeypatch):
+    FakeRunner(monkeypatch)  # npx assente
+    status, extra, details = playwright.run(project_root, None, None)
+    assert status == "not_run" and _codes(details) == ["PLAYWRIGHT_NOT_INSTALLED"]
+    FakeRunner(monkeypatch).set(
+        "npx", returncode=1, stderr="npm error npx canceled due to missing packages and no YES "
+        "option: [\"playwright@1.48.0\"]")
+    status, _, details = playwright.run(project_root, None, None)
+    assert status == "not_run" and _codes(details) == ["PLAYWRIGHT_NOT_INSTALLED"]
+    browsers = _report(project_root, [_spec("REQ-0010 a", 4, [_case("unexpected", [_res(
+        "failed", "browserType.launch: Executable doesn't exist at C:/ms-playwright/x")])])])
+    FakeRunner(monkeypatch).set("npx", returncode=1, stdout=browsers)
+    status, _, details = playwright.run(project_root, None, None)
+    assert status == "not_run" and _codes(details) == ["PLAYWRIGHT_NOT_INSTALLED"]
+
+
+def test_run_args(project_root, monkeypatch):
+    fake = FakeRunner(monkeypatch).set("npx", stdout=_report(project_root, [
+        _spec("REQ-0012 a", 4, [_case("expected", [_res()])])]))
+    playwright.run(project_root, "REQ-0012", "chromium")
+    argv = fake.calls[-1][0]
+    assert argv[argv.index("--grep") + 1] == "REQ-0012"
+    assert argv[argv.index("--project") + 1] == "chromium"
+    playwright.run(project_root, "a;b", None)
+    argv = fake.calls[-1][0]
+    assert argv[argv.index("--grep") + 1] == "a;b" and "--project" not in argv
+    calls = len(fake.calls)
+    for project in ("chr omium", "a/b", "x" * 51, "", "-x", "è"):
+        with pytest.raises(AvtError) as exc:
+            playwright.run(project_root, None, project)
+        assert exc.value.code == "ARGS_INVALID"
+    for grep in ("-x", "a\x00b", "", "x" * 1001):
+        with pytest.raises(AvtError) as exc:
+            playwright.run(project_root, grep, None)
+        assert exc.value.code == "ARGS_INVALID"
+    assert len(fake.calls) == calls  # nessuno strumento avviato
+
+
+def _repeated(root, passes_by_title, repeat=10):
+    specs = []
+    for line, (title, passes) in enumerate(passes_by_title.items(), start=4):
+        tests = []
+        for i in range(repeat):
+            ok = i < passes
+            tests.append(_case("expected" if ok else "unexpected",
+                               [_res() if ok else _res("failed", "boom")]))
+        specs.append(_spec(title, line, tests))
+    return _report(root, specs)
+
+
+def test_flaky(project_root, monkeypatch):
+    report = _repeated(project_root, {"REQ-0001 instabile": 9, "REQ-0002 stabile": 10,
+                                      "REQ-0003 rotto": 0})
+    fake = FakeRunner(monkeypatch).set("npx", returncode=1, stdout=report)
+    status, tests, details = playwright.flaky(project_root, ["e2e/a.spec.ts", "lista"], 10)
+    assert status == "fail"
+    argv = fake.calls[0][0]
+    assert argv[:5] == ["npx", "--no-install", "playwright", "test", "--reporter=json"]
+    assert argv[argv.index("--repeat-each") + 1] == "10" and "--retries=0" in argv
+    assert argv[-2:] == ["e2e/a.spec.ts", "lista"]
+    assert _codes(details) == ["FLAKY", "TESTS_FAILED"]
+    assert "90%" in details[0].message and "REQ-0001" in details[0].message
+    assert details[0].where == "tests/e2e/a.spec.ts:4"
+    assert "REQ-0003" in details[1].message
+    by_title = {t["title"]: t for t in tests}
+    assert by_title["Ordini › REQ-0001 instabile"]["runs"] == 10
+    assert by_title["Ordini › REQ-0001 instabile"]["passes"] == 9
+    assert by_title["Ordini › REQ-0002 stabile"]["pass_rate"] == 1.0
+
+    FakeRunner(monkeypatch).set("npx", stdout=_repeated(project_root, {"REQ-0002 s": 10}))
+    status, tests, details = playwright.flaky(project_root, ["e2e/a.spec.ts"], 10)
+    assert status == "pass" and details == [] and tests[0]["pass_rate"] == 1.0
+
+
+def test_flaky_default_repeat_and_threshold(project_root, monkeypatch):
+    # 3 ripetizioni di default, soglia 0.99: 2 su 3 e instabile
+    fake = FakeRunner(monkeypatch).set("npx", returncode=1, stdout=_repeated(
+        project_root, {"REQ-0001 a": 2}, repeat=3))
+    status, _, details = playwright.flaky(project_root, ["a"], None)
+    argv = fake.calls[0][0]
+    assert argv[argv.index("--repeat-each") + 1] == "3"
+    assert status == "fail" and _codes(details) == ["FLAKY"] and "66.7%" in details[0].message
+
+
+def test_flaky_args(project_root, monkeypatch, tmp_path):
+    fake = FakeRunner(monkeypatch).set("npx", stdout=_repeated(project_root, {"a": 1}, 1))
+    for repeat in (0, -1, playwright.MAX_REPEAT + 1):
+        with pytest.raises(AvtError) as exc:
+            playwright.flaky(project_root, ["a"], repeat)
+        assert exc.value.code == "ARGS_INVALID"
+    for tests in ([], ["-x"], ["--grep=x"], ["a\x00b"], ["x" * 501],
+                  ["t"] * (playwright.MAX_FLAKY_TESTS + 1)):
+        with pytest.raises(AvtError) as exc:
+            playwright.flaky(project_root, tests, 3)
+        assert exc.value.code == "ARGS_INVALID"
+    for outside in ("../fuori.spec.ts", str(tmp_path / "x.spec.ts:12"), "a/../../x.spec.ts"):
+        with pytest.raises(AvtError) as exc:
+            playwright.flaky(project_root, [outside], 3)
+        assert exc.value.code == "INPUT_OUTSIDE_ROOT" and exc.value.status == "fail"
+    assert fake.calls == []
+    playwright.flaky(project_root, [str(project_root / "e2e" / "a.spec.ts:4")], 3)
+    assert len(fake.calls) == 1
+
+
+def test_report_garbage(project_root, monkeypatch):
+    FakeRunner(monkeypatch).set("npx", returncode=1, stdout="questo non e JSON")
+    status, _, details = playwright.run(project_root, None, None)
+    assert status == "error" and _codes(details) == ["TOOL_ERROR"]
+    for stdout in ("[1, 2]", json.dumps({"suites": "x"}), "[" * 100_000 + "]" * 100_000,
+                   json.dumps({"suites": [{"specs": [{"tests": 5}]}]})):
+        FakeRunner(monkeypatch).set("npx", returncode=1, stdout=stdout)
+        status, _, details = playwright.run(project_root, None, None)
+        assert status == "error" and _codes(details) == ["TOOL_ERROR"], stdout[:40]
+    deep: dict = {"title": "x", "specs": []}
+    for _ in range(playwright.MAX_SUITE_DEPTH + 5):
+        deep = {"title": "x", "specs": [], "suites": [deep]}
+    FakeRunner(monkeypatch).set("npx", returncode=1, stdout=json.dumps({"suites": [deep]}))
+    status, _, details = playwright.run(project_root, None, None)
+    assert status == "error" and _codes(details) == ["TOOL_ERROR"]
+    FakeRunner(monkeypatch).set("npx", returncode=1, stdout=_three(project_root),
+                                truncated=True)
+    status, _, details = playwright.run(project_root, None, None)
+    assert status == "error" and _codes(details) == ["TOOL_ERROR"]
+    FakeRunner(monkeypatch).set("npx", returncode=None, timed_out=True)
+    status, _, details = playwright.run(project_root, None, None)
+    assert status == "error" and _codes(details) == ["TOOL_TIMEOUT"]
+    FakeRunner(monkeypatch).set("npx", returncode=None, stderr="Avvio non riuscito")
+    status, _, details = playwright.run(project_root, None, None)
+    assert status == "error" and _codes(details) == ["TOOL_ERROR"]
+
+
+def test_report_noise_and_global_errors(project_root, monkeypatch):
+    noisy = "[WebServer] avvio...\n" + _three(project_root) + "\n[WebServer] chiuso\n"
+    FakeRunner(monkeypatch).set("npx", returncode=1, stdout=noisy)
+    status, extra, _ = playwright.run(project_root, None, None)
+    assert status == "fail" and extra["failed"] == 1
+    empty = _report(project_root, [], errors=[{"message": "Error: No tests found"}])
+    FakeRunner(monkeypatch).set("npx", returncode=1, stdout=empty)
+    status, _, details = playwright.run(project_root, "REQ-9999", None)
+    assert status == "not_run" and _codes(details) == ["NO_TESTS_RUN"]
+    broken = _report(project_root, [], errors=[{"message": "SyntaxError in config"}])
+    FakeRunner(monkeypatch).set("npx", returncode=1, stdout=broken)
+    status, _, details = playwright.run(project_root, None, None)
+    assert status == "error" and _codes(details) == ["TOOL_ERROR"]
+    assert "SyntaxError" in details[0].message
+    hook = _report(project_root, [_spec("REQ-0010 a", 4, [_case("expected", [_res()])])],
+                   errors=[{"message": "Error in afterAll"}])
+    FakeRunner(monkeypatch).set("npx", returncode=1, stdout=hook)
+    status, _, details = playwright.run(project_root, None, None)
+    assert status == "fail" and _codes(details) == ["TESTS_FAILED"]
+
+
+def test_report_bounds(project_root, monkeypatch):
+    long = "T" * 5000
+    specs = [_spec(f"{long}{i}", i + 1, [_case("unexpected", [_res("failed", "E" * 50_000)])])
+             for i in range(1200)]
+    FakeRunner(monkeypatch).set("npx", returncode=1, stdout=_report(project_root, specs))
+    status, extra, details = playwright.run(project_root, None, None)
+    assert status == "fail" and extra["failed"] == 1200
+    assert len(details) == 1001 and details[-1].code == "DETAILS_TRUNCATED"
+    assert all(len(d.message) <= 700 for d in details)
+    monkeypatch.setattr(playwright, "MAX_REPORT_NODES", 50)
+    status, _, details = playwright.run(project_root, None, None)
+    assert status == "error" and _codes(details) == ["TOOL_ERROR"]
+
+
+def test_parse_report(project_root):
+    counts, tests = playwright.parse_report(_three(project_root))
+    assert counts == {"passed": 2, "failed": 1, "skipped": 0, "flaky": 0}
+    assert [t["status"] for t in tests] == ["passed", "passed", "failed"]
+    assert tests[2]["file"] == "e2e/a.spec.ts" and tests[2]["line"] == 12
+    with pytest.raises(AvtError) as exc:
+        playwright.parse_report("nulla")
+    assert exc.value.code == "TOOL_ERROR" and exc.value.status == "error"
+
+
+def _main(path, monkeypatch, capsys, *argv):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pw_script", PLUGIN / path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr("sys.argv", [path, *argv])
+    code = module.main()
+    return code, json.loads(capsys.readouterr().out)
+
+
+def test_run_script(project_root, monkeypatch, capsys):
+    FakeRunner(monkeypatch).set("npx", returncode=1, stdout=_three(project_root))
+    code, out = _main(RUN, monkeypatch, capsys, "--root", str(project_root), "--grep", "REQ")
+    assert code == 1 and out["status"] == "fail"
+    assert (out["passed"], out["failed"], out["skipped"], out["flaky"]) == (2, 1, 0, 0)
+    assert out["details"][0]["code"] == "TESTS_FAILED"
+    FakeRunner(monkeypatch)
+    code, out = _main(RUN, monkeypatch, capsys, "--root", str(project_root))
+    assert code == 3 and out["details"][0]["code"] == "PLAYWRIGHT_NOT_INSTALLED"
+    code, out = _main(RUN, monkeypatch, capsys, "--root", str(project_root), "--project", "a b")
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+
+
+def test_flaky_script(project_root, monkeypatch, capsys):
+    FakeRunner(monkeypatch).set("npx", returncode=1, stdout=_repeated(
+        project_root, {"REQ-0001 a": 9, "REQ-0002 b": 10}))
+    code, out = _main(FLAKY, monkeypatch, capsys, "--root", str(project_root),
+                      "--tests", "e2e/a.spec.ts, lista", "--repeat", "10")
+    assert code == 1 and out["status"] == "fail"
+    assert out["repeat"] == 10 and out["threshold"] == 0.99 and out["tests_total"] == 2
+    assert [d["code"] for d in out["details"]] == ["FLAKY"]
+    code, out = _main(FLAKY, monkeypatch, capsys, "--root", str(project_root),
+                      "--tests", "../x.spec.ts")
+    assert code == 1 and out["details"][0]["code"] == "INPUT_OUTSIDE_ROOT"
+
+
+def test_run_scripts_args_before_tools(run_script, project_root):
+    code, out = run_script(RUN, "--root", str(project_root), "--project", "a;b")
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+    code, out = run_script(FLAKY, "--root", str(project_root), "--tests", "a", "--repeat", "0")
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"

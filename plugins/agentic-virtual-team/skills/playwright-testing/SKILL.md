@@ -91,9 +91,9 @@ Il lint legge i file `*.spec.*` e `*.test.*` sotto `--path` (dentro la radice, s
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `pw-run.py [--grep REQ-n] [--project chromium]` | esegue Playwright e normalizza il report | `TESTS_FAILED`, `PLAYWRIGHT_NOT_INSTALLED` |
-| `pw-flaky.py --tests T1,T2 --repeat N` | ripete i test e calcola la percentuale di successo | `FLAKY` (con percentuale) |
+| `pw-run.py [--grep REQ-n] [--project chromium]` | esegue `npx --no-install playwright test --reporter=json` nella radice (al massimo 30 min, nessun download di pacchetti o browser) e normalizza il report: `passed`, `failed`, `skipped`, `flaky` | `TESTS_FAILED` (titolo e `file:riga`), `TEST_FLAKY` (warning), `PLAYWRIGHT_NOT_INSTALLED` e `NO_TESTS_RUN` (`not_run`), `TOOL_ERROR` e `TOOL_TIMEOUT` (`error`), `ARGS_INVALID` |
+| `pw-flaky.py --tests T1,T2 [--repeat N]` | ripete i test (`--repeat-each N --retries=0`, N al massimo 100, `--tests` al massimo 50 filtri: file, `file:riga` o parte del percorso, dentro la radice) e calcola la percentuale di successo di ciascuno | `FLAKY` (con percentuale), `TESTS_FAILED` (mai riuscito), `INPUT_OUTSIDE_ROOT`, gli stessi `not_run` ed `error` di `pw-run.py` |
 | `pw-lint.py --path tests/e2e` | controlla attese fisse, selettori fragili, asserzioni e ID | `FIXED_WAIT`, `FRAGILE_SELECTOR`, `NO_ASSERTION`, `MISSING_REQ_ID`, `FILE_SKIPPED`, `NO_TEST_FILES` (`not_run`), `PATH_NOT_FOUND`, `INPUT_OUTSIDE_ROOT`, `INPUT_UNREADABLE`, `INPUT_TOO_LARGE` |
 | `pw-trace-summary.py --trace F` | passo fallito, errori di console, richieste fallite (zip fino a 200 MB) | `TRACE_INVALID`, `TRACE_NOT_FOUND`, `INPUT_TOO_LARGE`, `INPUT_OUTSIDE_ROOT`, `INPUT_UNREADABLE`, `LINES_SKIPPED`, `MEMBER_IGNORED` |
 
-`pw-run.py` e `pw-flaky.py` sono in consegna nel piano 1C-4. Se mancano o danno `not_run`, dichiaralo nel report: i test non sono stati eseguiti o controllati e non è mai un successo.
+Se `pw-run.py` o `pw-flaky.py` danno `not_run`, dichiaralo nel report: i test non sono stati eseguiti o controllati e non è mai un successo.
