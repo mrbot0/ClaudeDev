@@ -110,7 +110,7 @@ def _source(root: Path, rel: str) -> tuple[Path | None, os.stat_result | str]:
     try:
         info = os.lstat(current)
     except OSError:
-        return None, "inesistente"
+        return None, "non trovato"
     if is_link_info(info):
         return None, "collegamento: non si segue"
     if not stat.S_ISREG(info.st_mode):
@@ -503,12 +503,15 @@ def _gitleaks_result(run: tools.ToolRun, report: Path, work: Path, timeout_s: fl
 
 
 def scan_files(root: Path, tool: str, files: list[str], timeout_s: float = SCAN_TIMEOUT_S,
-               counts: dict | None = None) -> tuple[str, list[Detail], list[dict]]:
+               counts: dict | None = None, upstream_skips: int = 0
+               ) -> tuple[str, list[Detail], list[dict]]:
     """K11: `tool` (`semgrep` o `gitleaks`) sui file `files` (relativi alla radice) copiati in
     una cartella temporanea. Restituisce stato (`pass|fail|error|not_run`), dettagli e
     `findings: [{"rule", "file", "line", "severity"}]` (al massimo `MAX_FINDINGS`). `counts`,
     se dato, riceve `scanned` (file copiati e controllati), `skipped` (file non controllati) e
-    `findings` (risultati in tutto, anche oltre il tetto).
+    `findings` (risultati in tutto, anche oltre il tetto). `upstream_skips` sono i salti di
+    sicurezza fatti dal chiamante prima (pacchetto, --files): con uno solo di essi l'esito
+    "solo binari o cancellati" non vale.
 
     Ordine: nessun file -> `NO_FILES`; poi il comando (`CONFIG_INVALID`) e le regole
     (`NO_RULES`), poi la copia. Solo file binari o cancellati -> `pass` con `NO_FILES` e
@@ -531,28 +534,30 @@ def scan_files(root: Path, tool: str, files: list[str], timeout_s: float = SCAN_
                               "Nessuna regola Semgrep locale: dichiarale in checks.semgrep_rules "
                               "o prova le regole del catalogo (mai il registro online)"))
         return "not_run", details, []
+    skipped: list[Detail] = []  # salti della copia: restano anche se poi c'e un guasto
     try:
-        status, details, findings = _scan(root, tool, files, timeout_s, command, rules,
-                                          details, counts)
+        status, own, findings = _scan(root, tool, files, timeout_s, command, rules, counts,
+                                      skipped, upstream_skips)
     except OSError as exc:  # cartella temporanea, copia delle regole: guasto, non un esito
         status, own, findings = _tool_error(f"{tool}: cartella temporanea non utilizzabile "
                                             f"({type(exc).__name__}: {exc.strerror or exc})")
-        details = details + own
-    return status, cap_details(details), findings
+    return status, cap_details(skipped + details + own), findings
 
 
 def _scan(root: Path, tool: str, files: list[str], timeout_s: float, command: list[str],
-          rules: list[tuple[str, bytes]], details: list[Detail], counts: dict
+          rules: list[tuple[str, bytes]], counts: dict, skipped: list[Detail], upstream: int
           ) -> tuple[str, list[Detail], list[dict]]:
+    """Copia ed esecuzione; i salti della copia vanno in `skipped`, il resto si restituisce."""
     with tempfile.TemporaryDirectory(prefix="avt-sast-", ignore_cleanup_errors=True) as tmp:
         base = Path(tmp)
         work = base / "files"
         work.mkdir()
         copied, skips = _copy(root, files, work)
         counts.update(scanned=len(copied), skipped=skips.total)
-        details = skips.details() + details
+        skipped.extend(skips.details())
+        details: list[Detail] = []
         if not copied:
-            if skips.only_benign:
+            if skips.only_benign and not upstream:
                 details.append(Detail("NO_FILES", "warning",
                                       f"{tool}: solo file binari o cancellati, nulla da "
                                       "controllare"))
@@ -563,7 +568,7 @@ def _scan(root: Path, tool: str, files: list[str], timeout_s: float, command: li
         if timeout_s <= 0:
             status, own, findings = _tool_error(f"{tool}: tempo finito prima dell'avvio",
                                                 "TOOL_TIMEOUT")
-            return status, details + own, findings
+            return status, own, findings
         if tool == "semgrep":
             (base / "rules").mkdir()
             # --disable-nosem: il codice in revisione non zittisce i propri risultati (S11)
@@ -595,7 +600,7 @@ def _scan(root: Path, tool: str, files: list[str], timeout_s: float, command: li
             else:
                 status, own, findings = _gitleaks_result(run, base / "r.json", work, timeout_s,
                                                          counts)
-    return status, details + own, findings
+    return status, own, findings
 
 
 # ---------------------------------------------------------------- script
@@ -605,12 +610,13 @@ def scan_package(root: Path, tool: str, package: Path) -> tuple[str, list[Detail
     (file controllati), `skipped` (file non controllati), `findings`, `findings_total`."""
     files, skips = _package_files(root, package)
     counts: dict = {"scanned": 0, "skipped": 0, "findings": 0}
-    if not files and skips.only_benign:  # S10: solo file cancellati o binari
+    if not files and skips.only_benign:  # S10: solo file cancellati o binari (diff)
         status, findings = "pass", []
         details = [Detail("NO_FILES", "warning",
                           f"{tool}: solo file binari o cancellati, nulla da controllare")]
     else:
-        status, details, findings = scan_files(root, tool, files, counts=counts)
+        status, details, findings = scan_files(root, tool, files, counts=counts,
+                                               upstream_skips=skips.total - skips.benign)
     extra = {"files": counts["scanned"], "skipped": skips.total + counts["skipped"],
              "findings": findings, "findings_total": counts["findings"]}
     return status, cap_details(skips.details() + details), extra

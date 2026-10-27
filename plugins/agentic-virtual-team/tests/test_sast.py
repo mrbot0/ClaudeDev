@@ -424,7 +424,7 @@ def test_level3_uses_adapter(project_root, monkeypatch):
     _write(project_root, "src/a.py")
     calls = []
 
-    def fake_scan(root, tool, files, timeout_s=None, counts=None):
+    def fake_scan(root, tool, files, timeout_s=None, counts=None, upstream_skips=0):
         calls.append((Path(root), tool, list(files)))
         if tool == "semgrep":
             return ("fail", [Detail("CHECK_FAILED", "error", "r: m", "src/a.py:1")],
@@ -623,11 +623,72 @@ def test_s10_only_deleted_or_binary_is_pass(project_root, monkeypatch):
         assert "nessun file da controllare" in sast.summary(tool, status, details, extra)
     status, details, _ = sast.scan_files(project_root, "gitleaks", ["src/bin.py"])
     assert status == "pass" and [d.code for d in details] == ["FILE_SKIPPED", "NO_FILES"]
-    _project(project_root, {"level3": ["gitleaks"]})
-    status, details, results = checks.run_level3(project_root, ["src/d.py"], None, 600)
-    assert status == Status.PASS and results[0]["status"] == "pass"
-    assert "NO_FILES" in [d.code for d in details]
     assert fake.calls == []
+
+
+@pytest.mark.parametrize("missing", ["src/d.py", "src/refuso.pyy"])
+def test_s15_missing_level3_file_is_a_skip(project_root, monkeypatch, missing):
+    """S15: il livello 3 non sa delle cancellazioni: un --files assente e un salto di
+    sicurezza ("non trovato", warning) e senza file controllati l'esito e not_run."""
+    fake = FakeRunner(monkeypatch).set("gitleaks")
+    _project(project_root, {"level3": ["gitleaks"]})
+    status, details, results = checks.run_level3(project_root, [missing], None, 600)
+    assert status == Status.NOT_RUN and results[0]["status"] == "not_run"
+    skipped = [d for d in details if d.code == "FILE_SKIPPED"]
+    assert [(d.severity, d.where) for d in skipped] == [("warning", missing)]
+    assert "non trovato" in skipped[0].message
+    assert details[-1].code == "NO_FILES"
+    assert results[0]["skipped"] == 1 and fake.calls == []
+
+
+def test_s15_sast_missing_reason(project_root, monkeypatch):
+    FakeRunner(monkeypatch).set("gitleaks")
+    status, details, _ = sast.scan_files(project_root, "gitleaks", ["src/manca.py"])
+    assert status == "not_run" and "non trovato" in details[0].message
+
+
+def test_s10_upstream_safety_skips_count(project_root, monkeypatch):
+    """S10: la decisione 'solo binari o cancellati' conta anche i salti fatti prima."""
+    _write(project_root, "src/bin.py", "a\x00b")
+    fake = FakeRunner(monkeypatch).set("gitleaks")
+    _write(project_root, "p.diff", _added("../fuori.py") + _modified("src/bin.py"))
+    status, details, extra = sast.scan_package(project_root, "gitleaks", Path("p.diff"))
+    assert status == "not_run" and details[-1].code == "NO_FILES"
+    assert extra["skipped"] == 2
+    _write(project_root, "p.diff", _deleted("src/d.py") + _modified("src/bin.py"))
+    status, details, extra = sast.scan_package(project_root, "gitleaks", Path("p.diff"))
+    assert status == "pass" and details[-1].code == "NO_FILES" and extra["skipped"] == 2
+    _project(project_root, {"level3": ["gitleaks"]})
+    status, _, results = checks.run_level3(project_root, ["../x.py", "src/bin.py"], None, 600)
+    assert status == Status.NOT_RUN and results[0]["status"] == "not_run"
+    assert results[0]["skipped"] == 2
+    assert fake.calls == []
+
+
+def test_level3_skipped_counts_project_rels(project_root, monkeypatch):
+    _write(project_root, "src/a.py")
+    fake = FakeRunner().set("gitleaks")
+    Spy(monkeypatch, fake, report=lambda cwd: "[]")
+    _project(project_root, {"level3": ["gitleaks"]})
+    _, _, results = checks.run_level3(project_root, ["src/a.py", "../x.py"], None, 600)
+    assert results[0]["status"] == "pass"
+    assert (results[0]["scanned"], results[0]["skipped"]) == (1, 1)
+    assert results[0]["output"] == "1 file non controllati"
+
+
+def test_oserror_keeps_copy_skips(project_root, monkeypatch):
+    _write(project_root, "regole/x.yml", RULE_X)
+    _project(project_root, {"semgrep_rules": ["regole/x.yml"]})
+    _write(project_root, "src/a.py")
+
+    def broken(*args):
+        raise OSError(28, "Spazio esaurito")
+
+    monkeypatch.setattr(sast, "_rule_file_name", broken)
+    FakeRunner(monkeypatch).set("semgrep")
+    status, details, _ = sast.scan_files(project_root, "semgrep", ["src/a.py", "src/manca.py"])
+    assert status == "error"
+    assert [d.code for d in details] == ["FILE_SKIPPED", "TOOL_ERROR"]
 
 
 def test_s10_safety_skips_are_not_run(project_root, monkeypatch):
@@ -662,9 +723,11 @@ def test_s11_and_minor_flags(project_root, monkeypatch):
 def test_tools_run_env_none_removes(tmp_path, monkeypatch):
     import sys
     monkeypatch.setenv("AVT_SAST_TEST", "presente")
-    code = "import os; print(os.environ.get('AVT_SAST_TEST'))"
+    code = "import os; print('AVT_SAST_TEST' in os.environ)"
     run = tools.run([sys.executable, "-c", code], tmp_path, 30, env={"AVT_SAST_TEST": None})
-    assert run.returncode == 0 and run.stdout.strip() == "None"
+    assert run.returncode == 0 and run.stdout.strip() == "False"
+    run = tools.run([sys.executable, "-c", code], tmp_path, 30, env={"AVT_SAST_TEST": "x"})
+    assert run.stdout.strip() == "True"
 
 
 def test_temp_dir_oserror_is_tool_error(project_root, monkeypatch):

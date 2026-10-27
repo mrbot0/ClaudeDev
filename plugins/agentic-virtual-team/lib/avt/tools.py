@@ -167,7 +167,8 @@ def _name_of(argv: list[str]) -> str:
 
 def run(argv: list[str], cwd: Path, timeout_s: float, env: dict | None = None) -> ToolRun:
     """Esegue `argv` (senza shell) nella cartella `cwd` per al massimo `timeout_s` secondi.
-    `env` aggiunge o sostituisce variabili sull'ambiente corrente (`None` ne toglie una). Argomenti non ammessi per un
+    `env` aggiunge o sostituisce variabili sull'ambiente corrente (`None` ne toglie
+    una). Argomenti non ammessi per un
     lanciatore `.cmd`/`.bat` -> `AvtError` `ARGS_INVALID` e nessun processo avviato.
     Mancante (`missing`) solo se l'eseguibile non si trova; ogni altro errore di avvio (riga
     troppo lunga, carattere NUL, permessi) -> `returncode=None` con il motivo in `stderr`."""
