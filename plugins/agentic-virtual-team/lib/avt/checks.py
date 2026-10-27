@@ -64,13 +64,27 @@ LEVEL4_TOOLS: dict[str, list[str]] = {
     "cosign": ["cosign", "verify-blob", "--key", "{key}", "--signature", "{signature}",
                "{artifact}"],
 }
-# Codici di uscita propri di uno strumento noto: codice -> (stato, codice del dettaglio o None).
-# Gli altri codici seguono `tools.status_of` (0 -> pass, altro -> fail).
-EXIT_CODES: dict[str, dict[int, tuple[str, str | None]]] = {
+# Codici di uscita propri di uno strumento noto (R16): chiave -> (stato, codice del dettaglio o
+# None). La chiave e un codice, un `range` di codici o `NONZERO` (ogni codice diverso da 0); vale
+# la prima che corrisponde, in quest'ordine. Gli altri codici seguono `tools.status_of`
+# (0 -> pass, altro -> fail).
+NONZERO = "nonzero"
+_ABOVE_128 = range(129, 2 ** 63)  # crash e segnali (Windows: codici NTSTATUS come 0xC0000005)
+_TOOL_ERROR = ("error", "TOOL_ERROR")
+EXIT_CODES: dict[str, dict[int | range | str, tuple[str, str | None]]] = {
     # zap-baseline: 1 avvisi di livello FAIL, 2 solo WARN, 3 altro errore (bersaglio, docker)
-    "zap-baseline": {1: ("fail", None), 2: ("pass", "WARNINGS_FOUND"), 3: ("error", "TOOL_ERROR")},
-    # osv-scanner: 1 vulnerabilita trovate, 128 nessun file di dipendenze da analizzare
-    "osv-scanner": {1: ("fail", None), 128: ("not_run", "NO_PACKAGE_SOURCES")},
+    "zap-baseline": {1: ("fail", None), 2: ("pass", "WARNINGS_FOUND"), 3: _TOOL_ERROR},
+    # osv-scanner: 1 vulnerabilita trovate, 128 nessun file di dipendenze da analizzare, 127 e
+    # oltre 128 errori dello strumento
+    "osv-scanner": {1: ("fail", None), 128: ("not_run", "NO_PACKAGE_SOURCES"), 127: _TOOL_ERROR,
+                    _ABOVE_128: _TOOL_ERROR},
+    # pytest: 1 test falliti, 2 interrotto (resta fail), 3 errore interno, 4 uso sbagliato,
+    # 5 nessun test raccolto
+    "pytest": {3: _TOOL_ERROR, 4: _TOOL_ERROR, 5: ("not_run", "NO_TESTS_COLLECTED")},
+    # mypy: 1 errori di tipo, 2 errore grave (opzioni, file illeggibili)
+    "mypy": {2: _TOOL_ERROR},
+    # syft: produce la SBOM, non cerca problemi; ogni uscita diversa da 0 e un guasto
+    "syft": {NONZERO: _TOOL_ERROR},
 }
 RESULTS_VERSION = "1.0.0"
 _ADAPTERS = ("semgrep", "gitleaks")
@@ -396,13 +410,26 @@ def _level2_commands(root: Path, project: dict, name: str, command: list[str] | 
             for tsconfig, group in groups.items()]
 
 
+def exit_entry(exit_map: dict | None, run: "tools.ToolRun | None"
+               ) -> tuple[str, str | None] | None:
+    """(stato, dettaglio) di `exit_map` (da `EXIT_CODES`) per l'uscita di `run`; `None` se non
+    si applica (nessuna mappa, processo mancante, scaduto o non avviato, codice non elencato)."""
+    if not exit_map or run is None or run.missing or run.timed_out or run.returncode is None:
+        return None
+    code = run.returncode
+    if code in exit_map:
+        return exit_map[code]
+    for key, value in exit_map.items():
+        if isinstance(key, range) and code in key:
+            return value
+    return exit_map.get(NONZERO) if code != 0 else None
+
+
 def _run_status(run: "tools.ToolRun | None", exit_map: dict | None = None) -> str:
     if run is None:
         return "error"
-    status = tools.status_of(run)
-    if exit_map and status in ("pass", "fail") and run.returncode in exit_map:
-        return exit_map[run.returncode][0]
-    return status
+    entry = exit_entry(exit_map, run)
+    return entry[0] if entry else tools.status_of(run)
 
 
 def _run_command(name: str, cmd: _Command, root: Path, deadline: float,
@@ -441,9 +468,7 @@ def _run_command(name: str, cmd: _Command, root: Path, deadline: float,
     status = next((s for s in ("fail", "error", "not_run") if s in statuses), "pass")
     run = runs[statuses.index(status)]
     res["status"] = status
-    noted = [exit_map[r.returncode][1] for r in runs if exit_map and r is not None
-             and not r.missing and not r.timed_out and r.returncode in exit_map
-             and exit_map[r.returncode][1]]
+    noted = [e[1] for e in (exit_entry(exit_map, r) for r in runs) if e and e[1]]
     if noted:
         res["note"] = noted[0]
     if len(runs) > 1:
@@ -475,6 +500,9 @@ def _result_details(name: str, res: dict, where: str | None, timeout_s: float) -
         out.append(Detail(note, "warning",
                           f"{name}: nessun file di dipendenze da analizzare: controllo non "
                           "eseguito", where))
+    elif status == "not_run" and note == "NO_TESTS_COLLECTED":
+        out.append(Detail(note, "warning",
+                          f"{name}: nessun test raccolto: controllo non eseguito", where))
     elif status == "not_run":
         out.append(Detail("TOOL_NOT_INSTALLED", "warning",
                           f"{name} non installato: controllo non eseguito", where))
@@ -541,8 +569,11 @@ def run_level2(root: Path, files: list[str], timeout_s: float = LEVEL2_TIMEOUT_S
     for language, rels in by_language.items():
         for name, command in level2_specs(project, language):
             configured = True
+            # strumenti noti: i codici di uscita propri di pytest e mypy (R16)
+            exit_map = None if command is not None else EXIT_CODES.get(
+                {"pytest-module": "pytest"}.get(name, name))
             for cmd in _level2_commands(root, project, name, command, rels, details):
-                res = _run_command(name, cmd, root, deadline)
+                res = _run_command(name, cmd, root, deadline, exit_map=exit_map)
                 results.append(res)
                 details.extend(_result_details(name, res, clip(", ".join(cmd[3])) or None,
                                                timeout_s))

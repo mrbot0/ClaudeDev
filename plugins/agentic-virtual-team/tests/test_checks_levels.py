@@ -722,7 +722,7 @@ def test_level3_osv_exit_codes(project_root, monkeypatch):
         assert got == status and [d.code for d in details] == codes, rc
     data = json.loads((_tools_dir(project_root) / "osv-scanner.json").read_text(encoding="utf-8"))
     assert data["status"] == "fail"
-    assert set(checks.EXIT_CODES) == {"zap-baseline", "osv-scanner"}
+    assert set(checks.EXIT_CODES) == {"zap-baseline", "osv-scanner", "pytest", "mypy", "syft"}
 
 
 def test_level3_openapi_lint_deadline(project_root, monkeypatch):
@@ -830,3 +830,67 @@ def test_level1_uses_overall(project_root, monkeypatch):
     _write(project_root, "src/a.py")
     status, _, results = checks.run_level1(project_root, ["src/a.py"], 60)
     assert status == Status.PASS and calls == [results]
+
+
+# ---------------------------------------------------------------- codici di uscita (R16, I2)
+@pytest.mark.parametrize("rc,status,codes", [
+    (127, Status.ERROR, ["TOOL_ERROR"]), (129, Status.ERROR, ["TOOL_ERROR"]),
+    (255, Status.ERROR, ["TOOL_ERROR"]), (3221225477, Status.ERROR, ["TOOL_ERROR"]),
+    (128, Status.NOT_RUN, ["NO_PACKAGE_SOURCES"]), (1, Status.FAIL, ["CHECK_FAILED"])])
+def test_level3_osv_crash_codes_are_errors(project_root, monkeypatch, rc, status, codes):
+    _config(project_root, {"level3": ["osv-scanner"]})
+    FakeRunner(monkeypatch).set("osv-scanner", returncode=rc, stdout="x")
+    got, details, _ = checks.run_level3(project_root, None, None, 600)
+    assert got == status and [d.code for d in details] == codes
+
+
+@pytest.mark.parametrize("rc,status,codes", [
+    (1, Status.FAIL, ["CHECK_FAILED"]), (2, Status.FAIL, ["CHECK_FAILED"]),
+    (3, Status.ERROR, ["TOOL_ERROR"]), (4, Status.ERROR, ["TOOL_ERROR"]),
+    (5, Status.NOT_RUN, ["NO_TESTS_COLLECTED"])])
+def test_level3_pytest_exit_codes(project_root, monkeypatch, rc, status, codes):
+    _config(project_root, {"level3": ["pytest"]})
+    FakeRunner(monkeypatch).set("pytest", returncode=rc, stdout="esito")
+    got, details, results = checks.run_level3(project_root, None, None, 600)
+    assert got == status and [d.code for d in details] == codes
+    assert results[0]["status"] == status.value
+
+
+@pytest.mark.parametrize("rc,status,codes", [
+    (1, Status.FAIL, ["CHECK_FAILED"]), (2, Status.FAIL, ["CHECK_FAILED"]),
+    (3, Status.ERROR, ["TOOL_ERROR"]), (4, Status.ERROR, ["TOOL_ERROR"]),
+    (5, Status.NOT_RUN, ["NO_TESTS_COLLECTED"])])
+def test_level2_pytest_module_exit_codes(project_root, monkeypatch, rc, status, codes):
+    _project(project_root, {"python": ["pytest-module"]})
+    _write(project_root, "src/a.py")
+    _write(project_root, "tests/test_a.py")
+    FakeRunner(monkeypatch).set("pytest", returncode=rc, stdout="esito")
+    got, details, _ = checks.run_level2(project_root, ["src/a.py"], 300)
+    assert got == status and [d.code for d in details] == codes
+
+
+@pytest.mark.parametrize("rc,status,codes", [
+    (1, Status.FAIL, ["CHECK_FAILED"]), (2, Status.ERROR, ["TOOL_ERROR"])])
+def test_level2_mypy_exit_codes(project_root, monkeypatch, rc, status, codes):
+    _project(project_root, {"python": ["mypy"]})
+    _write(project_root, "src/a.py")
+    FakeRunner(monkeypatch).set("mypy", returncode=rc, stdout="esito")
+    got, details, _ = checks.run_level2(project_root, ["src/a.py"], 300)
+    assert got == status and [d.code for d in details] == codes
+
+
+def test_level2_custom_entry_has_no_exit_map(project_root, monkeypatch):
+    _project(project_root, {"python": [{"name": "mypy", "command": ["mymypy", "{files}"]}]})
+    _write(project_root, "src/a.py")
+    FakeRunner(monkeypatch).set("mymypy", returncode=2)
+    got, details, _ = checks.run_level2(project_root, ["src/a.py"], 300)
+    assert got == Status.FAIL and [d.code for d in details] == ["CHECK_FAILED"]
+
+
+@pytest.mark.parametrize("rc", [1, 2, 127, -9])
+def test_level4_syft_nonzero_is_error(project_root, monkeypatch, rc):
+    _config(project_root, {"level4": ["syft"]},
+            {"environments": ENVS, "dast_allowlist": ALLOW})
+    FakeRunner(monkeypatch).set("syft", returncode=rc, stdout="boom")
+    got, details, _ = checks.run_level4(project_root, "staging", 600)
+    assert got == Status.ERROR and [d.code for d in details] == ["TOOL_ERROR"]
