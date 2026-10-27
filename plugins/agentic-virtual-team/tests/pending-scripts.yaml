@@ -1,1 +1,2 @@
-# Script citati dalle skill del nucleo e realizzati nel piano 1C-4: togliere la riga quando lo script esiste
+# Script citati dalle skill e non ancora realizzati, con il piano responsabile (voce: skills/<skill>/scripts/<script>.py: 1C-4).
+# Il piano 1C-4 li ha realizzati tutti: l elenco e vuoto. Aggiungere una riga solo per un nuovo script citato e ancora mancante; togliere la riga quando lo script esiste.

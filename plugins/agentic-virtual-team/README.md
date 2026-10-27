@@ -1,8 +1,8 @@
-# Agentic Virtual Team (fasi 1A, 1B, 1C-1, 1C-2 e 1C-3)
+# Agentic Virtual Team (fasi 1A, 1B, 1C-1, 1C-2, 1C-3 e 1C-4)
 
 ## Scopo
 
-Plugin `agentic-virtual-team` (sigla AVT). Fase 1A: fondamenta, cioè una libreria Python (`lib/avt`) e sette script a riga di comando che gestiscono memoria condivisa, prenotazione dei file, avanzamento, registro delle ondate, scheduler, scelta del modello e approvazioni dell'utente. Fase 1B: 26 agenti, 44 skill, 15 comandi e un hook di livello 1. Fase 1C-1: nove script del manager (profilo dei flussi, gate di fase, validazione dei piani di assegnazione, controllo dei contratti, brief e pacchetto di revisione dei task, instradamento dei revisori, gate di uscita della wave, budget). Fase 1C-2: 22 script di contesto e conoscenza (lettura e controllo dei documenti, registro delle ricerche, intake, indice del codice, pacchetti di contesto con fette e delta, diario delle decisioni, lezioni, metriche del team). Fase 1C-3: 17 script di prodotto, architettura e pianificazione delle wave (documento dei requisiti, modello C4, ADR, contratti OpenAPI, grafo e dimensione delle wave). Gli script non usano rete né input interattivo e scrivono solo nei comandi di scrittura espliciti.
+Plugin `agentic-virtual-team` (sigla AVT). Fase 1A: fondamenta, cioè una libreria Python (`lib/avt`) e sette script a riga di comando che gestiscono memoria condivisa, prenotazione dei file, avanzamento, registro delle ondate, scheduler, scelta del modello e approvazioni dell'utente. Fase 1B: 26 agenti, 44 skill, 15 comandi e un hook di livello 1. Fase 1C-1: nove script del manager (profilo dei flussi, gate di fase, validazione dei piani di assegnazione, controllo dei contratti, brief e pacchetto di revisione dei task, instradamento dei revisori, gate di uscita della wave, budget). Fase 1C-2: 22 script di contesto e conoscenza (lettura e controllo dei documenti, registro delle ricerche, intake, indice del codice, pacchetti di contesto con fette e delta, diario delle decisioni, lezioni, metriche del team). Fase 1C-3: 17 script di prodotto, architettura e pianificazione delle wave (documento dei requisiti, modello C4, ADR, contratti OpenAPI, grafo e dimensione delle wave). Fase 1C-4: 16 script di sviluppo e qualità (rilievi e duplicati, scostamenti dal piano, controllo dei report e delle note di induzione, controllo di eccesso di ingegneria, brief e prova delle regole delle buone pratiche, adattatori Semgrep e gitleaks, quattro script Playwright, peso del bundle) e i livelli 2-4 di `run-checks.py`. Gli script non usano rete né input interattivo e scrivono solo nei comandi di scrittura espliciti.
 
 Ogni script stampa su stdout **un solo** JSON con `tool`, `version`, `status`, `summary`, `details`, `duration_ms`. `status` è `pass` | `fail` | `error` | `not_run` con codici di uscita 0 | 1 | 2 | 3. Senza argomenti, o senza radice del progetto, lo script risponde con codice 2 e `ARGS_INVALID` / `ROOT_MISSING`.
 
@@ -12,7 +12,7 @@ Ogni script stampa su stdout **un solo** JSON con `tool`, `version`, `status`, `
 .claude-plugin/plugin.json   manifest del plugin
 agents/                      26 agenti
 hooks/hooks.json             hook di livello 1 (PostToolUse)
-tests/pending-scripts.yaml   script citati dalle skill e previsti nel piano 1C-4
+tests/pending-scripts.yaml   script citati dalle skill e non ancora realizzati (oggi vuoto)
 lib/avt/                     libreria condivisa (orario, ID, lock, percorsi, risultati, ...)
 skills/<skill>/scripts/      script a riga di comando
 tests/                       test pytest (pythonpath = lib, da pytest.ini nella radice del repository)
@@ -110,6 +110,70 @@ I 17 script seguenti (19 righe, perché `adr.py` ha tre sottocomandi) si lancian
 | `skills/wave-planning/scripts/wave-validate.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-validate.py" --root "${CLAUDE_PROJECT_DIR}" --waves docs/waves --requirements .team-memory/progetto/requisiti/requisiti.md` | controlla i file `wave-*.md`: grafo, file in conflitto, interfacce, requisiti, test, controllo di uscita |
 | `skills/wave-planning/scripts/wave-graph.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-graph.py" --root "${CLAUDE_PROJECT_DIR}" --waves docs/waves` | grafo Mermaid delle wave e percorso critico; non scrive file |
 | `skills/wave-planning/scripts/wave-size.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-size.py" --root "${CLAUDE_PROJECT_DIR}" --waves docs/waves` | rapporto tra righe di piano e righe di codice per wave |
+
+### Script di sviluppo e qualità (fase 1C-4)
+
+I 16 script seguenti e i livelli 2-4 di `run-checks.py` (23 righe, perché `findings.py` ha quattro sottocomandi e `run-checks.py` tre livelli) si lanciano con `--root` prima del sottocomando, nella forma esatta riportata. Scrivono file solo `findings.py add|set-status`, `dedupe-findings.py`, `practice-brief.py`, `practice-rule.py generate` (campo `rule_tested` della pratica) e `run-checks.py run --level 3 --wave W` (file dei risultati); gli altri leggono e basta. I nomi di file sono esempi. `report-check.py` di `dev-tracking` controlla il report di un task; quello di `project-reporting` (fase 1C-2) i messaggi all'utente.
+
+| Script | Esempio | Che cosa fa |
+|---|---|---|
+| `skills/deterministic-checks/scripts/run-checks.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 2 --files src/a.py src/b.py` | controllo dei tipi e test collegati ai file cambiati (`checks.level2`) |
+| `skills/deterministic-checks/scripts/run-checks.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 3 --wave W03 --files src/a.py src/b.py` | suite intera e scansioni (`checks.level3`); con `--wave` scrive `stato/wave/W03.tools/<nome>.json` per il gate |
+| `skills/deterministic-checks/scripts/run-checks.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 4 --target staging` | DAST, carico, SBOM e firme verso un ambiente ammesso (`checks.level4`, `--target` per ambiente); `--from-hook` è del livello 1 |
+| `skills/review-protocol/scripts/findings.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" add --file .team-memory/stato/rilievo.yaml` | aggiunge `rilievi/FND-nnnn.md` da un YAML senza `id` (`-` per stdin); scrive |
+| `skills/review-protocol/scripts/findings.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" validate .team-memory/stato/rilievo.yaml` | controlla un rilievo (YAML, voce `FND-n.md` o `-` per stdin): prova, posizione, gravità |
+| `skills/review-protocol/scripts/findings.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" list --task W01-T01 [--status open] [--wave W01]` | elenca i rilievi di un task (`--status` e `--wave` facoltativi) |
+| `skills/review-protocol/scripts/findings.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" set-status --id FND-0001 --status parked --resolution "<decisione> — <motivo>"` | cambia lo stato di un rilievo; `--resolution` obbligatoria per `parked` e `rejected`; scrive |
+| `skills/review-protocol/scripts/dedupe-findings.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/dedupe-findings.py" --root "${CLAUDE_PROJECT_DIR}" --task W01-T01` | marca `duplicate_of` sui rilievi `open` dello stesso file e categoria a poche righe di distanza (`--task` o `--wave`, mutuamente esclusivi); scrive |
+| `skills/dev-tracking/scripts/plan-drift.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/dev-tracking/scripts/plan-drift.py" --root "${CLAUDE_PROJECT_DIR}" --task W01-T01 --base <sha> --head <sha>` | file cambiati e non dichiarati nel task (`UNDECLARED_FILE`) o dichiarati e non toccati |
+| `skills/dev-tracking/scripts/report-check.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/dev-tracking/scripts/report-check.py" --root "${CLAUDE_PROJECT_DIR}" docs/waves/W01-T01.report.md` | le sei sezioni del report del task, lo `Stato` e gli scostamenti spiegati |
+| `skills/induction-method/scripts/induction-notes-check.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/induction-method/scripts/induction-notes-check.py" --root "${CLAUDE_PROJECT_DIR}" docs/waves/W01-T01.report.md` | `Invariante`, `Caso base`, `Passo` e `Complessità` nella sezione `## Induzione` |
+| `skills/overengineering-guardrails/scripts/guardrail-check.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/overengineering-guardrails/scripts/guardrail-check.py" --root "${CLAUDE_PROJECT_DIR}" check --diff .team-memory/stato/wave/W01-T01.diff [--expected-n 20]` | troppe nuove astrazioni, cache inutili, strutture dati proprie al posto della libreria standard |
+| `skills/practice-brief/scripts/practice-brief.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/practice-brief/scripts/practice-brief.py" --root "${CLAUDE_PROJECT_DIR}" --wave W01 --lang python` | scrive `stato/wave/W01-buone-pratiche-python.md` con le pratiche del linguaggio; scrive |
+| `skills/practice-brief/scripts/brief-size.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/practice-brief/scripts/brief-size.py" --root "${CLAUDE_PROJECT_DIR}" --file .team-memory/stato/wave/W01-buone-pratiche-python.md` | verifica che il brief non superi `practice_brief.max_lines` |
+| `skills/review-best-practices/scripts/practice-rule.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-best-practices/scripts/practice-rule.py" --root "${CLAUDE_PROJECT_DIR}" generate --practice BPR-0001` | prova la regola Semgrep scritta in `rule_file` su esempio giusto e sbagliato; scrive `rule_tested` |
+| `skills/review-security-sast/scripts/semgrep-adapter.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-security-sast/scripts/semgrep-adapter.py" --root "${CLAUDE_PROJECT_DIR}" scan --diff .team-memory/stato/wave/W01-T01.diff` | Semgrep con le sole regole locali sui file del pacchetto; risultati pronti per `findings.py add` |
+| `skills/review-security-sast/scripts/gitleaks-adapter.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-security-sast/scripts/gitleaks-adapter.py" --root "${CLAUDE_PROJECT_DIR}" scan --diff .team-memory/stato/wave/W01-T01.diff` | gitleaks sui file del pacchetto; il segreto non compare mai nell'uscita |
+| `skills/playwright-testing/scripts/pw-lint.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/playwright-testing/scripts/pw-lint.py" --root "${CLAUDE_PROJECT_DIR}" --path tests/e2e` | `FIXED_WAIT`, `FRAGILE_SELECTOR`, `NO_ASSERTION`, `MISSING_REQ_ID` nei test `*.spec.*` / `*.test.*` |
+| `skills/playwright-testing/scripts/pw-trace-summary.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/playwright-testing/scripts/pw-trace-summary.py" --root "${CLAUDE_PROJECT_DIR}" --trace test-results/prova/trace.zip` | passo fallito, errori di console e richieste fallite di una traccia |
+| `skills/playwright-testing/scripts/pw-run.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/playwright-testing/scripts/pw-run.py" --root "${CLAUDE_PROJECT_DIR}" [--grep REQ-0012] [--project chromium]` | esegue `npx --no-install playwright test` e normalizza il report |
+| `skills/playwright-testing/scripts/pw-flaky.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/playwright-testing/scripts/pw-flaky.py" --root "${CLAUDE_PROJECT_DIR}" --tests tests/e2e/a.spec.ts,tests/e2e/b.spec.ts [--repeat 10]` | ripete i test e segnala i `FLAKY` sotto `playwright.flaky_pass_rate` |
+| `skills/frontend-engineering/scripts/bundle-size.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/frontend-engineering/scripts/bundle-size.py" --root "${CLAUDE_PROJECT_DIR}" --build dist [--limit-kb 300]` | peso gzip di `.js`, `.mjs` e `.css` contro il limite |
+
+## Sviluppo e qualità
+
+**Livelli dei controlli.** `run-checks.py` ha quattro livelli: 1 (formatter e linter sul singolo file, dal hook), 2 (tipi e test collegati ai file cambiati), 3 (suite intera e scansioni del codice) e 4 (DAST, carico, SBOM e firme). Gli strumenti si dichiarano in `checks.level2.<linguaggio>`, `checks.level3` e `checks.level4` di `.team-memory/config/project.yaml`; un elenco vuoto dà `not_run` `NO_CHECKS_CONFIGURED`, mai `pass`. Livello 2: `pytest-module`, `mypy`, `tsc`, `vitest-module`. Livello 3: `pytest`, `vitest`, `osv-scanner`, `openapi-lint`, `semgrep`, `gitleaks`. Livello 4: `zap-baseline`, `k6`, `syft`, `cosign`. Con `--wave W` il livello 3 scrive `stato/wave/<W>.tools/<nome>.json`, che legge `wave-gate.py`.
+
+```yaml
+checks:
+  level2:
+    python: [pytest-module, mypy]
+    typescript:
+      - tsc
+      - {name: mio-controllo, command: [mio-controllo, "{files}"]}
+  level3:
+    - pytest
+    - semgrep
+    - gitleaks
+    - {name: lint-progetto, command: [make, lint, "{files}"]}
+  semgrep_rules: [.team-memory/config/semgrep/regole.yml]
+```
+
+Una voce propria usa la chiave `command`, la stessa del livello 1; `cmd` è accettato come sinonimo, mai insieme a `command`. `"{files}"` diventa l'elenco dei file cambiati (al livello 3 quello di `--files`; senza `--files` l'elemento si toglie). I comandi del gate che nominano `semgrep` e `gitleaks` vanno lanciati con `--files` e i file della wave: senza `--files` danno `not_run` `NO_FILES`. Tempo massimo `AVT_CHECK_TIMEOUT_S` (300 secondi al livello 2, 1800 ai livelli 3 e 4). `osv-scanner` (livello 3), `zap-baseline`, `k6` e, se serve, `cosign` usano la rete. Il livello 4 parte solo verso un ambiente di `environments` il cui URL sta in `dast_allowlist` e che non è `production`: altrimenti `TARGET_NOT_ALLOWED` e nessuno strumento parte.
+
+**Regole Semgrep solo locali.** Gli adattatori non usano mai il registro online. Le regole sono i file elencati in `checks.semgrep_rules` e le regole provate del catalogo (`rule_file` delle pratiche con `rule_tested: true`); senza regole Semgrep dà `not_run` `NO_RULES`.
+
+**Adattatori SAST.** `semgrep-adapter.py scan --diff P` e `gitleaks-adapter.py scan --diff P` controllano i file aggiunti o modificati del pacchetto `P`, presi dall'albero di lavoro e copiati in una cartella temporanea (file fuori dalla radice, collegamenti, binari e oltre i tetti: `FILE_SKIPPED`). I commenti di soppressione nel codice non valgono: Semgrep gira con `--disable-nosem`, gitleaks con `--ignore-gitleaks-allow`, perché il codice in revisione non può zittire i propri rilievi. Un pacchetto i cui file sono tutti cancellati o binari dà `pass` con `NO_FILES` (avviso); se non si controlla nulla per motivi di sicurezza, `not_run` `NO_FILES`. Con `run-checks.py --level 3 --files F...` i file arrivano senza pacchetto: un percorso che non esiste è `FILE_SKIPPED` (non trovato), quindi un livello 3 con soli file cancellati va fatto con il diff della wave. Ogni risultato è un `CHECK_FAILED` con `where` `<file>:<riga>` e `findings[]` è pronto per `findings.py add`; di gitleaks si mostrano solo regola e percorso.
+
+**Playwright.** `pw-lint.py --path P` analizza i test sotto `P`: `NO_ASSERTION` fa `fail`, nessun file da analizzare dà `not_run` `NO_TEST_FILES`. `pw-trace-summary.py --trace F` legge lo zip della traccia (fino a 200 MB; ne estrae solo i membri `*.trace` e `*.network`, al massimo 50 MB; oltre i tetti `INPUT_TOO_LARGE`) e dà `failed_step`, errori di console e richieste fallite (al massimo 50 ciascuno). `pw-run.py` esegue `npx --no-install playwright test --reporter=json` nella radice, con la configurazione del progetto e al massimo 30 minuti; `pw-flaky.py` usa `--repeat-each` (default `playwright.flaky_repeats`) e dà `FLAKY` sotto `playwright.flaky_pass_rate`. **Su Windows** `npx` è un lanciatore `.cmd` e passa da cmd.exe: un argomento (`--grep`, `--tests`) con `& | < > ^ %` si rifiuta con `ARGS_INVALID` (`error`, uscita 2) e Playwright non parte. Usa `--grep "REQ-001[23]"` invece di `REQ-0012|REQ-0013`, oppure un requisito alla volta.
+
+**Rilievi e duplicati.** I rilievi sono `rilievi/FND-nnnn.md` nella memoria del progetto. `findings.py add --file` accetta un YAML anche fuori dalla radice (sola lettura, con tetti di dimensione); una voce già salvata si controlla solo dentro la radice. `validate` segnala `EVIDENCE_MISSING`, `LOCATION_MISSING` (`line: null` solo per categorie che finiscono in `-design`) e `SEVERITY_INVALID`. `set-status` richiede `--resolution` (`<decisione> — <motivo>`) per `parked` e `rejected`, e rifiuta i duplicati (`FINDING_IS_DUPLICATE`). `dedupe-findings.py` confronta i rilievi `open` dello stesso file e categoria con righe a distanza entro `findings.near_line_distance` (3): il più recente riceve `duplicate_of`, mai a catena.
+
+**Brief delle buone pratiche e prova delle regole.** Il catalogo è `conoscenza/buone-pratiche/BPR-*.md` del progetto, poi `buone-pratiche/BPR-*.md` della memoria generale (vince il progetto). `practice-brief.py` scrive il brief per wave e linguaggio; le pratiche con un framework di `stack.frameworks` compaiono in ogni brief. `brief-size.py` fa `fail` `BRIEF_TOO_LONG` oltre `practice_brief.max_lines`. `practice-rule.py generate --practice BPR-n` non scrive la regola: la scrive l'agente in `rule_file`, lo script la prova su `example_good` (0 risultati) e `example_bad` (almeno 1) e registra `rule_tested: true|false`. Una regola che non si legge è un test fallito (`RULE_INVALID`, `rule_tested: false`); `check: judgment` o `rule_file` assente dà `RULE_NOT_APPLICABLE`.
+
+**Peso del bundle.** `bundle-size.py --build D` somma i byte gzip di `.js`, `.mjs` e `.css` sotto `D` e li confronta con `--limit-kb` o `frontend.bundle_max_kb` (300): oltre, `BUNDLE_TOO_LARGE` con i 10 file più pesanti; cartella assente, `BUILD_NOT_FOUND`.
+
+**Percorsi fuori dalla radice.** In questi script un file o una cartella fuori dalla radice dà `fail` `INPUT_OUTSIDE_ROOT`.
 
 ## Requisiti, architettura e wave
 
@@ -233,4 +297,4 @@ Il registro della wave (`ledger.py`) usa un formato a campi separati da ` | `:
 
 ## Script previsti
 
-Le skill citano alcuni script che saranno realizzati nel piano 1C-4 (sviluppo, qualità e livelli 2-4 di `run-checks.py`). L'elenco, con il piano responsabile, è in `tests/pending-scripts.yaml`: una riga si toglie quando lo script esiste.
+Nessuno: gli script citati dalle skill esistono tutti. `tests/pending-scripts.yaml` resta come elenco vuoto: una riga si aggiunge solo per uno script citato e non ancora realizzato, e si toglie quando esiste.
