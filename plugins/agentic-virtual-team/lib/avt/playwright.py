@@ -12,9 +12,10 @@ caratteri: il costo resta lineare anche con una riga di qualche MB.
 import json
 import os
 import re
+import struct
 import zipfile
 import zlib
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 
 from avt.errors import AvtError
@@ -23,11 +24,21 @@ from avt.requirements import MAX_INPUT_BYTES
 from avt.result import Detail
 from avt.text import MAX_DETAILS, clip
 
+try:  # il modulo lzma puo mancare in un Python compilato senza liblzma
+    import lzma
+    _LZMA_ERRORS: tuple = (lzma.LZMAError,)
+except ImportError:  # pragma: no cover - dipende dalla build di Python
+    _LZMA_ERRORS = ()
+
 # ---------------------------------------------------------------- tetti
 
 MAX_WALK_FILES = 10_000  # voci (file e cartelle) visitate nella cartella dei test
 MAX_TOTAL_BYTES = 50 * 1024 * 1024  # byte letti in tutto dal lint
-MAX_TRACE_FILE_BYTES = 200 * 1024 * 1024  # dimensione dello zip di traccia
+# Decisione S12: lo zip di traccia puo arrivare a 200 MB (le tracce con screenshot superano
+# spesso MAX_INPUT_BYTES); il tetto vero e sui byte estratti e sulla directory centrale,
+# controllata prima di aprire lo zip.
+MAX_TRACE_FILE_BYTES = 200 * 1024 * 1024
+MAX_CENTRAL_DIR_BYTES = 5 * 1024 * 1024  # directory centrale dichiarata dallo zip
 MAX_EXTRACTED_BYTES = 50 * 1024 * 1024  # byte estratti in tutto dai membri letti
 MAX_MEMBERS = 10_000
 MAX_LINE_BYTES = MAX_INPUT_BYTES  # una riga JSON piu lunga si salta
@@ -58,6 +69,8 @@ def _string(prefix: str) -> re.Pattern:
 _TEST = _string(r"(?<![\w.$])test(?:\.(only|skip|fixme|fail|slow))?")
 _LOCATOR = _string(r"(?<![\w$])locator")
 _EXPECT = re.compile(r"(?<![\w$])expect(?:\.\w+)?\s*\(")
+_BOUNDARY = re.compile(r"(?<![\w.$])test\.(?:describe|beforeEach|afterEach|beforeAll|afterAll)"
+                       r"(?:\.\w+)?\s*\(")
 _FIXED_WAIT = re.compile(r"waitForTimeout\s*\(")
 _REQ_ID = re.compile(r"(?:REQ|NFR)-\d")
 _CLASS = re.compile(r"\.[A-Za-z_-][\w-]*")
@@ -98,7 +111,9 @@ def _resolve(root: Path, arg: str, label: str, missing_code: str) -> tuple[Path,
 
 class _Details:
     """Rilievi con il tetto di `text.cap_details`, senza tenere in memoria piu di
-    `MAX_DETAILS` errori e `MAX_DETAILS` avvisi."""
+    `MAX_DETAILS` errori e `MAX_DETAILS` avvisi. Stesse regole di `text.cap_details` (lista
+    invariata sotto il tetto, errori prima degli avvisi, riepilogo `DETAILS_TRUNCATED` con lo
+    stesso messaggio): se cambia quella funzione, va cambiata anche questa classe."""
 
     def __init__(self) -> None:
         self.ordered: list[Detail] = []
@@ -146,7 +161,15 @@ def _test_files(root: Path, base: Path, out: _Details) -> list[tuple[Path, int]]
                            f"Oltre {MAX_WALK_FILES} voci sotto {clip(_rel(root, base))}: "
                            "indica una cartella piu precisa", status="fail")
 
-    for current, dirs, files in os.walk(base, followlinks=False):
+    def unreadable(exc: OSError) -> None:
+        name = exc.filename if isinstance(exc.filename, str) else str(base)
+        try:
+            where = _rel(root, Path(os.path.normpath(name)))
+        except ValueError:
+            where = name
+        out.add(Detail("FILE_SKIPPED", "warning", "Cartella illeggibile", clip(where)))
+
+    for current, dirs, files in os.walk(base, onerror=unreadable, followlinks=False):
         cur = Path(current)
         keep = []
         for name in sorted(dirs):
@@ -180,15 +203,14 @@ def _rel(root: Path, path: Path) -> str:
     return path.relative_to(root).as_posix() if path != root else "."
 
 
-def _read(path: Path) -> str | None:
+def _read(path: Path) -> bytes | None:
+    """Byte del file, al massimo `MAX_INPUT_BYTES`; None se illeggibile o piu lungo."""
     try:
         with open(path, "rb") as f:
             data = f.read(MAX_INPUT_BYTES + 1)
     except OSError:
         return None
-    if len(data) > MAX_INPUT_BYTES:
-        return None
-    return data.decode("utf-8", errors="replace")
+    return None if len(data) > MAX_INPUT_BYTES else data
 
 
 def _literal(match: re.Match, first_group: int) -> str | None:
@@ -238,6 +260,7 @@ def _lint_text(text: str, where: str, out: _Details) -> int:
                            "getByRole, getByLabel, getByText o data-testid",
                            at(match.start())))
     tests = list(_TEST.finditer(text))
+    boundaries = [m.start() for m in _BOUNDARY.finditer(text)]
     for i, match in enumerate(tests):
         kind = match.group(1)
         title = _literal(match, 2)
@@ -249,6 +272,9 @@ def _lint_text(text: str, where: str, out: _Details) -> int:
         if kind in _NO_ASSERT_KINDS:
             continue
         end = tests[i + 1].start() if i + 1 < len(tests) else len(text)
+        after = bisect_left(boundaries, match.end())  # describe o hook dopo il test
+        if after < len(boundaries):
+            end = min(end, boundaries[after])
         if not _EXPECT.search(text, match.end(), end):
             out.add(Detail("NO_ASSERTION", "error",
                            f"Il test '{shown}' non contiene nessun expect(",
@@ -268,21 +294,21 @@ def lint(root: Path, arg: str) -> tuple[dict, list[Detail]]:
             out.add(Detail("FILE_SKIPPED", "warning",
                            f"Oltre {MAX_INPUT_BYTES} byte: non viene letto", where))
             continue
-        total_bytes += size
+        data = _read(path)
+        if data is None:
+            out.add(Detail("FILE_SKIPPED", "warning",
+                           "Illeggibile o cambiato durante la lettura", where))
+            continue
+        total_bytes += len(data)  # i byte letti davvero, non la dimensione dichiarata
         if total_bytes > MAX_TOTAL_BYTES:
             raise AvtError("INPUT_TOO_LARGE",
                            f"Oltre {MAX_TOTAL_BYTES} byte di test sotto {clip(arg)}: indica "
                            "una cartella piu precisa", status="fail")
-        text = _read(path)
-        if text is None:
-            out.add(Detail("FILE_SKIPPED", "warning",
-                           "Illeggibile o cambiato durante la lettura", where))
-            continue
         linted += 1
-        tests += _lint_text(text, where, out)
-    if not files:
-        out.add(Detail("NO_TEST_FILES", "warning",
-                       f"Nessun file *.spec.* o *.test.* sotto {clip(arg)}", clip(arg)))
+        tests += _lint_text(data.decode("utf-8", errors="replace"), where, out)
+    if not linted:  # S14: niente controllato -> not_run (lo decide lo script)
+        out.add(Detail("NO_TEST_FILES", "error",
+                       f"Nessun file *.spec.* o *.test.* letto sotto {clip(arg)}", clip(arg)))
     return {"files": linted, "tests": tests}, out.result()
 
 
@@ -375,12 +401,12 @@ class _Summary:
             return
         metadata = event.get("metadata") if isinstance(event.get("metadata"), dict) else event
         error = _error_text(event.get("error") or metadata.get("error"))
-        if not error:
+        call = event.get("callId")
+        known = self.calls.pop(call, None) if isinstance(call, str) else None
+        if not error:  # azione riuscita: la mappa tiene solo le azioni in corso
             return
         action = _action_name(metadata)
         selector = _get(metadata, "params", "selector")
-        known = self.calls.get(event.get("callId")) if isinstance(event.get("callId"),
-                                                                     str) else None
         if known:
             action = action or known[0]
             selector = selector if selector is not None else known[1]
@@ -417,14 +443,80 @@ def _unsafe_name(name: str) -> bool:
             or ".." in norm.split("/") or "\x00" in norm)
 
 
+# errori di uno zip rotto o ostile durante l'apertura o la lettura (CRC e dati compressi
+# sbagliati, metodo non supportato, membro cifrato, intestazioni incoerenti)
+_ZIP_ERRORS = (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, EOFError, OSError,
+               NotImplementedError, RuntimeError, ValueError, struct.error) + _LZMA_ERRORS
+
+_EOCD = b"PK\x05\x06"
+_EOCD_SIZE = 22
+_ZIP64_LOCATOR = b"PK\x06\x07"
+_ZIP64_LOCATOR_SIZE = 20
+_ZIP64_EOCD = b"PK\x06\x06"
+_ZIP64_EOCD_SIZE = 56
+
+
+def _invalid(arg: str, reason: str) -> AvtError:
+    return AvtError("TRACE_INVALID", f"Traccia illeggibile: {clip(arg)} ({reason})",
+                    status="fail")
+
+
+def _check_central_directory(path: Path, arg: str) -> None:
+    """S12: prima di `zipfile.ZipFile`, che legge tutta la directory centrale, si legge solo
+    il record finale (e quello zip64 se c'e) dagli ultimi 64 KB + 22 byte: voci dichiarate
+    oltre `MAX_MEMBERS` o directory oltre `MAX_CENTRAL_DIR_BYTES` -> `INPUT_TOO_LARGE`;
+    record assente o incoerente -> `TRACE_INVALID`."""
+    try:
+        with open(path, "rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            start = max(0, size - (_EOCD_SIZE + 0xFFFF))
+            f.seek(start)
+            tail = f.read()
+            if tail[-_EOCD_SIZE:-_EOCD_SIZE + 4] == _EOCD:  # come zipfile: prima senza commento
+                pos = len(tail) - _EOCD_SIZE
+            else:
+                pos = tail.rfind(_EOCD)
+            if pos < 0 or len(tail) - pos < _EOCD_SIZE:
+                raise _invalid(arg, "record finale assente")
+            (_, _, _, _, entries, cd_size, _, _) = struct.unpack(
+                "<4sHHHHIIH", tail[pos:pos + _EOCD_SIZE])
+            loc = pos - _ZIP64_LOCATOR_SIZE
+            if loc >= 0 and tail[loc:loc + 4] == _ZIP64_LOCATOR:
+                _, _, z64_offset, _ = struct.unpack("<4sIQI",
+                                                    tail[loc:loc + _ZIP64_LOCATOR_SIZE])
+                if z64_offset > size - _ZIP64_EOCD_SIZE:
+                    raise _invalid(arg, "record zip64 fuori dal file")
+                f.seek(z64_offset)
+                record = f.read(_ZIP64_EOCD_SIZE)
+                if len(record) < _ZIP64_EOCD_SIZE or record[:4] != _ZIP64_EOCD:
+                    raise _invalid(arg, "record zip64 assente")
+                (_, _, _, _, _, _, _, entries, cd_size, _) = struct.unpack(
+                    "<4sQHHIIQQQQ", record)
+    except OSError as exc:
+        raise _invalid(arg, type(exc).__name__) from exc
+    if entries > MAX_MEMBERS:
+        raise AvtError("INPUT_TOO_LARGE",
+                       f"La traccia dichiara {entries} membri (oltre {MAX_MEMBERS}): non viene "
+                       "letta", status="fail")
+    if cd_size > MAX_CENTRAL_DIR_BYTES:
+        raise AvtError("INPUT_TOO_LARGE",
+                       f"La directory centrale della traccia supera {MAX_CENTRAL_DIR_BYTES} "
+                       "byte: non viene letta", status="fail")
+
+
 def _read_chunks(zf: zipfile.ZipFile, info: zipfile.ZipInfo):
-    """Contenuto di un membro a blocchi di `CHUNK_BYTES` (decompressione incrementale)."""
-    with zf.open(info) as member:
-        while True:
-            data = member.read(CHUNK_BYTES)
-            if not data:
-                return
-            yield data
+    """Contenuto di un membro a blocchi di `CHUNK_BYTES` (decompressione incrementale). Solo
+    gli errori di apertura e decompressione diventano `TRACE_INVALID`: il codice che consuma
+    i blocchi gira fuori da questo `try`."""
+    try:
+        with zf.open(info) as member:
+            while True:
+                data = member.read(CHUNK_BYTES)
+                if not data:
+                    return
+                yield data
+    except _ZIP_ERRORS as exc:
+        raise _invalid(info.filename, type(exc).__name__) from exc
 
 
 def _feed(zf: zipfile.ZipFile, info: zipfile.ZipInfo, summary: _Summary, extracted: int) -> int:
@@ -470,28 +562,27 @@ def trace_summary(root: Path, arg: str) -> tuple[dict, list[Detail]]:
         raise AvtError("INPUT_TOO_LARGE",
                        f"La traccia supera {MAX_TRACE_FILE_BYTES} byte: non viene letta",
                        status="fail")
+    _check_central_directory(path, arg)
     summary = _Summary()
     ignored = read = extracted = 0
     try:
-        with zipfile.ZipFile(path) as zf:
-            infos = zf.infolist()
-            if len(infos) > MAX_MEMBERS:
-                raise AvtError("INPUT_TOO_LARGE",
-                               f"La traccia ha oltre {MAX_MEMBERS} membri: non viene letta",
-                               status="fail")
-            for info in infos:
-                if _unsafe_name(info.filename):
-                    ignored += 1
-                    continue
-                if info.is_dir() or not info.filename.endswith((".trace", ".network")):
-                    continue
-                read += 1
-                extracted = _feed(zf, info, summary, extracted)
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, EOFError, OSError,
-            NotImplementedError, RuntimeError, ValueError) as exc:
-        raise AvtError("TRACE_INVALID",
-                       f"Traccia illeggibile: {clip(arg)} ({type(exc).__name__})",
-                       status="fail") from exc
+        zf = zipfile.ZipFile(path)
+    except _ZIP_ERRORS as exc:
+        raise _invalid(arg, type(exc).__name__) from exc
+    with zf:
+        infos = zf.infolist()
+        if len(infos) > MAX_MEMBERS:  # gia escluso dal record finale; per sicurezza
+            raise AvtError("INPUT_TOO_LARGE",
+                           f"La traccia ha oltre {MAX_MEMBERS} membri: non viene letta",
+                           status="fail")
+        for info in infos:
+            if _unsafe_name(info.filename):
+                ignored += 1
+                continue
+            if info.is_dir() or not info.filename.endswith((".trace", ".network")):
+                continue
+            read += 1
+            extracted = _feed(zf, info, summary, extracted)
     if not read:
         raise AvtError("TRACE_INVALID",
                        f"Nessun membro *.trace o *.network leggibile in {clip(arg)}",

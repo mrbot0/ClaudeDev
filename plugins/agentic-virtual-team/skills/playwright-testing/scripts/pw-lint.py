@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
 from avt import paths, playwright  # noqa: E402
+from avt.text import clip  # noqa: E402
 from avt.result import Result, Status, run_cli  # noqa: E402
 
 TOOL = "pw-lint"
@@ -16,6 +17,10 @@ VERSION = "1.0.0"
 def handler(args) -> Result:
     root = paths.project_root(args.root)
     extra, details = playwright.lint(root, args.path)
+    if not extra["files"]:  # S14: nessun file controllato non e mai un successo
+        return Result(TOOL, VERSION, Status.NOT_RUN,
+                      f"Nessun file di test controllato sotto {clip(args.path)}", details,
+                      extra=extra)
     errors = sum(1 for d in details if d.severity == "error")
     warnings = len(details) - errors
     if errors:

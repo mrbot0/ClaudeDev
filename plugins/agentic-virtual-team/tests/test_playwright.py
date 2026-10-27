@@ -1,6 +1,8 @@
 import json
 import os
+import struct
 import time
+import types
 import zipfile
 
 import pytest
@@ -118,7 +120,8 @@ def test_lint_paths(project_root, tmp_path):
     big.parent.mkdir()
     big.write_bytes(b"x" * (5 * 1024 * 1024 + 1))
     details = playwright.lint_path(project_root, "e2e")
-    assert _codes(details) == ["FILE_SKIPPED"] and details[0].severity == "warning"
+    assert _codes(details) == ["FILE_SKIPPED", "NO_TEST_FILES"]  # S14: niente letto
+    assert details[0].severity == "warning"
 
 
 def test_lint_skips_links(project_root, tmp_path):
@@ -159,6 +162,58 @@ def test_lint_script(run_script, project_root):
     assert code == 0 and out["status"] == "pass" and out["details"] == []
     code, out = run_script(LINT, "--root", str(project_root), "--path", "../x")
     assert code == 1 and out["details"][0]["code"] == "INPUT_OUTSIDE_ROOT"
+    (project_root / "vuota").mkdir()
+    code, out = run_script(LINT, "--root", str(project_root), "--path", "vuota")
+    assert code == 3 and out["status"] == "not_run"  # S14
+    assert out["details"][0]["code"] == "NO_TEST_FILES" and out["files"] == 0
+
+
+def test_lint_unreadable_subfolder(project_root, monkeypatch):
+    _write(project_root, "e2e/ok.spec.ts", "test('REQ-1 a', () => { expect(1); });\n")
+    (project_root / "e2e" / "chiusa").mkdir()
+    real = os.scandir
+
+    def scandir(path="."):
+        if os.fspath(path).endswith("chiusa"):
+            raise PermissionError(13, "negato", os.fspath(path))
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    details = playwright.lint_path(project_root, "e2e")
+    assert _codes(details) == ["FILE_SKIPPED"] and details[0].where == "e2e/chiusa"
+
+
+def test_lint_budget_counts_read_bytes(project_root, monkeypatch):
+    _write(project_root, "e2e/a.spec.ts", "test('REQ-1 a', () => { expect(1); });\n" * 10)
+    real = os.lstat
+
+    def lstat(path, *args, **kwargs):  # dimensione dichiarata falsa: si contano i byte letti
+        info = real(path, *args, **kwargs)
+        if os.fspath(path).endswith(".spec.ts"):
+            return types.SimpleNamespace(
+                st_mode=info.st_mode, st_size=0,
+                st_file_attributes=getattr(info, "st_file_attributes", 0),
+                st_reparse_tag=getattr(info, "st_reparse_tag", 0))
+        return info
+
+    monkeypatch.setattr(os, "lstat", lstat)
+    monkeypatch.setattr(playwright, "MAX_TOTAL_BYTES", 100)
+    with pytest.raises(AvtError) as exc:
+        playwright.lint_path(project_root, "e2e")
+    assert exc.value.code == "INPUT_TOO_LARGE"
+
+
+def test_lint_segment_ends_at_describe_and_hooks(project_root):
+    _write(project_root, "e2e/h.spec.ts", (
+        "test('REQ-1 senza asserzioni', async () => {\n"
+        "  await go();\n"
+        "});\n"
+        "test.afterEach(async ({ page }) => { await expect(page).toHaveURL(/x/); });\n"
+        "test('REQ-2 a', async () => {});\n"
+        "test.describe('blocco', () => { test('REQ-3 b', () => { expect(1); }); });\n"))
+    details = playwright.lint_path(project_root, "e2e")
+    assert [(d.code, d.where) for d in details] == [("NO_ASSERTION", "e2e/h.spec.ts:1"),
+                                                    ("NO_ASSERTION", "e2e/h.spec.ts:5")]
 
 
 # ---------------------------------------------------------------- traccia
@@ -285,6 +340,84 @@ def test_trace_corrupt_and_empty(project_root):
     with pytest.raises(AvtError) as exc:
         playwright.trace_summary(project_root, "../t.zip")
     assert exc.value.code == "INPUT_OUTSIDE_ROOT"
+
+
+def test_trace_corrupt_lzma(project_root):
+    lzma = pytest.importorskip("lzma")
+    assert lzma
+    path = _zip(project_root / "l.zip", {"trace.trace": TRACE_LINES * 20},
+                compression=zipfile.ZIP_LZMA)
+    data = bytearray(path.read_bytes())
+    for i in range(60, 400):
+        data[i] ^= 0x5A
+    path.write_bytes(bytes(data))
+    with pytest.raises(AvtError) as exc:
+        playwright.trace_summary(project_root, "l.zip")
+    assert exc.value.code == "TRACE_INVALID" and exc.value.status == "fail"
+
+
+def _eocd(entries, cd_size, cd_offset=0):
+    return struct.pack("<4sHHHHIIH", b"PK", 0, 0, min(entries, 0xFFFF),
+                       min(entries, 0xFFFF), cd_size, cd_offset, 0)
+
+
+def test_trace_central_directory_guard(project_root, monkeypatch):
+    def boom(*args, **kwargs):
+        raise AssertionError("ZipFile non deve partire")
+
+    (project_root / "many.zip").write_bytes(b"\0" * 100 + _eocd(10_001, 46 * 10_001))
+    monkeypatch.setattr(zipfile, "ZipFile", boom)
+    with pytest.raises(AvtError) as exc:
+        playwright.trace_summary(project_root, "many.zip")
+    assert exc.value.code == "INPUT_TOO_LARGE"
+    (project_root / "bigcd.zip").write_bytes(b"\0" * 100 + _eocd(10, 6 * 1024 * 1024))
+    with pytest.raises(AvtError) as exc:
+        playwright.trace_summary(project_root, "bigcd.zip")
+    assert exc.value.code == "INPUT_TOO_LARGE"
+    # zip64: il record finale dichiara il vero numero di voci
+    z64 = struct.pack("<4sQHHIIQQQQ", b"PK", 44, 45, 45, 0, 0, 20_000, 20_000,
+                      100, 0)
+    locator = struct.pack("<4sIQI", b"PK", 0, 100, 1)
+    (project_root / "z64.zip").write_bytes(b"\0" * 100 + z64 + locator
+                                           + _eocd(0xFFFF, 0xFFFFFFFF, 0xFFFFFFFF))
+    with pytest.raises(AvtError) as exc:
+        playwright.trace_summary(project_root, "z64.zip")
+    assert exc.value.code == "INPUT_TOO_LARGE"
+    (project_root / "noeocd.zip").write_bytes(b"PK" + b"x" * 1000)
+    with pytest.raises(AvtError) as exc:
+        playwright.trace_summary(project_root, "noeocd.zip")
+    assert exc.value.code == "TRACE_INVALID"
+    monkeypatch.undo()
+    _zip(project_root / "ok.zip", {"trace.trace": TRACE_LINES})
+    extra, _ = playwright.trace_summary(project_root, "ok.zip")
+    assert extra["console_errors_total"] == 2
+    assert playwright.MAX_TRACE_FILE_BYTES == 200 * 1024 * 1024
+
+
+def test_trace_failure_after_many_calls(project_root):
+    events = []
+    for i in range(10_050):
+        events.append({"type": "before", "callId": f"call@{i}", "apiName": "locator.fill",
+                       "params": {"selector": f"#c{i}"}})
+        events.append({"type": "after", "callId": f"call@{i}"})
+    events.append({"type": "before", "callId": "call@x", "apiName": "locator.click",
+                   "params": {"selector": "#salva"}})
+    events.append({"type": "after", "callId": "call@x", "error": {"message": "boom"}})
+    _zip(project_root / "t.zip", {"trace.trace": _lines(*events)})
+    extra, _ = playwright.trace_summary(project_root, "t.zip")
+    assert extra["failed_step"] == {"action": "locator.click", "selector": "#salva",
+                                    "error": "boom"}
+
+
+def test_trace_summary_bugs_are_not_trace_invalid(project_root, monkeypatch):
+    _zip(project_root / "t.zip", {"trace.trace": TRACE_LINES})
+
+    def broken(self, raw):
+        raise ValueError("bug nel riassunto")
+
+    monkeypatch.setattr(playwright._Summary, "line", broken)
+    with pytest.raises(ValueError):
+        playwright.trace_summary(project_root, "t.zip")
 
 
 def test_trace_member_cap(project_root, monkeypatch):
