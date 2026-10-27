@@ -51,6 +51,7 @@ DEFAULT_PARAMETERS: dict[str, object] = {
     "guardrails.min_speedup_percent": 5,
     "guardrails.max_new_abstractions": 2,
     "findings.near_line_distance": 3,
+    "frontend.bundle_max_kb": 300,
     "gates.blocking_severity": "important",
     "scheduler.max_active": 10,
     "scheduler.max_developers": 5,

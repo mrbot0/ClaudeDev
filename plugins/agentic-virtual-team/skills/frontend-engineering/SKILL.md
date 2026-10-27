@@ -65,15 +65,15 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py"
 ```
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/skills/frontend-engineering/scripts/bundle-size.py" --root "${CLAUDE_PROJECT_DIR}"
+python "${CLAUDE_PLUGIN_ROOT}/skills/frontend-engineering/scripts/bundle-size.py" --root "${CLAUDE_PROJECT_DIR}" --build <cartella di build> [--limit-kb <KB>]
 ```
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `run-checks.py run --level 1-2 [--files ...]` | controlli del livello indicato | `CHECK_FAILED`, `TOOL_NOT_INSTALLED` |
-| `bundle-size.py` | dimensione dei bundle rispetto al limite del progetto | `BUNDLE_TOO_LARGE` |
+| `bundle-size.py --build D [--limit-kb N]` | peso gzip dei file `.js`, `.mjs`, `.css` sotto `D` rispetto al limite (`frontend.bundle_max_kb`, default 300 KB) | `BUNDLE_TOO_LARGE`, `BUILD_NOT_FOUND`, `NO_BUNDLE_FILES` |
 
-`bundle-size.py` è in consegna nel piano 1C-4. Se uno script manca o dà `not_run`, dichiaralo nel report: il controllo non è eseguito e non è un successo.
+Se uno script manca o dà `not_run`, dichiaralo nel report: il controllo non è eseguito e non è un successo.
 
 ## Riferimenti
 

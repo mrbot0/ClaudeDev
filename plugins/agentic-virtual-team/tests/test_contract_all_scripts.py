@@ -67,7 +67,8 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/playwright-testing/scripts/pw-lint.py",
            "skills/playwright-testing/scripts/pw-trace-summary.py",
            "skills/playwright-testing/scripts/pw-run.py",
-           "skills/playwright-testing/scripts/pw-flaky.py"]
+           "skills/playwright-testing/scripts/pw-flaky.py",
+           "skills/frontend-engineering/scripts/bundle-size.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -146,6 +147,7 @@ READ_ONLY_COMMANDS = {
     # (radice mancante); senza argomenti pw-run e valido e non si prova
     "skills/playwright-testing/scripts/pw-run.py": [],
     "skills/playwright-testing/scripts/pw-flaky.py": ["--tests", "a"],
+    "skills/frontend-engineering/scripts/bundle-size.py": ["--build", "dist"],
 }
 
 
