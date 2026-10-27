@@ -565,9 +565,16 @@ def run_level2(root: Path, files: list[str], timeout_s: float = LEVEL2_TIMEOUT_S
         if language is not None:
             by_language.setdefault(language, []).append(rel)
     configured = False
+    unchecked: list[Detail] = []
     deadline = time.monotonic() + timeout_s
     for language, rels in by_language.items():
-        for name, command in level2_specs(project, language):
+        specs = level2_specs(project, language)
+        if not specs:  # file cambiati di un linguaggio senza strumenti: mai in silenzio
+            unchecked.append(Detail(
+                "NO_CHECKS_CONFIGURED", "warning",
+                f"Nessuno strumento di livello 2 per {language} (checks.level2.{language}): "
+                f"{len(rels)} file non controllati", clip(", ".join(rels))))
+        for name, command in specs:
             configured = True
             # strumenti noti: i codici di uscita propri di pytest e mypy (R16)
             exit_map = None if command is not None else EXIT_CODES.get(
@@ -580,6 +587,8 @@ def run_level2(root: Path, files: list[str], timeout_s: float = LEVEL2_TIMEOUT_S
     if not configured:
         details.append(Detail("NO_CHECKS_CONFIGURED", "warning",
                               "Nessuno strumento di livello 2 configurato per questi file."))
+    else:
+        details.extend(unchecked)
     return _overall(results), cap_details(details), results
 
 

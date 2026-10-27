@@ -894,3 +894,27 @@ def test_level4_syft_nonzero_is_error(project_root, monkeypatch, rc):
     FakeRunner(monkeypatch).set("syft", returncode=rc, stdout="boom")
     got, details, _ = checks.run_level4(project_root, "staging", 600)
     assert got == Status.ERROR and [d.code for d in details] == ["TOOL_ERROR"]
+
+
+def test_level2_language_without_tools_is_reported(project_root, monkeypatch):
+    """I6: un linguaggio con file cambiati ma senza strumenti non si salta in silenzio."""
+    _project(project_root, {"python": ["mypy"]})
+    _write(project_root, "a.ts", "let x = 1\n")
+    _write(project_root, "b.py")
+    _write(project_root, "c.tsx", "let y = 1\n")
+    fake = FakeRunner(monkeypatch).set("mypy")
+    status, details, results = checks.run_level2(project_root, ["a.ts", "b.py", "c.tsx"], 300)
+    assert status == Status.PASS and [r["tool"] for r in results] == ["mypy"]
+    assert _rel(fake.argvs("mypy")[0]) == ["mypy", "b.py"]
+    assert [(d.code, d.severity, d.where) for d in details] == [
+        ("NO_CHECKS_CONFIGURED", "warning", "a.ts, c.tsx")]
+    assert "typescript" in details[0].message
+
+
+def test_level2_nothing_configured_single_detail(project_root, monkeypatch):
+    FakeRunner(monkeypatch)
+    _project(project_root, {"python": ["mypy"]})
+    _write(project_root, "a.ts", "let x = 1\n")
+    status, details, results = checks.run_level2(project_root, ["a.ts"], 300)
+    assert status == Status.NOT_RUN and results == []
+    assert [d.code for d in details] == ["NO_CHECKS_CONFIGURED"]
