@@ -81,15 +81,20 @@ def load_yaml(root: Path, arg: str) -> dict:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise AvtError("INPUT_INVALID", f"File illeggibile: {arg} ({exc})", status="fail") from exc
+    return parse_yaml_map(text, arg)
+
+
+def parse_yaml_map(text: str, label: str) -> dict:
+    """Il testo YAML di `label` come mappa, con gli stessi controlli di `load_yaml`."""
     try:
         data = yaml.safe_load(text)
     except (yaml.YAMLError, RecursionError, ValueError) as exc:
-        raise AvtError("INPUT_INVALID", f"YAML non valido in {arg}: {exc}", status="fail") from exc
+        raise AvtError("INPUT_INVALID", f"YAML non valido in {label}: {exc}", status="fail") from exc
     if not isinstance(data, dict):
-        raise AvtError("INPUT_INVALID", f"{arg}: la radice deve essere una mappa", status="fail")
+        raise AvtError("INPUT_INVALID", f"{label}: la radice deve essere una mappa", status="fail")
     if count_nodes(data, MAX_NODES) > MAX_NODES:
         raise AvtError("INPUT_TOO_LARGE",
-                       f"{arg} supera {MAX_NODES} nodi (alias a cascata?): non viene elaborato",
+                       f"{label} supera {MAX_NODES} nodi (alias a cascata?): non viene elaborato",
                        status="fail")
     return data
 

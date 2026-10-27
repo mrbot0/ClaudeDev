@@ -1,17 +1,2 @@
-# Script citati dalle skill del nucleo e realizzati nel piano 1C-4: togliere la riga quando lo script esiste
-skills/dev-tracking/scripts/plan-drift.py: 1C-4
-skills/dev-tracking/scripts/report-check.py: 1C-4
-skills/overengineering-guardrails/scripts/guardrail-check.py: 1C-4
-skills/induction-method/scripts/induction-notes-check.py: 1C-4
-skills/frontend-engineering/scripts/bundle-size.py: 1C-4
-skills/playwright-testing/scripts/pw-run.py: 1C-4
-skills/playwright-testing/scripts/pw-flaky.py: 1C-4
-skills/playwright-testing/scripts/pw-lint.py: 1C-4
-skills/playwright-testing/scripts/pw-trace-summary.py: 1C-4
-skills/review-protocol/scripts/findings.py: 1C-4
-skills/review-protocol/scripts/dedupe-findings.py: 1C-4
-skills/review-best-practices/scripts/practice-rule.py: 1C-4
-skills/practice-brief/scripts/practice-brief.py: 1C-4
-skills/practice-brief/scripts/brief-size.py: 1C-4
-skills/review-security-sast/scripts/semgrep-adapter.py: 1C-4
-skills/review-security-sast/scripts/gitleaks-adapter.py: 1C-4
+# Script citati dalle skill e non ancora realizzati, con il piano responsabile (voce: skills/<skill>/scripts/<script>.py: 1C-4).
+# Il piano 1C-4 li ha realizzati tutti: l elenco e vuoto. Aggiungere una riga solo per un nuovo script citato e ancora mancante; togliere la riga quando lo script esiste.

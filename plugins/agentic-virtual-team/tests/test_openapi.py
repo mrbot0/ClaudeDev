@@ -298,7 +298,7 @@ def test_cmd_launcher_rejects_shell_metacharacters(project_root, monkeypatch, ca
     assert code == 0 and len(calls) == 1 and not any("&" in a for a in calls[0][0][1:])
     with pytest.raises(AvtError) as err:
         openapi.check_argv(["x.bat", "a|b"])
-    assert err.value.code == "ARGS_INVALID" and err.value.status == "fail"
+    assert err.value.code == "ARGS_INVALID" and err.value.status == "error"  # S16
     openapi.check_argv(["spectral.exe", "a&b"])  # un eseguibile vero non passa da cmd.exe
 
 

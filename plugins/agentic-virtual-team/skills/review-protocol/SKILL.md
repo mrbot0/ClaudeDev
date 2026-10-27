@@ -34,11 +34,8 @@ Se manca una di queste parti, dillo nel `summary` e non indovinare. Se una parte
 Il formato completo è `FND` (00 §3.9, più i campi comuni delle voci). Esempio:
 
 ```yaml
-schema_version: 1
-type: finding
 level: project
 author: SecuritySAST
-created: 2026-10-17T20:02:00+02:00
 reviewer: SecuritySAST
 wave: W03
 task: W03-T02
@@ -55,21 +52,18 @@ resolution: null
 duplicate_of: null
 ```
 
-- **Li compili tu**: `schema_version` (sempre 1), `type: finding`, `level` (`project`), `author` e `reviewer` (il tuo nome di catalogo), `created` (data e ora ISO 8601 con fuso, dall'orologio del sistema), `wave` e `task` (servono a `list --task` e a `dedupe-findings.py --wave`), `severity`, `category`, `file`, `line`, `evidence`, `tool_result`, `suggested_fix`, `confidence`, `status: open`.
+- **Li compili tu**: `level` (`project`), `author` e `reviewer` (il tuo nome di catalogo), `wave` e `task` (servono a `list --task` e a `dedupe-findings.py --wave`), `severity`, `category`, `file`, `line`, `evidence`, `tool_result`, `suggested_fix`, `confidence`, `status: open`.
 - **Lasci ai valori predefiniti**: `resolution: null` e `duplicate_of: null` (li cambiano il responsabile e `dedupe-findings.py`).
-- **Lo assegna lo script**: `id` (`FND-n`), restituito da `findings.py add`. Non inventarlo.
+- **Li assegna lo script**: `id` (`FND-n`, restituito da `findings.py add`), `schema_version` (1), `type: finding` e `created` (data e ora ISO 8601 con fuso dall'orologio del sistema). Non inventarli: `id` nel YAML, o un `type` diverso da `finding`, è `ARGS_INVALID` (errore, uscita 2). In `list` un file di rilievo illeggibile è saltato con un avviso `FINDING_SKIPPED`.
 
 **Nessun rilievo senza prova**: `evidence` è obbligatoria, e `file:riga` anche.
 
-Passa il rilievo YAML direttamente a `findings.py add` con un here-document di `Bash`: `--file -` legge da stdin (UTF-8), senza file temporanei. `findings.py` arriva con il piano 1C-4 e deve accettare `--file -` come `memory.py`; `add` valida il rilievo prima di scriverlo.
+Passa il rilievo YAML direttamente a `findings.py add` con un here-document di `Bash`: `--file -` legge da stdin (UTF-8), senza file temporanei, come `memory.py`. `add` valida il rilievo prima di scriverlo: un rilievo rifiutato non scrive nulla e non consuma l'ID. Non mettere `id` nel YAML (`ARGS_INVALID`): `type`, `schema_version` e `created` li imposta lo script.
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" add --file - <<'EOF'
-schema_version: 1
-type: finding
 level: project
 author: SecuritySAST
-created: 2026-10-17T20:02:00+02:00
 reviewer: SecuritySAST
 wave: W03
 task: W03-T02
@@ -94,10 +88,12 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root
 ```
 
 - `EVIDENCE_MISSING`: manca la prova. Aggiungila o scarta il rilievo.
-- `LOCATION_MISSING`: mancano file o riga. Cercali nel diff; se non esistono, non è un rilievo.
+- `LOCATION_MISSING`: mancano file o riga (`line` deve essere un intero maggiore o uguale a 1). Cercali nel diff; se non esistono, non è un rilievo. Eccezione: per i rilievi di progetto, la cui categoria finisce in `-design` (per esempio `api-design`), scrivi `line: null`.
 - `SEVERITY_INVALID`: la gravità non è `critical`, `important` o `minor`.
 
-I rilievi li scrivi **solo** con `findings.py`. Non cambi lo stato dei rilievi altrui (`set-status` spetta al responsabile e a chi li chiude dopo la correzione).
+`list` restituisce al massimo 1000 rilievi e il `total` vero: se `total` supera quanto elencato, restringi con `--status` o `--wave`.
+
+I rilievi li scrivi **solo** con `findings.py`. Non cambi lo stato dei rilievi altrui (`set-status` spetta al responsabile e a chi li chiude dopo la correzione). `parked` e `rejected` richiedono `--resolution "<decisione> — <motivo>"` (altrimenti `ARGS_INVALID`); un rilievo con `duplicate_of` non si lavora (`FINDING_IS_DUPLICATE`): si lavora sull'originale.
 
 ## 4. Gravità
 
@@ -140,9 +136,9 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/dedupe-findings.py"
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `findings.py add --file rilievo.yaml` (`-` = stdin) | registra il rilievo e restituisce l'ID `FND-n` | `EVIDENCE_MISSING`, `LOCATION_MISSING`, `SEVERITY_INVALID` |
-| `findings.py validate <file>` | valida il formato del rilievo | `EVIDENCE_MISSING`, `LOCATION_MISSING`, `SEVERITY_INVALID` |
-| `findings.py list --task T [--status S]` | elenca i rilievi del task | n/d |
-| `findings.py set-status --id FND-n --status S --resolution R` | cambia lo stato (responsabile) | n/d |
-| `dedupe-findings.py --task T` (o `--wave W`) | coppie uguali: il secondo diventa `duplicate_of` | n/d |
+| `findings.py validate <file>` | valida il formato del rilievo (un YAML anche fuori dalla radice, sentenza S3; una voce `.md` solo dentro la radice) | `EVIDENCE_MISSING`, `LOCATION_MISSING`, `SEVERITY_INVALID`, `INPUT_NOT_FOUND`, `INPUT_OUTSIDE_ROOT` (`fail`: voce `.md` fuori dalla radice) |
+| `findings.py list --task T [--status S] [--wave W]` | elenca i rilievi del task (massimo 1000, con `total`) | `ARGS_INVALID` |
+| `findings.py set-status --id FND-n --status S --resolution R` | cambia lo stato (responsabile) | `ARGS_INVALID`, `FINDING_NOT_FOUND`, `FINDING_IS_DUPLICATE` |
+| `dedupe-findings.py --task T` (o `--wave W`) | tra i rilievi `open` con stesso file, stessa categoria e righe a distanza ≤ `findings.near_line_distance` (3), il più recente di ogni gruppo diventa `duplicate_of` il più vecchio (mai a catena); restituisce `pairs` (massimo 1000) e `total` | `ARGS_INVALID`, `FINDING_SKIPPED` (avviso) |
 
-Gli script sono in consegna nel piano 1C-4. Se `findings.py` o `dedupe-findings.py` mancano o danno `not_run`, dichiaralo nel `summary` e scrivi i rilievi nel formato `FND` nel messaggio finale: non è mai un successo.
+Se `findings.py` o `dedupe-findings.py` mancano o danno `not_run`, dichiaralo nel `summary` e scrivi i rilievi nel formato `FND` nel messaggio finale: non è mai un successo.

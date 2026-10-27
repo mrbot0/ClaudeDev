@@ -53,13 +53,15 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/overengineering-guardrails/scripts/guardrai
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `guardrail-check.py check --diff F [--expected-n N]` | conta le nuove astrazioni e le righe aggiunte nel diff e le confronta con le soglie del progetto | `TOO_MANY_ABSTRACTIONS`, `LOW_GAIN_HIGH_COST`, `CUSTOM_STRUCTURE_STDLIB_AVAILABLE` (avviso) |
+| `guardrail-check.py check --diff F [--expected-n N]` | conta le nuove astrazioni e le righe aggiunte nel diff e le confronta con le soglie del progetto | `TOO_MANY_ABSTRACTIONS`, `LOW_GAIN_HIGH_COST`, `CUSTOM_STRUCTURE_STDLIB_AVAILABLE` (avviso), `DIFF_NOT_FOUND`, `INPUT_OUTSIDE_ROOT` e `INPUT_UNREADABLE` (`fail`: file fuori dalla radice, anche assoluto, o collegamento) |
 
-- `TOO_MANY_ABSTRACTIONS`: oltre `guardrails.max_new_abstractions`.
-- `LOW_GAIN_HIGH_COST`: guadagno stimato sotto `guardrails.min_speedup_percent` con righe raddoppiate.
-- `CUSTOM_STRUCTURE_STDLIB_AVAILABLE`: avviso, esiste già una struttura standard.
+- `TOO_MANY_ABSTRACTIONS`: oltre `guardrails.max_new_abstractions` nuove astrazioni nelle righe aggiunte: una `class` il cui nome finisce in `Base`, `Abstract`, `Interface`, `Factory`, `Strategy`, `Provider`, `Manager` o `Adapter`, o che eredita da `ABC` o `Protocol`; un `interface` o una `abstract class` (TypeScript, Java, C#).
+- `LOW_GAIN_HIGH_COST`: con `--expected-n` sotto `guardrails.small_n_threshold`, il diff aggiunge una cache o una memoizzazione (`lru_cache`, `@cache`, `memo`) o una struttura dati propria e le righe aggiunte sono almeno il doppio di quelle tolte. Senza `--expected-n` la regola non si applica.
+- `CUSTOM_STRUCTURE_STDLIB_AVAILABLE`: avviso, una classe nuova chiamata `LinkedList`, `Stack`, `Queue`, `Deque`, `PriorityQueue`, `Heap`, `LRUCache`, `OrderedSet` o `Counter`: il messaggio nomina la struttura standard da usare (`collections.deque`, `heapq`, `functools.lru_cache`, ...).
 
-Lo script può non essere ancora disponibile (è in consegna nel piano 1C-4). Se manca o restituisce `not_run`, applica le quattro regole a mano e dichiaralo nel report: non è mai un successo.
+L'ingresso è un diff unificato o un pacchetto di revisione; i file binari si ignorano. L'uscita ha anche `abstractions`, `added_lines` e `removed_lines`. Un parametro non valido è `error` `PARAMETER_INVALID`.
+
+Se lo script manca o restituisce `not_run`, applica le quattro regole a mano e dichiaralo nel report: non è mai un successo.
 
 ## Riferimenti
 

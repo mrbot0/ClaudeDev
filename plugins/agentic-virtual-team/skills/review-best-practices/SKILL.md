@@ -20,13 +20,13 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py"
 ```
 
 2. Le regole meccaniche del catalogo delle buone pratiche (`conoscenza/buone-pratiche/`, pratiche `BPR` con `check: mechanical` e `rule_tested: true`), che girano come regole di lint o Semgrep.
-3. Per trasformare in regola una pratica verificabile in modo meccanico (e provarla su esempi giusti e sbagliati prima di attivarla):
+3. Per trasformare in regola una pratica verificabile in modo meccanico: scrivi tu la regola Semgrep nel file indicato da `rule_file`, poi lo script la prova sugli esempi `example_good` ed `example_bad` della pratica (0 risultati sul giusto, almeno 1 sullo sbagliato) e registra l'esito in `rule_tested`. `rule_file` si scrive come nello spec 00 §3.5, relativo alla radice della memoria che contiene il catalogo, e deve stare dentro la cartella del catalogo: per esempio `buone-pratiche/regole/BPR-0051.semgrep.yml`, cioè `.team-memory/conoscenza/buone-pratiche/regole/...` per il progetto e `buone-pratiche/regole/...` della memoria generale. Una regola guasta (pattern, YAML o linguaggio non validi) dà `fail` `RULE_INVALID` e `rule_tested: false`. Per una pratica della memoria generale `rule_tested` vale per tutti i progetti che la usano:
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/review-best-practices/scripts/practice-rule.py" --root "${CLAUDE_PROJECT_DIR}" generate --practice <BPR-n>
 ```
 
-Se uno strumento manca o dà `not_run`, dichiaralo nel verdetto. Se `practice-rule.py` non è disponibile, la pratica resta di giudizio e lo scrivi nel `summary`: non attivi regole non provate.
+Se uno strumento manca o dà `not_run`, dichiaralo nel verdetto. Se `practice-rule.py` dà `not_run` (Semgrep assente) o `fail` `RULE_TEST_FAILED`, la pratica resta di giudizio e lo scrivi nel `summary`: non attivi regole non provate.
 
 ## 2. Checklist (le sei competenze)
 
@@ -67,7 +67,7 @@ Una convenzione del progetto che dipende da file non modificati, una duplicazion
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `practice-rule.py generate --practice BPR-n` | genera e prova una regola di lint o Semgrep dalla pratica | `CHECK_FAILED`, `TOOL_NOT_INSTALLED` |
+| `practice-rule.py generate --practice BPR-n` | prova con Semgrep la regola che hai scritto in `rule_file` sugli esempi giusto e sbagliato e scrive `rule_tested: true\|false` nella voce | `RULE_TEST_FAILED`, `RULE_INVALID`, `RULE_NOT_APPLICABLE`, `RULE_FILE_INVALID`, `PRACTICE_NOT_FOUND`, `TOOL_NOT_INSTALLED`, `TOOL_ERROR`, `TOOL_TIMEOUT`, `CONFIG_INVALID`, `ARGS_INVALID` |
 | `run-checks.py run --level 1 --files F...` (skill `deterministic-checks`) | formatter e linter sui file del diff | vedi `deterministic-checks` |
 
-`practice-rule.py` è in consegna nel piano 1C-4. Se manca o dà `not_run`, dichiaralo: non è mai un successo.
+Se `practice-rule.py` dà `not_run` o `error`, dichiaralo: non è mai un successo, e la voce non cambia. La prova usa solo la regola di `rule_file` e ignora i commenti `nosemgrep` degli esempi (`--disable-nosem`); `tools.semgrep` di `project.yaml` segue le regole degli adattatori di `review-security-sast`: solo il programma o `[<interprete>, -m, <modulo>]`, senza opzioni proprie (altrimenti `CONFIG_INVALID`), e un programma con percorso relativo si cerca nella radice del progetto.

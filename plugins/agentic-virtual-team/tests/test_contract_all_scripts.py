@@ -52,7 +52,23 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/api-design/scripts/api-trace.py",
            "skills/wave-planning/scripts/wave-validate.py",
            "skills/wave-planning/scripts/wave-graph.py",
-           "skills/wave-planning/scripts/wave-size.py"]
+           "skills/wave-planning/scripts/wave-size.py",
+           "skills/review-protocol/scripts/findings.py",
+           "skills/review-protocol/scripts/dedupe-findings.py",
+           "skills/dev-tracking/scripts/plan-drift.py",
+           "skills/dev-tracking/scripts/report-check.py",
+           "skills/overengineering-guardrails/scripts/guardrail-check.py",
+           "skills/induction-method/scripts/induction-notes-check.py",
+           "skills/practice-brief/scripts/practice-brief.py",
+           "skills/practice-brief/scripts/brief-size.py",
+           "skills/review-best-practices/scripts/practice-rule.py",
+           "skills/review-security-sast/scripts/semgrep-adapter.py",
+           "skills/review-security-sast/scripts/gitleaks-adapter.py",
+           "skills/playwright-testing/scripts/pw-lint.py",
+           "skills/playwright-testing/scripts/pw-trace-summary.py",
+           "skills/playwright-testing/scripts/pw-run.py",
+           "skills/playwright-testing/scripts/pw-flaky.py",
+           "skills/frontend-engineering/scripts/bundle-size.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -112,6 +128,26 @@ READ_ONLY_COMMANDS = {
     "skills/wave-planning/scripts/wave-validate.py": ["--waves", "docs/waves/", "--requirements", "r.md"],
     "skills/wave-planning/scripts/wave-graph.py": ["--waves", "docs/waves/"],
     "skills/wave-planning/scripts/wave-size.py": ["--waves", "docs/waves/"],
+    "skills/review-protocol/scripts/findings.py": ["validate", "r.yaml"],
+    "skills/review-protocol/scripts/dedupe-findings.py": ["--task", "W01-T01"],
+    "skills/dev-tracking/scripts/plan-drift.py": ["--task", "W01-T01", "--base", "HEAD",
+                                                  "--head", "HEAD"],
+    "skills/dev-tracking/scripts/report-check.py": ["r.md"],
+    "skills/overengineering-guardrails/scripts/guardrail-check.py": ["check", "--diff", "d.diff"],
+    "skills/induction-method/scripts/induction-notes-check.py": ["r.md"],
+    "skills/practice-brief/scripts/practice-brief.py": ["--wave", "W01", "--lang", "python"],
+    "skills/practice-brief/scripts/brief-size.py": ["--file", "b.md"],
+    "skills/review-best-practices/scripts/practice-rule.py": ["generate", "--practice",
+                                                              "BPR-0001"],
+    "skills/review-security-sast/scripts/semgrep-adapter.py": ["scan", "--diff", "p.diff"],
+    "skills/review-security-sast/scripts/gitleaks-adapter.py": ["scan", "--diff", "p.diff"],
+    "skills/playwright-testing/scripts/pw-lint.py": ["--path", "tests/e2e"],
+    "skills/playwright-testing/scripts/pw-trace-summary.py": ["--trace", "t.zip"],
+    # pw-run e pw-flaky avviano Playwright: qui contano solo i controlli che precedono l'avvio
+    # (radice mancante); senza argomenti pw-run e valido e non si prova
+    "skills/playwright-testing/scripts/pw-run.py": [],
+    "skills/playwright-testing/scripts/pw-flaky.py": ["--tests", "a"],
+    "skills/frontend-engineering/scripts/bundle-size.py": ["--build", "dist"],
 }
 
 

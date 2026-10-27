@@ -49,11 +49,13 @@ def _ruling(root, subject, status="active"):
         + "---\n", encoding="utf-8")
 
 
-def _tool(root, name, status):
+def _tool(root, name, status, run_at=T0):
     d = _tm(root) / "stato" / "wave" / "W03.tools"
     d.mkdir(parents=True, exist_ok=True)
-    (d / f"{name}.json").write_text(json.dumps({"tool": name, "status": status}),
-                                    encoding="utf-8")
+    data = {"tool": name, "status": status}
+    if run_at is not None:
+        data["run_at"] = run_at
+    (d / f"{name}.json").write_text(json.dumps(data), encoding="utf-8")
 
 
 def _green(root, monkeypatch):
@@ -169,6 +171,33 @@ def test_tools(green):
     assert codes(green) == ["REQUIRED_TOOL_NOT_RUN"]
 
 
+def test_tool_result_without_run_at_is_stale(green):
+    _tool(green, "pytest", "pass", run_at=None)
+    details = wavegate.check(green, "W03")
+    assert [(d.code, d.where) for d in details] == [("REQUIRED_TOOL_NOT_RUN", "pytest")]
+    assert "precedente all'ultimo complete" in details[0].message
+
+
+def test_level3_result_older_than_last_complete(green, monkeypatch):
+    """Il livello 3 passa, poi un task registra `complete`: il gate rifiuta finché il livello 3
+    non gira di nuovo (I1)."""
+    from avt import checks
+    from fakes import FakeRunner
+    FakeRunner(monkeypatch).set("pytest")
+    _at(monkeypatch, T1)
+    status, _, _ = checks.run_level3(green, None, "W03", 600)
+    assert status.value == "pass" and codes(green) == []
+    data = json.loads((_tm(green) / "stato/wave/W03.tools/pytest.json").read_text("utf-8"))
+    assert data["run_at"] == T1
+    _at(monkeypatch, T2)
+    ledger.append(green, "W03-T01", "complete", [])
+    details = wavegate.check(green, "W03")
+    assert [(d.code, d.where) for d in details] == [("REQUIRED_TOOL_NOT_RUN", "pytest")]
+    assert "precedente all'ultimo complete" in details[0].message
+    checks.run_level3(green, None, "W03", 600)
+    assert codes(green) == []
+
+
 def test_post_code_missing(green):
     _drop(green, "SecuritySAST")
     details = wavegate.check(green, "W03")
@@ -275,3 +304,33 @@ def test_malformed_heading_fails_the_gate(green, run_script):
     _write_wave(green, text)
     code, res = run_script(SCRIPT, "--root", str(green), "check", "--wave", "W03")
     assert code == 1 and res["details"][0]["code"] == "WAVE_INVALID"
+
+
+@pytest.mark.parametrize("data", [b"---\nk: " + b"[" * 5000 + b"\n---\n",
+                                  b"---\nk: \xff\xfe\n---\n"])
+def test_hostile_finding_is_finding_invalid(green, data, run_script):
+    """M3: un FND annidato o non UTF-8, da findings.load e dal gate: FINDING_INVALID, mai
+    INTERNAL_ERROR."""
+    d = _tm(green) / "rilievi"
+    d.mkdir(parents=True)
+    (d / "FND-0003.md").write_bytes(data)
+    with pytest.raises(AvtError) as exc:
+        findings.load(green)
+    assert exc.value.code == "FINDING_INVALID"
+    code, out = run_script(SCRIPT, "--root", str(green), "check", "--wave", "W03")
+    assert [d["code"] for d in out["details"]] == ["FINDING_INVALID"] and code == 2
+
+
+@pytest.mark.parametrize("level3", [
+    [{"name": "con", "command": ["x"]}],                         # nome di dispositivo
+    [{"command": ["x"]}],                                        # voce senza nome
+    ["pytest", {"name": "PyTest", "command": ["x"]}],            # doppione di maiuscole
+    ["pytest", "pytest"],
+    "pytest"])
+def test_level3_entries_validated_like_run_checks(green, level3):
+    """M7: il gate legge `checks.level3` con le stesse regole di run-checks (entry_specs)."""
+    (_tm(green) / "config" / "project.yaml").write_text(
+        yaml.safe_dump({"name": "p", "checks": {"level3": level3}}), encoding="utf-8")
+    with pytest.raises(AvtError) as exc:
+        wavegate.check(green, "W03")
+    assert exc.value.code == "CONFIG_INVALID"

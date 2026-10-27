@@ -3,7 +3,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from . import clock, config, findings, ledger, paths, scheduler, trace, waves
+from . import checks, clock, config, findings, ledger, paths, scheduler, trace, waves
 from .errors import AvtError
 from .result import Detail
 
@@ -48,23 +48,34 @@ def _task_details(rows: list[dict], task_ids: list[str]
     return not_complete, failing, max(completed.values(), default=None)
 
 
-def _tool_details(root: Path, wave_id: str) -> tuple[list[Detail], list[Detail]]:
-    """(TESTS_FAILING, REQUIRED_TOOL_NOT_RUN) dai risultati di livello 3."""
-    checks = config.load_project(root).get("checks") or {}
-    tools = checks.get("level3") if isinstance(checks, dict) else None
+def _tool_details(root: Path, wave_id: str, last_complete: datetime | None
+                  ) -> tuple[list[Detail], list[Detail]]:
+    """(TESTS_FAILING, REQUIRED_TOOL_NOT_RUN) dai risultati di livello 3. Un risultato senza
+    `run_at` o con `run_at` precedente all'ultimo `complete` dei task non vale: il codice e
+    cambiato dopo i controlli."""
+    section = config.load_project(root).get("checks") or {}
+    tools = section.get("level3") if isinstance(section, dict) else None
     if not tools:
         return [], [_detail("REQUIRED_TOOL_NOT_RUN", "nessuno strumento di livello 3 configurato")]
+    # stesse regole di run-checks.py (nomi, voci proprie, doppioni); una voce propria
+    # `{name, command}` scrive il risultato con il suo `name`
+    specs = checks.entry_specs(tools, "checks.level3", tuple(checks.LEVEL3_TOOLS), "{files}", 3,
+                               unique=True)
     base = paths.area_path(root, "wave") / f"{wave_id}.tools"
     failing, not_run = [], []
-    for tool in map(str, tools):
-        if Path(tool).name != tool or tool in ("", ".", ".."):
-            raise AvtError("CONFIG_INVALID",
-                           f"checks.level3: nome di strumento non valido: {tool!r}")
+    for tool, _ in specs:
         try:
             data = json.loads((base / f"{tool}.json").read_text(encoding="utf-8"))
             status = data.get("status") if isinstance(data, dict) else None
-        except (OSError, ValueError):
-            status = None
+        except (OSError, ValueError, RecursionError):
+            data, status = None, None
+        if status is not None and (last_complete is not None and not clock.at_or_after(
+                data.get("run_at"), last_complete)):
+            not_run.append(_detail(
+                "REQUIRED_TOOL_NOT_RUN",
+                f"lo strumento {tool}: risultato precedente all'ultimo complete dei task "
+                f"(rieseguire il livello 3)", tool))
+            continue
         if status == "pass":
             continue
         if status == "fail":
@@ -124,7 +135,7 @@ def check(root: Path, wave_id: str) -> list[Detail]:
         ledger.read(root, wave_id), list(wave.tasks))
     if not wave.tasks:
         not_complete.append(_detail("TASK_NOT_COMPLETE", "nessun task nel file di wave", wave_id))
-    tool_failing, tool_not_run = _tool_details(root, wave_id)
+    tool_failing, tool_not_run = _tool_details(root, wave_id, last_complete)
     blocking = [_detail(
         "OPEN_BLOCKING_FINDING",
         f"{f['id']} ({f.get('severity')}) è aperto: {f.get('category') or 'senza categoria'}",

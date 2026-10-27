@@ -30,7 +30,7 @@ Dopo ogni modifica gira da solo il livello 1 (hook). A fine comportamento esegui
 python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 2 --files <file1> <file2>
 ```
 
-Oggi il livello 2 restituisce `not_run` con il codice `LEVEL_NOT_AVAILABLE`, finché il piano 1C-4 non lo realizza. In quel caso esegui i test con il comando del progetto (`project.yaml`, o quello indicato nel brief) e scrivi nel report il comando e il risultato. `not_run` non è mai un successo: dichiaralo.
+Il livello 2 esegue i test collegati ai file toccati e il controllo dei tipi configurati in `project.yaml`. Se dà `not_run` (strumento non installato, `NO_RELATED_TESTS`, nessuno strumento configurato) esegui i test con il comando del progetto (`project.yaml`, o quello indicato nel brief) e scrivi nel report il comando e il risultato. `not_run` non è mai un successo: dichiaralo.
 
 ## Errori tipici
 
@@ -45,4 +45,4 @@ Oggi il livello 2 restituisce `not_run` con il codice `LEVEL_NOT_AVAILABLE`, fin
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `run-checks.py run --level 2 --files ...` | controlli del livello 2 sui file indicati | `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `LEVEL_NOT_AVAILABLE` (`not_run`) |
+| `run-checks.py run --level 2 --files ...` | controlli del livello 2 sui file indicati | `CHECK_FAILED`, `TOOL_NOT_INSTALLED` (`not_run`), `NO_RELATED_TESTS`, `TOOL_TIMEOUT` |

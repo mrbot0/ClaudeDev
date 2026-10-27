@@ -39,12 +39,15 @@ def _split_frontmatter(text: str) -> tuple[str, str] | None:
 
 
 def read_entry(path: Path) -> tuple[dict, str]:
-    """Legge una voce: (frontmatter, corpo)."""
+    """Legge una voce: (frontmatter, corpo). Ogni voce illeggibile (non UTF-8, YAML non valido
+    o annidato oltre la ricorsione) -> `SCHEMA_INVALID`."""
     path = Path(path)
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise AvtError("SCHEMA_INVALID", f"Voce illeggibile: {path} ({exc})") from None
+    except UnicodeDecodeError as exc:
+        raise AvtError("SCHEMA_INVALID", f"Voce non in UTF-8: {path} ({exc.reason})") from None
     if text.startswith("\ufeff"):
         text = text[1:]
     parts = _split_frontmatter(text)
@@ -55,6 +58,9 @@ def read_entry(path: Path) -> tuple[dict, str]:
         meta = yaml.safe_load(head)
     except yaml.YAMLError as exc:
         raise AvtError("SCHEMA_INVALID", f"Frontmatter YAML non valido: {path} ({exc})") from None
+    except RecursionError:
+        raise AvtError("SCHEMA_INVALID",
+                       f"Frontmatter YAML annidato troppo in profondità: {path}") from None
     if meta is None:
         meta = {}
     if not isinstance(meta, dict):
