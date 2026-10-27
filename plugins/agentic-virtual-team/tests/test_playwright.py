@@ -394,6 +394,57 @@ def test_trace_central_directory_guard(project_root, monkeypatch):
     assert playwright.MAX_TRACE_FILE_BYTES == 200 * 1024 * 1024
 
 
+def _zip64_tail(data, locator_offset=None):
+    """Riscrive la coda di uno zip senza commento come zip64: record, locatore, EOCD."""
+    pos = len(data) - 22
+    _, _, _, _, entries, cd_size, cd_offset, _ = struct.unpack("<4sHHHHIIH", data[pos:])
+    record = struct.pack("<4sQHHIIQQQQ", b"PK\x06\x06", 44, 45, 45, 0, 0, entries, entries,
+                         cd_size, cd_offset)
+    offset = pos if locator_offset is None else locator_offset
+    locator = struct.pack("<4sIQI", b"PK\x06\x07", 0, offset, 1)
+    eocd = struct.pack("<4sHHHHIIH", b"PK\x05\x06", 0, 0,
+                       0xFFFF, 0xFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0)
+    return data[:pos] + record + locator + eocd
+
+
+def test_trace_zip64_locator_offset_ignored(project_root, monkeypatch):
+    # 10.001 voci vere; il locatore punta a un record finto piccolo in testa al file, ma
+    # zipfile legge il record a EOCD - 76 (quello vero): la guardia deve leggere lo stesso
+    many = project_root / "src.zip"
+    _zip(many, {f"{i}.txt": "" for i in range(10_001)}, compression=zipfile.ZIP_STORED)
+    fake = struct.pack("<4sQHHIIQQQQ", b"PK\x06\x06", 44, 45, 45, 0, 0, 1, 1, 46, 0)
+    crafted = project_root / "crafted.zip"
+    crafted.write_bytes(fake + _zip64_tail(many.read_bytes(), locator_offset=0))
+    with zipfile.ZipFile(crafted) as zf:  # il file e davvero leggibile con 10.001 voci
+        assert len(zf.infolist()) == 10_001
+
+    def boom(*args, **kwargs):
+        raise AssertionError("ZipFile non deve partire")
+
+    monkeypatch.setattr(zipfile, "ZipFile", boom)
+    with pytest.raises(AvtError) as exc:
+        playwright.trace_summary(project_root, "crafted.zip")
+    assert exc.value.code == "INPUT_TOO_LARGE"
+    # locatore presente ma nessun record zip64 a EOCD - 76: come zipfile -> TRACE_INVALID
+    broken = project_root / "broken.zip"
+    data = _zip64_tail(many.read_bytes())
+    eocd = len(data) - 22
+    broken.write_bytes(data[:eocd - 76] + b"XXXX" + data[eocd - 72:])
+    with pytest.raises(AvtError) as exc:
+        playwright.trace_summary(project_root, "broken.zip")
+    assert exc.value.code == "TRACE_INVALID"
+
+
+def test_trace_zip64_with_prefix_accepted(project_root):
+    src = _zip(project_root / "src.zip", {"trace.trace": TRACE_LINES})
+    # il locatore conserva l'offset di prima dell'aggiunta dei 500 byte (dato vecchio)
+    (project_root / "pre.zip").write_bytes(b"#" * 500 + _zip64_tail(src.read_bytes()))
+    with zipfile.ZipFile(project_root / "pre.zip") as zf:
+        assert zf.namelist() == ["trace.trace"]
+    extra, _ = playwright.trace_summary(project_root, "pre.zip")
+    assert extra["console_errors_total"] == 2
+
+
 def test_trace_failure_after_many_calls(project_root):
     events = []
     for i in range(10_050):

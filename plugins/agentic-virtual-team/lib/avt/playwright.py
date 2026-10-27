@@ -469,10 +469,13 @@ def _check_central_directory(path: Path, arg: str) -> None:
     try:
         with open(path, "rb") as f:
             size = f.seek(0, os.SEEK_END)
-            start = max(0, size - (_EOCD_SIZE + 0xFFFF))
+            start = max(0, size - (_EOCD_SIZE + (1 << 16)))  # la stessa finestra di zipfile
             f.seek(start)
             tail = f.read()
-            if tail[-_EOCD_SIZE:-_EOCD_SIZE + 4] == _EOCD:  # come zipfile: prima senza commento
+            # come `zipfile._EndRecData`: prima il record senza commento in coda, poi l'ultimo
+            # record nella finestra
+            if (len(tail) >= _EOCD_SIZE and tail[-_EOCD_SIZE:-_EOCD_SIZE + 4] == _EOCD
+                    and tail[-2:] == b"\0\0"):
                 pos = len(tail) - _EOCD_SIZE
             else:
                 pos = tail.rfind(_EOCD)
@@ -480,18 +483,27 @@ def _check_central_directory(path: Path, arg: str) -> None:
                 raise _invalid(arg, "record finale assente")
             (_, _, _, _, entries, cd_size, _, _) = struct.unpack(
                 "<4sHHHHIIH", tail[pos:pos + _EOCD_SIZE])
-            loc = pos - _ZIP64_LOCATOR_SIZE
-            if loc >= 0 and tail[loc:loc + 4] == _ZIP64_LOCATOR:
-                _, _, z64_offset, _ = struct.unpack("<4sIQI",
-                                                    tail[loc:loc + _ZIP64_LOCATOR_SIZE])
-                if z64_offset > size - _ZIP64_EOCD_SIZE:
-                    raise _invalid(arg, "record zip64 fuori dal file")
-                f.seek(z64_offset)
-                record = f.read(_ZIP64_EOCD_SIZE)
-                if len(record) < _ZIP64_EOCD_SIZE or record[:4] != _ZIP64_EOCD:
-                    raise _invalid(arg, "record zip64 assente")
-                (_, _, _, _, _, _, _, entries, cd_size, _) = struct.unpack(
-                    "<4sQHHIIQQQQ", record)
+            # zip64: come `zipfile._EndRecData64`, il record si legge subito prima del
+            # locatore (EOCD - 20 - 56) e il campo offset del locatore si ignora; leggere un
+            # altro punto lascerebbe a zipfile un record diverso da quello controllato
+            eocd_at = start + pos
+            loc_at = eocd_at - _ZIP64_LOCATOR_SIZE
+            if loc_at >= 0:
+                f.seek(loc_at)
+                locator = f.read(_ZIP64_LOCATOR_SIZE)
+                if len(locator) == _ZIP64_LOCATOR_SIZE and locator[:4] == _ZIP64_LOCATOR:
+                    _, disk, _, disks = struct.unpack("<4sIQI", locator)
+                    if disk != 0 or disks > 1:
+                        raise _invalid(arg, "zip su piu dischi")
+                    record_at = loc_at - _ZIP64_EOCD_SIZE
+                    record = b""
+                    if record_at >= 0:
+                        f.seek(record_at)
+                        record = f.read(_ZIP64_EOCD_SIZE)
+                    if len(record) < _ZIP64_EOCD_SIZE or record[:4] != _ZIP64_EOCD:
+                        raise _invalid(arg, "record zip64 assente o fuori posto")
+                    (_, _, _, _, _, _, _, entries, cd_size, _) = struct.unpack(
+                        "<4sQHHIIQQQQ", record)
     except OSError as exc:
         raise _invalid(arg, type(exc).__name__) from exc
     if entries > MAX_MEMBERS:
