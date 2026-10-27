@@ -328,21 +328,8 @@ def _copy(root: Path, files: list[str], work: Path) -> tuple[list[str], _Skips]:
 
 
 def _command(root: Path, project: dict, tool: str) -> list[str]:
-    """`tools.<tool>` di project.yaml o il nome; un programma relativo si risolve rispetto alla
-    radice (lo strumento gira nella cartella temporanea). Ammessi solo il programma o la forma
-    `[<interprete>, -m, <modulo>]`: opzioni proprie (`--config p/python`, un `.gitleaks.toml`
-    del diff) cambierebbero le regole -> `CONFIG_INVALID`."""
-    command = tools.declared_command(tool, project) or [tool]
-    plain = len(command) == 1 or (len(command) == 3 and command[1] == "-m"
-                                  and not command[2].startswith("-"))
-    if not plain or command[0].startswith("-"):
-        raise _config_invalid(f"tools.{tool}: ammessi solo il programma o la forma "
-                              f"[<interprete>, -m, <modulo>], senza opzioni proprie: "
-                              f"{clip(' '.join(command))}")
-    first = command[0]
-    if ("/" in first or "\\" in first) and not os.path.isabs(first):
-        command[0] = tools.resolve(first, root) or str(Path(root) / first)
-    return command
+    """`tools.<tool>` di project.yaml o il nome, con le regole di `tools.plain_command`."""
+    return tools.plain_command(tool, project, root)
 
 
 def _rule_file_name(index: int, name: str) -> str:

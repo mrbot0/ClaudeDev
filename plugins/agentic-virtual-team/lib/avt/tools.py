@@ -57,6 +57,27 @@ def declared_command(name: str, project: dict | None) -> list[str] | None:
     return list(command)
 
 
+def plain_command(name: str, project: dict | None, root: Path | str) -> list[str]:
+    """`tools.<name>` di project.yaml (o il nome) per uno strumento che gira in una cartella
+    temporanea con regole scelte da noi (Semgrep, gitleaks). Ammessi solo il programma o la
+    forma `[<interprete>, -m, <modulo>]`: opzioni proprie (`--config p/python`, un
+    `.gitleaks.toml` del diff) cambierebbero le regole -> `CONFIG_INVALID`. Un programma con
+    percorso relativo si risolve rispetto alla radice, non alla cartella temporanea."""
+    command = declared_command(name, project) or [name]
+    plain = len(command) == 1 or (len(command) == 3 and command[1] == "-m"
+                                  and not command[2].startswith("-"))
+    if not plain or command[0].startswith("-"):
+        shown = " ".join(command)
+        raise AvtError("CONFIG_INVALID",
+                       f"tools.{name}: ammessi solo il programma o la forma "
+                       f"[<interprete>, -m, <modulo>], senza opzioni proprie: "
+                       f"{shown[:200] + '…' if len(shown) > 200 else shown}")
+    first = command[0]
+    if _has_separator(first) and not os.path.isabs(first):
+        command[0] = resolve(first, root) or str(Path(root) / first)
+    return command
+
+
 def which(name: str, project: dict | None = None) -> str | None:
     """Percorso dell'eseguibile di `name`: il primo elemento di `tools.<name>` se dichiarato,
     altrimenti `name` stesso. `None` se non si trova."""

@@ -67,7 +67,7 @@ Una convenzione del progetto che dipende da file non modificati, una duplicazion
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `practice-rule.py generate --practice BPR-n` | prova con Semgrep la regola che hai scritto in `rule_file` sugli esempi giusto e sbagliato e scrive `rule_tested: true\|false` nella voce | `RULE_TEST_FAILED`, `RULE_INVALID`, `RULE_NOT_APPLICABLE`, `RULE_FILE_INVALID`, `PRACTICE_NOT_FOUND`, `TOOL_NOT_INSTALLED`, `TOOL_ERROR`, `TOOL_TIMEOUT` |
+| `practice-rule.py generate --practice BPR-n` | prova con Semgrep la regola che hai scritto in `rule_file` sugli esempi giusto e sbagliato e scrive `rule_tested: true\|false` nella voce | `RULE_TEST_FAILED`, `RULE_INVALID`, `RULE_NOT_APPLICABLE`, `RULE_FILE_INVALID`, `PRACTICE_NOT_FOUND`, `TOOL_NOT_INSTALLED`, `TOOL_ERROR`, `TOOL_TIMEOUT`, `CONFIG_INVALID`, `ARGS_INVALID` |
 | `run-checks.py run --level 1 --files F...` (skill `deterministic-checks`) | formatter e linter sui file del diff | vedi `deterministic-checks` |
 
-Se `practice-rule.py` dà `not_run` o `error`, dichiaralo: non è mai un successo, e la voce non cambia.
+Se `practice-rule.py` dà `not_run` o `error`, dichiaralo: non è mai un successo, e la voce non cambia. La prova usa solo la regola di `rule_file` e ignora i commenti `nosemgrep` degli esempi (`--disable-nosem`); `tools.semgrep` di `project.yaml` segue le regole degli adattatori di `review-security-sast`: solo il programma o `[<interprete>, -m, <modulo>]`, senza opzioni proprie (altrimenti `CONFIG_INVALID`), e un programma con percorso relativo si cerca nella radice del progetto.

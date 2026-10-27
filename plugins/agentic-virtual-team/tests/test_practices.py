@@ -752,3 +752,46 @@ def test_rule_args_invalid_from_runner_is_error(project_root, monkeypatch):
         practices.test_rule(project_root, "BPR-0001")
     assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"
     assert entry.read_bytes() == before
+
+
+def _tools_config(root, semgrep):
+    import yaml
+    config = root / ".team-memory" / "config"
+    config.mkdir(parents=True, exist_ok=True)
+    (config / "project.yaml").write_text(yaml.safe_dump({"tools": {"semgrep": semgrep}}),
+                                         encoding="utf-8")
+
+
+@pytest.mark.parametrize("command", [
+    ["semgrep", "--config", "p/python"], ["semgrep", "p/python"],
+    ["python", "-m", "--config"], ["--config", "x", "semgrep"]])
+def test_rule_declared_command_with_flags_refused(project_root, monkeypatch, command):
+    """I4: practice-rule usa le stesse regole di sast per `tools.semgrep`: niente opzioni
+    proprie (un registro remoto aggirerebbe le regole solo locali)."""
+    entry = _rule_setup(project_root)
+    before = entry.read_bytes()
+    _tools_config(project_root, command)
+    fake = FakeRunner(monkeypatch).set("semgrep").set("python")
+    with pytest.raises(AvtError) as exc:
+        practices.test_rule(project_root, "BPR-0001")
+    assert exc.value.code == "CONFIG_INVALID" and exc.value.status == "error"
+    assert fake.calls == [] and entry.read_bytes() == before
+
+
+def test_rule_relative_program_resolved_from_root(project_root, monkeypatch):
+    from pathlib import Path
+    _rule_setup(project_root)
+    _tools_config(project_root, ["bin/semgrep"])
+    fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
+    ok, _ = practices.test_rule(project_root, "BPR-0001")
+    program = Path(fake.calls[0][0][0])
+    assert ok is True and program.is_absolute()
+    assert program.resolve() == (project_root / "bin" / "semgrep").resolve()
+
+
+def test_rule_disables_nosem(project_root, monkeypatch):
+    """S11: un `# nosemgrep` nell'esempio giusto non deve far superare la prova."""
+    _rule_setup(project_root)
+    fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
+    practices.test_rule(project_root, "BPR-0001")
+    assert "--disable-nosem" in fake.calls[0][0]

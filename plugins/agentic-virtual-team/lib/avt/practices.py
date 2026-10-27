@@ -595,10 +595,12 @@ def _example(meta: dict, field: str) -> str:
 
 
 def _semgrep_command(root: Path) -> list[str]:
+    """`tools.semgrep` con le stesse regole degli adattatori (`tools.plain_command`): niente
+    opzioni proprie, programma relativo risolto rispetto alla radice."""
     project = None
     if (paths.area_path(root, "config") / "project.yaml").is_file():
         project = config.load_project(root)
-    return tools.declared_command("semgrep", project) or ["semgrep"]
+    return tools.plain_command("semgrep", project, root)
 
 
 def _tool_error(message: str) -> AvtError:
@@ -711,8 +713,9 @@ def test_rule(root: Path, bpr_id: str) -> tuple[bool | None, list[Detail]]:
         (work / bad).write_text(bad_text, encoding="utf-8", newline="")
         # gli esempi arrivano fino a MAX_INPUT_BYTES: oltre il tetto predefinito di Semgrep
         # (1 MB) verrebbero saltati in silenzio e la prova sembrerebbe superata
+        # --disable-nosem: un `# nosemgrep` negli esempi non falsa la prova (S11)
         argv = _semgrep_command(root) + ["scan", "--json", "--metrics=off",
-                                         "--disable-version-check",
+                                         "--disable-version-check", "--disable-nosem",
                                          f"--max-target-bytes={MAX_INPUT_BYTES + 1}",
                                          "--config", "rule.yaml", good, bad]
         run = tools.run(argv, work, RULE_TIMEOUT_S, SEMGREP_ENV)
