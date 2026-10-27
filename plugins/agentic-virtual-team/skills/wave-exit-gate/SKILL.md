@@ -32,11 +32,13 @@ La wave si chiude solo con `pass`. `fail`, `error` e `not_run` non valgono mai c
 
 ## Risultati degli strumenti di livello 3
 
-Il gate legge, per ogni strumento di `checks.level3` in `project.yaml`, il file `stato/wave/<W>.tools/<strumento>.json` (un JSON del contratto degli script per strumento). Lo scrive `run-checks.py run --level 3 --wave <W>` (skill `deterministic-checks`); per una voce propria `{name, command}` il file prende il suo `name`. Se il livello 3 non è stato eseguito per la wave, il gate restituisce `REQUIRED_TOOL_NOT_RUN` e la wave non si chiude:
+Il gate legge, per ogni strumento di `checks.level3` in `project.yaml`, il file `stato/wave/<W>.tools/<strumento>.json` (un JSON del contratto degli script per strumento). Lo scrive `run-checks.py run --level 3 --wave <W> --files <file della wave>` (skill `deterministic-checks`); per una voce propria `{name, command}` il file prende il suo `name`. Se il livello 3 non è stato eseguito per la wave, il gate restituisce `REQUIRED_TOOL_NOT_RUN` e la wave non si chiude:
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 3 --wave <W>
+python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 3 --wave <W> --files <file della wave>
 ```
+
+`<file della wave>` sono i file cambiati dalla wave: l'elenco `changed` di `plan-drift.py` (skill `dev-tracking`) per i task della wave, oppure `git diff --name-only <base della wave>`. Senza `--files` `semgrep` e `gitleaks` danno `NO_FILES` (`not_run`) e il gate resta chiuso (`REQUIRED_TOOL_NOT_RUN`).
 
 - file assente, `not_run` o `error`: `REQUIRED_TOOL_NOT_RUN`;
 - `fail`: `TESTS_FAILING`, con il nome dello strumento;

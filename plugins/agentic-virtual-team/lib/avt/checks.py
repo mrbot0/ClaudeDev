@@ -669,22 +669,46 @@ def _openapi_lint(root: Path, deadline: float) -> dict:
     return res
 
 
-def _adapter(root: Path, name: str, rels: list[str], deadline: float
+def _adapter(root: Path, name: str, files: list[str], rels: list[str], deadline: float
              ) -> tuple[dict, list[Detail]]:
-    """`semgrep`/`gitleaks` del livello 3 con gli adattatori (K11) sui file di --files."""
+    """`semgrep`/`gitleaks` del livello 3 con gli adattatori (K11) sui file di --files. File
+    dati ma tutti cancellati (dentro la radice e assenti) -> `pass` con `NO_FILES` e strumento
+    non avviato (sentenza S10)."""
     from avt import sast  # import tardivo: sast importa practices, che importa questo modulo
-    try:
-        status, own, findings = sast.scan_files(root, name, rels, deadline - time.monotonic())
-    except AvtError as exc:
-        status = exc.status if exc.status in ("fail", "not_run") else "error"
-        own, findings = [Detail(exc.code, "error", clip(exc.message))], []
+    counts: dict = {"scanned": 0, "skipped": 0, "findings": 0}
+    if not rels and _only_deleted(root, files):
+        status, findings = "pass", []
+        own = [Detail("NO_FILES", "warning",
+                      f"{name}: solo file cancellati, nulla da controllare")]
+    else:
+        try:
+            status, own, findings = sast.scan_files(root, name, rels,
+                                                    deadline - time.monotonic(), counts=counts)
+        except AvtError as exc:
+            status = exc.status if exc.status in ("fail", "not_run") else "error"
+            own, findings = [Detail(exc.code, "error", clip(exc.message))], []
     res: dict = {"tool": name, "status": status, "files": rels[:_MAX_RESULT_FILES]}
     if len(rels) > _MAX_RESULT_FILES:
         res["files_total"] = len(rels)
-    res["findings"] = findings
+    res.update(scanned=counts["scanned"], skipped=counts["skipped"], findings=findings,
+               findings_total=counts["findings"])
     first = next((d for d in own if d.code != "FILE_SKIPPED"), None)
-    res["output"] = "" if status == "pass" or first is None else clip(first.message)
+    output = "" if status == "pass" or first is None else clip(first.message)
+    if counts["skipped"]:
+        note = f"{counts['skipped']} file non controllati"
+        output = f"{output} ({note})" if output else note
+    res["output"] = output
     return res, own
+
+
+def _only_deleted(root: Path, files: list[str]) -> bool:
+    """Ogni file dato sta dentro la radice e non esiste piu (cancellato)."""
+    for raw in files:
+        p = Path(raw)
+        p = p if p.is_absolute() else Path(root) / p
+        if not is_inside(p, root) or os.path.lexists(p):
+            return False
+    return bool(files)
 
 
 def run_level3(root: Path, files: list[str] | None, wave: str | None,
@@ -724,7 +748,7 @@ def run_level3(root: Path, files: list[str] | None, wave: str | None,
             res = _run_command(name, cmd, root, deadline)
             own = _result_details(name, res, clip(", ".join(cmd[3])) or None, timeout_s)
         elif name in _ADAPTERS:
-            res, own = _adapter(root, name, rels, deadline)
+            res, own = _adapter(root, name, files or [], rels, deadline)
         elif name == "openapi-lint":
             res = _openapi_lint(root, deadline)
             if res["status"] == "not_run":  # nessun contratto, o nessuno controllabile

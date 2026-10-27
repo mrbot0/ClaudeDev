@@ -185,7 +185,26 @@ def _scan(folder: Path, seen: dict[str, dict], details: list[Detail],
 
 
 def catalog(root: Path) -> tuple[list[dict], list[Detail]]:
-    """Le pratiche del catalogo in ordine di ID (K12); nessuna cartella → `CATALOG_MISSING`."""
+    """Le pratiche del catalogo in ordine di ID (K12); nessuna cartella, o nessuna utilizzabile
+    → `CATALOG_MISSING`."""
+    items, details, state = catalog_report(root)
+    if state == "missing":
+        raise AvtError("CATALOG_MISSING",
+                       "Catalogo delle buone pratiche assente: nessuna cartella "
+                       "conoscenza/buone-pratiche nel progetto né buone-pratiche nella "
+                       "memoria generale", status="fail")
+    if state == "refused":
+        refused = "; ".join(f"{d.where}: {d.message}" for d in details[:2])
+        raise AvtError("CATALOG_MISSING",
+                       f"Catalogo delle buone pratiche non utilizzabile: ogni cartella è stata "
+                       f"rifiutata ({clip(refused, 400)})", status="fail")
+    return items, details
+
+
+def catalog_report(root: Path) -> tuple[list[dict], list[Detail], str]:
+    """Come `catalog`, senza eccezioni per il catalogo assente o rifiutato: (pratiche,
+    dettagli, stato) con stato `ok`, `missing` (nessuna cartella) o `refused` (cartelle
+    presenti ma nessuna utilizzabile; i dettagli dicono perché)."""
     root = Path(root)
     details: list[Detail] = []
     folders = []
@@ -206,20 +225,14 @@ def catalog(root: Path) -> tuple[list[dict], list[Detail]]:
         else:
             folders.append(general)
     if not folders and not details:
-        raise AvtError("CATALOG_MISSING",
-                       "Catalogo delle buone pratiche assente: nessuna cartella "
-                       "conoscenza/buone-pratiche nel progetto né buone-pratiche nella "
-                       "memoria generale", status="fail")
+        return [], [], "missing"
     seen: dict[str, dict] = {}
     budget = _Budget()
     usable = sum(_scan(folder, seen, details, budget) for folder in folders)
     if not usable:
-        refused = "; ".join(f"{d.where}: {d.message}" for d in details[:2])
-        raise AvtError("CATALOG_MISSING",
-                       f"Catalogo delle buone pratiche non utilizzabile: ogni cartella è stata "
-                       f"rifiutata ({clip(refused, 400)})", status="fail")
+        return [], cap_details(details), "refused"
     items = sorted(seen.values(), key=lambda p: int(p["id"][4:]))
-    return items, cap_details(details)
+    return items, cap_details(details), "ok"
 
 
 # ---------------------------------------------------------------- brief

@@ -167,7 +167,7 @@ def _name_of(argv: list[str]) -> str:
 
 def run(argv: list[str], cwd: Path, timeout_s: float, env: dict | None = None) -> ToolRun:
     """Esegue `argv` (senza shell) nella cartella `cwd` per al massimo `timeout_s` secondi.
-    `env` aggiunge o sostituisce variabili sull'ambiente corrente. Argomenti non ammessi per un
+    `env` aggiunge o sostituisce variabili sull'ambiente corrente (`None` ne toglie una). Argomenti non ammessi per un
     lanciatore `.cmd`/`.bat` -> `AvtError` `ARGS_INVALID` e nessun processo avviato.
     Mancante (`missing`) solo se l'eseguibile non si trova; ogni altro errore di avvio (riga
     troppo lunga, carattere NUL, permessi) -> `returncode=None` con il motivo in `stderr`."""
@@ -193,7 +193,14 @@ def run(argv: list[str], cwd: Path, timeout_s: float, env: dict | None = None) -
     run_env = None
     if env is not None:
         run_env = dict(os.environ)
-        run_env.update({str(k): str(v) for k, v in env.items()})
+        for key, value in env.items():
+            if value is None:
+                run_env.pop(str(key), None)
+                if os.name == "nt":  # nomi senza distinzione di maiuscole
+                    for other in [k for k in run_env if k.upper() == str(key).upper()]:
+                        run_env.pop(other, None)
+            else:
+                run_env[str(key)] = str(value)
     popen_kw: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE,
                       "stderr": subprocess.PIPE, "cwd": str(cwd), "env": run_env,
                       "shell": False}

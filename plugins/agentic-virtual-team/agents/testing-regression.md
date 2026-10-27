@@ -41,7 +41,7 @@ Segui `review-protocol` e `regression-testing`.
 6. Elenca a parte ciò che è "non verificabile dal diff".
 7. Se sei il revisore del task, dai i due verdetti: conformità al brief (✅/❌) e qualità (approvata / da correggere).
 
-Se i livelli 2-3 danno `not_run` (strumento mancante o `NOT_AVAILABLE_YET`), dichiaralo nel verdetto: i test non eseguiti da te non si dichiarano verdi. Annunci, domande a colleghi e richieste di altri revisori vanno "tramite il manager" nel `summary`.
+Se i livelli 2-3 danno `not_run` (strumento mancante, `NO_RULES` o `NO_FILES`), dichiaralo nel verdetto: i test non eseguiti da te non si dichiarano verdi. Annunci, domande a colleghi e richieste di altri revisori vanno "tramite il manager" nel `summary`.
 
 ## Casi limite
 

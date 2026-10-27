@@ -44,17 +44,28 @@ _RULE_NAME = re.compile(r"[^A-Za-z0-9._-]")
 # gravita dei rilievi (00 §3.9) per la gravita di Semgrep; gitleaks: un segreto e `critical`
 SEMGREP_SEVERITY = {"CRITICAL": "critical", "ERROR": "important", "HIGH": "important"}
 GITLEAKS_SEVERITY = "critical"
+# gitleaks legge una configurazione anche dall'ambiente: si toglie (solo le regole predefinite)
+GITLEAKS_ENV = {"GITLEAKS_CONFIG": None, "GITLEAKS_CONFIG_TOML": None}
+MAX_CATALOG_DETAILS = 20
+CASE_COLLISION = "stesso nome di un altro file a meno delle maiuscole"
 
 
 class _Skips:
-    """File non controllati: al massimo `MAX_SKIP_DETAILS` dettagli, poi solo il conto."""
+    """File non controllati: al massimo `MAX_SKIP_DETAILS` dettagli, poi solo il conto.
+    `benign` conta i file senza nulla da controllare (cancellati o binari, sentenza S10)."""
 
     def __init__(self):
         self.items: list[Detail] = []
         self.total = 0
+        self.benign = 0
 
-    def add(self, reason: str, where: str) -> None:
+    @property
+    def only_benign(self) -> bool:
+        return self.total > 0 and self.benign == self.total
+
+    def add(self, reason: str, where: str, benign: bool = False) -> None:
         self.total += 1
+        self.benign += benign
         if len(self.items) < MAX_SKIP_DETAILS:
             self.items.append(Detail("FILE_SKIPPED", "warning",
                                      f"File non controllato ({reason}): {where}", where))
@@ -126,36 +137,44 @@ def _read_bounded(path: Path, info: os.stat_result, limit: int) -> bytes | None:
 def files_from_package(root: Path, package: Path) -> tuple[list[str], list[Detail]]:
     """File aggiunti o modificati del pacchetto (o diff) `package` che esistono nell'albero di
     lavoro dentro la radice, senza collegamenti; cancellati, binari, fuori dalla radice,
-    collegamenti e configurazioni degli strumenti -> `FILE_SKIPPED` (`warning`)."""
+    collegamenti, nomi uguali a meno delle maiuscole e configurazioni degli strumenti ->
+    `FILE_SKIPPED` (`warning`)."""
+    files, skips = _package_files(root, package)
+    return files, skips.details()
+
+
+def _package_files(root: Path, package: Path) -> tuple[list[str], _Skips]:
     root = Path(root)
     text = guardrails.read_input(root, str(package), "Pacchetto", "PACKAGE_NOT_FOUND")
     skips = _Skips()
     files: list[str] = []
-    seen: set[str] = set()
+    seen: dict[str, str] = {}
     for change in diffs.parse(text):
         where = clip(change.path)
         if change.unparsed:
             skips.add("percorso illeggibile nel diff", where)
             continue
         if change.status == "deleted":
-            skips.add("cancellato", where)
+            skips.add("cancellato", where, benign=True)
             continue
         if change.binary:
-            skips.add("binario", where)
+            skips.add("binario", where, benign=True)
             continue
         rel, reason = _clean_rel(change.path)
         if rel is None:
             skips.add(reason, where)
             continue
         if rel.casefold() in seen:
+            if seen[rel.casefold()] != rel:
+                skips.add(CASE_COLLISION, clip(rel))
             continue
         source, why = _source(root, rel)
         if source is None:
             skips.add(why, clip(rel))
             continue
-        seen.add(rel.casefold())
+        seen[rel.casefold()] = rel
         files.append(rel)
-    return files, skips.details()
+    return files, skips
 
 
 # ---------------------------------------------------------------- regole
@@ -202,12 +221,18 @@ def _catalog_rules(root: Path, details: list[Detail], room: int, budget: int
                    ) -> list[tuple[str, bytes]]:
     """Le regole provate del catalogo (`check: mechanical`, `rule_tested: true`), al massimo
     `room` regole e `budget` byte; una regola non piu valida -> avviso e non si usa."""
-    try:
-        items, _ = practices.catalog(root)
-    except AvtError as exc:
-        if exc.code == "CATALOG_MISSING":
-            return []
-        raise
+    items, own, state = practices.catalog_report(root)
+    if state == "missing":  # nessuna cartella del catalogo: nessuna regola provata, nessun avviso
+        return []
+    if state == "refused":
+        details.append(Detail("RULES_UNAVAILABLE", "warning",
+                              "Catalogo delle buone pratiche presente ma non utilizzabile: le sue "
+                              "regole provate non si usano"))
+    details.extend(own[:MAX_CATALOG_DETAILS])
+    if len(own) > MAX_CATALOG_DETAILS:
+        details.append(Detail("RULES_UNAVAILABLE", "warning",
+                              f"Altri {len(own) - MAX_CATALOG_DETAILS} problemi del catalogo "
+                              "delle buone pratiche non mostrati"))
     out: list[tuple[str, bytes]] = []
     for item in items:
         if not (item["rule_tested"] and item["check"] == "mechanical" and item["rule_file"]):
@@ -256,17 +281,19 @@ def _copy(root: Path, files: list[str], work: Path) -> tuple[list[str], _Skips]:
     totali); gli altri -> `FILE_SKIPPED`."""
     skips = _Skips()
     copied: list[str] = []
-    seen: set[str] = set()
+    seen: dict[str, str] = {}
     total = 0
     for raw in files:
         rel, reason = _clean_rel(raw)
         if rel is None:
             skips.add(reason, clip(raw))
             continue
-        if rel.casefold() in seen:
-            continue
-        seen.add(rel.casefold())
         where = clip(rel)
+        if rel.casefold() in seen:
+            if seen[rel.casefold()] != rel:
+                skips.add(CASE_COLLISION, where)
+            continue
+        seen[rel.casefold()] = rel
         if len(copied) >= MAX_FILES:
             skips.add(f"oltre il massimo di {MAX_FILES} file", where)
             continue
@@ -285,7 +312,7 @@ def _copy(root: Path, files: list[str], work: Path) -> tuple[list[str], _Skips]:
             skips.add("illeggibile o cambiato durante la lettura", where)
             continue
         if b"\x00" in data[:_BINARY_PROBE]:
-            skips.add("binario", where)
+            skips.add("binario", where, benign=True)
             continue
         dest = work.joinpath(*rel.split("/"))
         try:
@@ -302,8 +329,16 @@ def _copy(root: Path, files: list[str], work: Path) -> tuple[list[str], _Skips]:
 
 def _command(root: Path, project: dict, tool: str) -> list[str]:
     """`tools.<tool>` di project.yaml o il nome; un programma relativo si risolve rispetto alla
-    radice (lo strumento gira nella cartella temporanea)."""
+    radice (lo strumento gira nella cartella temporanea). Ammessi solo il programma o la forma
+    `[<interprete>, -m, <modulo>]`: opzioni proprie (`--config p/python`, un `.gitleaks.toml`
+    del diff) cambierebbero le regole -> `CONFIG_INVALID`."""
     command = tools.declared_command(tool, project) or [tool]
+    plain = len(command) == 1 or (len(command) == 3 and command[1] == "-m"
+                                  and not command[2].startswith("-"))
+    if not plain or command[0].startswith("-"):
+        raise _config_invalid(f"tools.{tool}: ammessi solo il programma o la forma "
+                              f"[<interprete>, -m, <modulo>], senza opzioni proprie: "
+                              f"{clip(' '.join(command))}")
     first = command[0]
     if ("/" in first or "\\" in first) and not os.path.isabs(first):
         command[0] = tools.resolve(first, root) or str(Path(root) / first)
@@ -381,7 +416,7 @@ class _Findings:
                                       f"Mostrati {len(self.items)} risultati su {self.total}")]
 
 
-def _semgrep_result(run: tools.ToolRun, work: Path, timeout_s: float):
+def _semgrep_result(run: tools.ToolRun, work: Path, timeout_s: float, counts: dict):
     fault = _fault(run, "semgrep", timeout_s)
     if fault:
         return fault
@@ -413,7 +448,7 @@ def _semgrep_result(run: tools.ToolRun, work: Path, timeout_s: float):
     serious = warned = 0
     first = None
     for error in errors:
-        if isinstance(error, dict) and error.get("level") == "warn":
+        if isinstance(error, dict) and error.get("level") in ("warn", "info"):
             warned += 1
             continue
         serious += 1
@@ -428,10 +463,12 @@ def _semgrep_result(run: tools.ToolRun, work: Path, timeout_s: float):
                               f"semgrep ha segnalato {warned} avvisi (file non analizzati del "
                               "tutto)"))
     status = "fail" if found.total else ("error" if serious else "pass")
+    counts["findings"] = found.total
     return status, details, found.items
 
 
-def _gitleaks_result(run: tools.ToolRun, report: Path, work: Path, timeout_s: float):
+def _gitleaks_result(run: tools.ToolRun, report: Path, work: Path, timeout_s: float,
+                     counts: dict):
     """Esito di gitleaks dal rapporto JSON. Uscita 0 nessun segreto, 1 segreti (o guasto: si
     distingue col rapporto); `Secret`, `Match` e `Line` non si leggono mai nell'uscita."""
     fault = _fault(run, "gitleaks", timeout_s)
@@ -461,47 +498,77 @@ def _gitleaks_result(run: tools.ToolRun, report: Path, work: Path, timeout_s: fl
                   GITLEAKS_SEVERITY, item.get("Description") or "segreto trovato")
     if run.returncode == 1 and not found.total:
         return _tool_error(f"gitleaks uscito con 1 senza risultati: {detail}")
+    counts["findings"] = found.total
     return ("fail" if found.total else "pass"), found.result(), found.items
 
 
-def scan_files(root: Path, tool: str, files: list[str], timeout_s: float = SCAN_TIMEOUT_S
-               ) -> tuple[str, list[Detail], list[dict]]:
+def scan_files(root: Path, tool: str, files: list[str], timeout_s: float = SCAN_TIMEOUT_S,
+               counts: dict | None = None) -> tuple[str, list[Detail], list[dict]]:
     """K11: `tool` (`semgrep` o `gitleaks`) sui file `files` (relativi alla radice) copiati in
     una cartella temporanea. Restituisce stato (`pass|fail|error|not_run`), dettagli e
-    `findings: [{"rule", "file", "line", "severity"}]` (al massimo `MAX_FINDINGS`)."""
+    `findings: [{"rule", "file", "line", "severity"}]` (al massimo `MAX_FINDINGS`). `counts`,
+    se dato, riceve `scanned` (file copiati e controllati), `skipped` (file non controllati) e
+    `findings` (risultati in tutto, anche oltre il tetto).
+
+    Ordine: nessun file -> `NO_FILES`; poi il comando (`CONFIG_INVALID`) e le regole
+    (`NO_RULES`), poi la copia. Solo file binari o cancellati -> `pass` con `NO_FILES` e
+    strumento non avviato (sentenza S10); nessun file copiato per altri motivi -> `not_run`."""
     if tool not in TOOLS:
         raise AvtError("ARGS_INVALID", f"Strumento non previsto: {clip(tool)} (attesi "
                        f"{', '.join(TOOLS)})", status="fail")
+    counts = {} if counts is None else counts
+    counts.update(scanned=0, skipped=0, findings=0)
     root = Path(root)
-    project = _project(root)
     details: list[Detail] = []
+    if not files:
+        details.append(Detail("NO_FILES", "warning", f"{tool}: nessun file da controllare"))
+        return "not_run", details, []
+    project = _project(root)
+    command = _command(root, project, tool)
     rules = _rules(root, project, details) if tool == "semgrep" else []
     if tool == "semgrep" and not rules:
         details.append(Detail("NO_RULES", "warning",
                               "Nessuna regola Semgrep locale: dichiarale in checks.semgrep_rules "
                               "o prova le regole del catalogo (mai il registro online)"))
         return "not_run", details, []
-    if not files:
-        details.append(Detail("NO_FILES", "warning", f"{tool}: nessun file da controllare"))
-        return "not_run", details, []
-    command = _command(root, project, tool)
+    try:
+        status, details, findings = _scan(root, tool, files, timeout_s, command, rules,
+                                          details, counts)
+    except OSError as exc:  # cartella temporanea, copia delle regole: guasto, non un esito
+        status, own, findings = _tool_error(f"{tool}: cartella temporanea non utilizzabile "
+                                            f"({type(exc).__name__}: {exc.strerror or exc})")
+        details = details + own
+    return status, cap_details(details), findings
+
+
+def _scan(root: Path, tool: str, files: list[str], timeout_s: float, command: list[str],
+          rules: list[tuple[str, bytes]], details: list[Detail], counts: dict
+          ) -> tuple[str, list[Detail], list[dict]]:
     with tempfile.TemporaryDirectory(prefix="avt-sast-", ignore_cleanup_errors=True) as tmp:
         base = Path(tmp)
         work = base / "files"
         work.mkdir()
         copied, skips = _copy(root, files, work)
+        counts.update(scanned=len(copied), skipped=skips.total)
         details = skips.details() + details
         if not copied:
+            if skips.only_benign:
+                details.append(Detail("NO_FILES", "warning",
+                                      f"{tool}: solo file binari o cancellati, nulla da "
+                                      "controllare"))
+                return "pass", details, []
             details.append(Detail("NO_FILES", "warning",
                                   f"{tool}: nessun file controllabile tra quelli dati"))
             return "not_run", details, []
         if timeout_s <= 0:
             status, own, findings = _tool_error(f"{tool}: tempo finito prima dell'avvio",
                                                 "TOOL_TIMEOUT")
-            return status, cap_details(details + own), findings
+            return status, details + own, findings
         if tool == "semgrep":
             (base / "rules").mkdir()
+            # --disable-nosem: il codice in revisione non zittisce i propri risultati (S11)
             argv = command + ["scan", "--json", "--metrics=off", "--disable-version-check",
+                              "--disable-nosem", "--no-git-ignore",
                               f"--max-target-bytes={MAX_FILE_BYTES + 1}"]
             for index, (name, data) in enumerate(rules):
                 target = _rule_file_name(index, name)
@@ -512,9 +579,10 @@ def scan_files(root: Path, tool: str, files: list[str], timeout_s: float = SCAN_
             (work / ".semgrepignore").write_text("", encoding="utf-8")
             env = practices.SEMGREP_ENV
         else:
+            # --ignore-gitleaks-allow: i commenti `gitleaks:allow` del diff non valgono (S11)
             argv = command + ["dir", ".", "--report-format", "json", "--report-path",
-                              "../r.json", "--redact", "--no-banner"]
-            env = None
+                              "../r.json", "--redact", "--no-banner", "--ignore-gitleaks-allow"]
+            env = GITLEAKS_ENV
         try:
             run = tools.run(argv, work, timeout_s, env)
         except AvtError as exc:
@@ -523,27 +591,41 @@ def scan_files(root: Path, tool: str, files: list[str], timeout_s: float = SCAN_
             status, own, findings = _tool_error(f"{tool} non avviato: {exc.message}")
         else:
             if tool == "semgrep":
-                status, own, findings = _semgrep_result(run, work, timeout_s)
+                status, own, findings = _semgrep_result(run, work, timeout_s, counts)
             else:
-                status, own, findings = _gitleaks_result(run, base / "r.json", work, timeout_s)
-    return status, cap_details(details + own), findings
+                status, own, findings = _gitleaks_result(run, base / "r.json", work, timeout_s,
+                                                         counts)
+    return status, details + own, findings
 
 
 # ---------------------------------------------------------------- script
 
 def scan_package(root: Path, tool: str, package: Path) -> tuple[str, list[Detail], dict]:
-    """Gli adattatori `scan --diff P`: file del pacchetto, poi `scan_files`."""
-    files, skipped = files_from_package(root, package)
-    status, details, findings = scan_files(root, tool, files)
-    return status, cap_details(skipped + details), {"files": len(files), "findings": findings}
+    """Gli adattatori `scan --diff P`: file del pacchetto, poi `scan_files`. Extra: `files`
+    (file controllati), `skipped` (file non controllati), `findings`, `findings_total`."""
+    files, skips = _package_files(root, package)
+    counts: dict = {"scanned": 0, "skipped": 0, "findings": 0}
+    if not files and skips.only_benign:  # S10: solo file cancellati o binari
+        status, findings = "pass", []
+        details = [Detail("NO_FILES", "warning",
+                          f"{tool}: solo file binari o cancellati, nulla da controllare")]
+    else:
+        status, details, findings = scan_files(root, tool, files, counts=counts)
+    extra = {"files": counts["scanned"], "skipped": skips.total + counts["skipped"],
+             "findings": findings, "findings_total": counts["findings"]}
+    return status, cap_details(skips.details() + details), extra
 
 
 def summary(tool: str, status: str, details: list[Detail], extra: dict) -> str:
-    files, found = extra["files"], len(extra["findings"])
+    files, skipped = extra["files"], extra["skipped"]
+    found = extra.get("findings_total", len(extra["findings"]))
+    unchecked = f" ({skipped} non controllati)" if skipped else ""
+    if status == "pass" and files == 0:
+        return f"{tool}: nessun file da controllare (solo file binari o cancellati){unchecked}"
     if status == "pass":
-        return f"{tool}: nessun problema in {files} file"
+        return f"{tool}: nessun problema in {files} file{unchecked}"
     if status == "fail":
-        return f"{tool}: {found} risultati in {files} file"
+        return f"{tool}: {found} risultati in {files} file{unchecked}"
     first = next((d for d in details if d.severity == "error"), None) if status == "error" \
         else next((d for d in details if d.code != "FILE_SKIPPED"), None)
     reason = f"{first.code}: {first.message}" if first else status

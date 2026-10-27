@@ -37,7 +37,7 @@ Una voce `{name: <nome>, command: [<comando>, ..., "{files}"]}` aggiunge un coma
 - `vitest`: `vitest run`.
 - `osv-scanner`: `osv-scanner --format json -r .`; uscita 1 (vulnerabilità) → `CHECK_FAILED`, uscita 128 (nessun file di dipendenze) → `NO_PACKAGE_SOURCES` (`not_run`).
 - `openapi-lint`: le regole interne di `openapi-lint.py` (skill `api-design`) su ogni contratto OpenAPI (YAML o JSON con `openapi` come chiave di primo livello) in `progetto/contratti/`, entro lo stesso tempo massimo (oltre → `TOOL_TIMEOUT`); un contratto con errori dà `CHECK_FAILED`; nessun contratto dà `NO_CHECKS_CONFIGURED` (`not_run`).
-- `semgrep`, `gitleaks`: gli adattatori della skill `review-security-sast` sui file di `--files` (copiati in una cartella temporanea; regole Semgrep solo locali, segreti mai mostrati). Senza `--files` → `NO_FILES` (`not_run`); Semgrep senza regole locali → `NO_RULES` (`not_run`). Ogni risultato dà `CHECK_FAILED` con `where` `<file>:<riga>`, e il risultato dello strumento ha `findings[]`. Passa sempre `--files` con i file della wave quando `checks.level3` li nomina.
+- `semgrep`, `gitleaks`: gli adattatori della skill `review-security-sast` sui file di `--files` (copiati in una cartella temporanea; regole Semgrep solo locali, segreti mai mostrati). Senza `--files` → `NO_FILES` (`not_run`); Semgrep senza regole locali → `NO_RULES` (`not_run`). Ogni risultato dà `CHECK_FAILED` con `where` `<file>:<riga>`, e il risultato dello strumento ha `findings[]`. Passa sempre `--files` con i file della wave quando `checks.level3` li nomina: l'elenco `changed` di `plan-drift.py` (skill `dev-tracking`) o `git diff --name-only <base della wave>`. File dati ma tutti cancellati o binari → `pass` con `NO_FILES` (nulla da controllare); file saltati per sicurezza (collegamenti, fuori dalla radice, oltre i tetti) → `not_run`. Il risultato riporta `scanned` e `skipped`; `output` dice quanti file non sono stati controllati.
 
 Una voce `{name: <nome>, command: [...]}` funziona come al livello 2: `"{files}"` diventa l'elenco di `--files` (senza `--files` l'elemento si toglie). Il nome è fatto di lettere, cifre, `.`, `_`, `-` (diventa il nome del file del risultato), non è un nome di dispositivo di Windows (`con`, `nul`, `com1`, …) e non si ripete; `"{files}"` non può essere il primo elemento del comando.
 
@@ -65,7 +65,7 @@ Passa a `--files` soltanto i file toccati dal tuo compito. I file fuori dal prog
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 1 --files src/a.py src/b.py
 python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 2 --files src/a.py src/b.py
-python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 3 --wave W03
+python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 3 --wave W03 --files src/a.py src/b.py
 python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 4 --target staging
 ```
 

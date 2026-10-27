@@ -424,7 +424,7 @@ def test_level3_uses_adapter(project_root, monkeypatch):
     _write(project_root, "src/a.py")
     calls = []
 
-    def fake_scan(root, tool, files, timeout_s=None):
+    def fake_scan(root, tool, files, timeout_s=None, counts=None):
         calls.append((Path(root), tool, list(files)))
         if tool == "semgrep":
             return ("fail", [Detail("CHECK_FAILED", "error", "r: m", "src/a.py:1")],
@@ -483,3 +483,224 @@ def test_script_bad_diff(project_root, run_script):
     _write(project_root, "p.diff", "nulla\n")
     code, out = run_script(GITLEAKS, "scan", "--diff", "p.diff")
     assert code == 1 and out["details"][0]["code"] == "DIFF_INVALID"
+
+
+# ---------------------------------------------------------------- fix round 1
+
+PLUGIN = Path(__file__).resolve().parent.parent
+
+
+def test_level3_commands_in_docs_pass_files():
+    """Le skill e gli agenti che danno il comando del livello 3 passano --files (finding 1)."""
+    found = 0
+    for folder in ("skills", "agents"):
+        for md in (PLUGIN / folder).rglob("*.md"):
+            for line in md.read_text(encoding="utf-8").splitlines():
+                if "run --level 3 --wave" in line:
+                    found += 1
+                    assert "--files" in line, f"{md.relative_to(PLUGIN)}: {line.strip()}"
+    assert found >= 4
+    text = (PLUGIN / "agents" / "testing-regression.md").read_text(encoding="utf-8")
+    assert "NOT_AVAILABLE_YET" not in text
+
+
+@pytest.mark.parametrize("tool,command", [
+    ("semgrep", ["semgrep", "--config", "p/python"]),
+    ("semgrep", ["semgrep", "p/python"]),
+    ("semgrep", ["python", "-m", "--config"]),
+    ("gitleaks", ["gitleaks", "--config", "x.toml"]),
+    ("gitleaks", ["--config", "x.toml", "gitleaks"]),
+])
+def test_declared_command_with_flags_refused(project_root, monkeypatch, tool, command):
+    _write(project_root, "regole/x.yml", RULE_X)
+    _write(project_root, "x.toml", "[allowlist]\npaths = ['.*']\n")
+    _project(project_root, {"semgrep_rules": ["regole/x.yml"]}, {"tools": {tool: command}})
+    _write(project_root, "src/a.py")
+    fake = FakeRunner(monkeypatch).set("semgrep").set("gitleaks").set("python")
+    with pytest.raises(AvtError) as exc:
+        sast.scan_files(project_root, tool, ["src/a.py"])
+    assert exc.value.code == "CONFIG_INVALID" and exc.value.status == "error"
+    assert fake.calls == []
+
+
+def test_level3_bad_tool_command_only_that_tool(project_root, monkeypatch):
+    _project(project_root, {"level3": ["gitleaks", "pytest"]},
+             {"tools": {"gitleaks": ["gitleaks", "--config", "x.toml"]}})
+    _write(project_root, "src/a.py")
+    fake = FakeRunner(monkeypatch).set("pytest")
+    status, details, results = checks.run_level3(project_root, ["src/a.py"], None, 600)
+    assert [(r["tool"], r["status"]) for r in results] == [("gitleaks", "error"),
+                                                           ("pytest", "pass")]
+    assert [d.code for d in details] == ["CONFIG_INVALID"] and fake.argvs("pytest")
+
+
+def test_case_collision_reported(project_root, monkeypatch):
+    _write(project_root, "src/a.py")
+    _write(project_root, "p.diff", _added("src/a.py") + _modified("src/A.py"))
+    files, details = sast.files_from_package(project_root, Path("p.diff"))
+    assert files == ["src/a.py"]
+    assert [(d.code, d.severity, d.where) for d in details] == [
+        ("FILE_SKIPPED", "warning", "src/A.py")]
+    assert sast.CASE_COLLISION in details[0].message
+    fake = FakeRunner().set("gitleaks")
+    spy = Spy(monkeypatch, fake, report=lambda cwd: "[]")
+    status, details, _ = sast.scan_files(project_root, "gitleaks",
+                                         ["src/a.py", "src/a.py", "src/A.py"])
+    assert status == "pass" and spy.seen[0]["files"] == ["src/a.py"]
+    assert [d.where for d in details] == ["src/A.py"]
+    assert sast.CASE_COLLISION in details[0].message
+
+
+def test_refused_catalog_warns(project_root, monkeypatch):
+    _practice(project_root, "BPR-0001", True, "no-ko.yaml")
+    _write(project_root, "src/a.py")
+
+    def refuse(folder):
+        raise PermissionError(13, "Accesso negato")
+
+    monkeypatch.setattr(sast.practices, "_entry_files", refuse)
+    fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out())
+    status, details, _ = sast.scan_files(project_root, "semgrep", ["src/a.py"])
+    assert status == "not_run" and fake.calls == []
+    assert [d.code for d in details] == ["RULES_UNAVAILABLE", "PRACTICE_UNREADABLE", "NO_RULES"]
+    assert all(d.severity == "warning" for d in details)
+    _write(project_root, "regole/x.yml", RULE_X)
+    _project(project_root, {"semgrep_rules": ["regole/x.yml"]})
+    status, details, _ = sast.scan_files(project_root, "semgrep", ["src/a.py"])
+    assert status == "pass" and len(fake.calls) == 1
+    assert [d.code for d in details] == ["RULES_UNAVAILABLE", "PRACTICE_UNREADABLE"]
+
+
+def test_missing_catalog_is_silent(project_root, monkeypatch):
+    _write(project_root, "regole/x.yml", RULE_X)
+    _project(project_root, {"semgrep_rules": ["regole/x.yml"]})
+    _write(project_root, "src/a.py")
+    FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out())
+    assert sast.scan_files(project_root, "semgrep", ["src/a.py"])[:2] == ("pass", [])
+
+
+def test_honest_counts(project_root, monkeypatch):
+    _write(project_root, "src/a.py")
+    _write(project_root, "src/bin.py", "a\x00b")
+    _write(project_root, "p.diff", _added("src/a.py") + _added("../fuori.py")
+           + _modified("src/bin.py"))
+    fake = FakeRunner().set("gitleaks")
+    Spy(monkeypatch, fake, report=lambda cwd: "[]")
+    status, details, extra = sast.scan_package(project_root, "gitleaks", Path("p.diff"))
+    assert status == "pass"
+    assert (extra["files"], extra["skipped"], extra["findings_total"]) == (1, 2, 0)
+    assert sast.summary("gitleaks", status, details, extra) == \
+        "gitleaks: nessun problema in 1 file (2 non controllati)"
+    # livello 3: l'uscita dice quanti file non sono stati controllati
+    _project(project_root, {"level3": ["gitleaks"]})
+    _, _, results = checks.run_level3(project_root, ["src/a.py", "src/bin.py"], None, 600)
+    assert results[0]["status"] == "pass" and results[0]["output"] == "1 file non controllati"
+    assert (results[0]["scanned"], results[0]["skipped"]) == (1, 1)
+
+
+def test_honest_findings_total(project_root, monkeypatch):
+    _write(project_root, "regole/x.yml", RULE_X)
+    _project(project_root, {"semgrep_rules": ["regole/x.yml"]})
+    _write(project_root, "src/a.py")
+    _write(project_root, "p.diff", _added("src/a.py"))
+    monkeypatch.setattr(sast, "MAX_FINDINGS", 2)
+    FakeRunner(monkeypatch).set(
+        "semgrep", stdout=_semgrep_out(*[("r", "src/a.py", i, "ERROR") for i in range(1, 6)]))
+    status, details, extra = sast.scan_package(project_root, "semgrep", Path("p.diff"))
+    assert status == "fail" and len(extra["findings"]) == 2 and extra["findings_total"] == 5
+    assert sast.summary("semgrep", status, details, extra) == "semgrep: 5 risultati in 1 file"
+
+
+def test_s10_only_deleted_or_binary_is_pass(project_root, monkeypatch):
+    _write(project_root, "src/bin.py", "a\x00b")
+    _write(project_root, "p.diff", _deleted("src/d.py") + _binary("img.png"))
+    fake = FakeRunner(monkeypatch).set("gitleaks").set("semgrep")
+    for tool in ("gitleaks", "semgrep"):  # semgrep senza regole: nulla da controllare comunque
+        status, details, extra = sast.scan_package(project_root, tool, Path("p.diff"))
+        assert status == "pass"
+        assert [d.code for d in details] == ["FILE_SKIPPED", "FILE_SKIPPED", "NO_FILES"]
+        assert extra["files"] == 0 and extra["skipped"] == 2
+        assert "nessun file da controllare" in sast.summary(tool, status, details, extra)
+    status, details, _ = sast.scan_files(project_root, "gitleaks", ["src/bin.py"])
+    assert status == "pass" and [d.code for d in details] == ["FILE_SKIPPED", "NO_FILES"]
+    _project(project_root, {"level3": ["gitleaks"]})
+    status, details, results = checks.run_level3(project_root, ["src/d.py"], None, 600)
+    assert status == Status.PASS and results[0]["status"] == "pass"
+    assert "NO_FILES" in [d.code for d in details]
+    assert fake.calls == []
+
+
+def test_s10_safety_skips_are_not_run(project_root, monkeypatch):
+    _write(project_root, "src/a.py")
+    _write(project_root, "p.diff", _added("../fuori.py") + _deleted("src/d.py")
+           + _added(".gitleaks.toml"))
+    fake = FakeRunner(monkeypatch).set("gitleaks")
+    status, details, _ = sast.scan_package(project_root, "gitleaks", Path("p.diff"))
+    assert status == "not_run" and details[-1].code == "NO_FILES"
+    status, details, _ = sast.scan_files(project_root, "gitleaks", ["../x.py", "src/manca.py"])
+    assert status == "not_run" and details[-1].code == "NO_FILES"
+    _project(project_root, {"level3": ["gitleaks"]})
+    status, _, results = checks.run_level3(project_root, ["../fuori.py"], None, 600)
+    assert status == Status.NOT_RUN and results[0]["status"] == "not_run"
+    assert fake.calls == []
+
+
+def test_s11_and_minor_flags(project_root, monkeypatch):
+    _write(project_root, "regole/x.yml", RULE_X)
+    _project(project_root, {"semgrep_rules": ["regole/x.yml"]})
+    _write(project_root, "src/a.py")
+    fake = FakeRunner().set("semgrep", stdout=_semgrep_out()).set("gitleaks")
+    spy = Spy(monkeypatch, fake, report=lambda cwd: "[]")
+    sast.scan_files(project_root, "semgrep", ["src/a.py"])
+    sast.scan_files(project_root, "gitleaks", ["src/a.py"])
+    semgrep_argv, gitleaks_argv = fake.calls[0][0], fake.calls[1][0]
+    assert "--disable-nosem" in semgrep_argv and "--no-git-ignore" in semgrep_argv
+    assert "--ignore-gitleaks-allow" in gitleaks_argv
+    assert spy.seen[1]["env"] == {"GITLEAKS_CONFIG": None, "GITLEAKS_CONFIG_TOML": None}
+
+
+def test_tools_run_env_none_removes(tmp_path, monkeypatch):
+    import sys
+    monkeypatch.setenv("AVT_SAST_TEST", "presente")
+    code = "import os; print(os.environ.get('AVT_SAST_TEST'))"
+    run = tools.run([sys.executable, "-c", code], tmp_path, 30, env={"AVT_SAST_TEST": None})
+    assert run.returncode == 0 and run.stdout.strip() == "None"
+
+
+def test_temp_dir_oserror_is_tool_error(project_root, monkeypatch):
+    _write(project_root, "src/a.py")
+
+    def broken(*args, **kwargs):
+        raise OSError(28, "Spazio esaurito")
+
+    monkeypatch.setattr(sast.tempfile, "TemporaryDirectory", broken)
+    fake = FakeRunner(monkeypatch).set("gitleaks").set("pytest")
+    status, details, _ = sast.scan_files(project_root, "gitleaks", ["src/a.py"])
+    assert status == "error" and details[-1].code == "TOOL_ERROR"
+    assert "Spazio esaurito" in details[-1].message
+    _project(project_root, {"level3": ["gitleaks", "pytest"]})
+    _, _, results = checks.run_level3(project_root, ["src/a.py"], None, 600)
+    assert [(r["tool"], r["status"]) for r in results] == [("gitleaks", "error"),
+                                                           ("pytest", "pass")]
+    assert fake.argvs("gitleaks") == []
+
+
+def test_semgrep_info_errors_are_warnings(project_root, monkeypatch):
+    _write(project_root, "regole/x.yml", RULE_X)
+    _project(project_root, {"semgrep_rules": ["regole/x.yml"]})
+    _write(project_root, "src/a.py")
+    FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out(
+        errors=[{"level": "info", "type": "X", "message": "m"},
+                {"level": "warn", "type": "Syntax", "message": "m"}]))
+    status, details, _ = sast.scan_files(project_root, "semgrep", ["src/a.py"])
+    assert status == "pass" and [d.code for d in details] == ["TOOL_WARNINGS"]
+    assert "2 avvisi" in details[0].message
+
+
+def test_files_checked_before_rules(project_root, monkeypatch):
+    fake = FakeRunner(monkeypatch).set("semgrep")
+    called = []
+    monkeypatch.setattr(sast, "_rules", lambda *a: called.append(a) or [])
+    status, details, _ = sast.scan_files(project_root, "semgrep", [])
+    assert status == "not_run" and [d.code for d in details] == ["NO_FILES"]
+    assert called == [] and fake.calls == []

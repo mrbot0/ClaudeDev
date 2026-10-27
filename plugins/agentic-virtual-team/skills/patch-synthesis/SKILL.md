@@ -37,7 +37,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py"
 python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 2 --files <file1> <file2>
 ```
 
-6. **Esegui i test** sul risultato unito (livello 3: `run --level 3 --wave <W>`). Se un livello o uno strumento dà `not_run` (per esempio `NO_RULES` o `TOOL_NOT_INSTALLED`) esegui a mano i comandi dei test e del tipo-check del progetto con `Bash` e riporta comando ed esito; se non puoi, dichiaralo nel report.
+6. **Esegui i test** sul risultato unito (livello 3: `run --level 3 --wave <W> --files <file della wave>`, con i file cambiati dalla wave: l'elenco `changed` di `plan-drift.py` o `git diff --name-only <base della wave>`). Se un livello o uno strumento dà `not_run` (per esempio `NO_RULES` o `TOOL_NOT_INSTALLED`) esegui a mano i comandi dei test e del tipo-check del progetto con `Bash` e riporta comando ed esito; se non puoi, dichiaralo nel report.
 7. **Una patch che non compila o non passa i test non va avanti**: annulla solo le tue modifiche non committate ai file prenotati, chiudi con `BLOCKED` e scrivi quale rilievo o quale conflitto l'ha causato.
 8. Controlla gli scostamenti:
 
@@ -68,7 +68,7 @@ Un rilievo che richiede conoscenza fuori dal diff (altri task, altri moduli): no
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `dedupe-findings.py --wave W` (skill `review-protocol`) | unisce i rilievi uguali di revisori diversi | n/d |
-| `run-checks.py run --level 1\|2 --files F...`, `run --level 3 --wave W` (skill `deterministic-checks`) | formatta e controlla i tipi dei file toccati; esegue la suite intera e scrive i risultati per il gate | `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT`, `NO_RULES` e `NO_FILES` (livello 3, `not_run`) |
+| `run-checks.py run --level 1\|2 --files F...`, `run --level 3 --wave W --files F...` (skill `deterministic-checks`) | formatta e controlla i tipi dei file toccati; esegue la suite intera e scrive i risultati per il gate | `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT`, `NO_RULES` e `NO_FILES` (livello 3, `not_run`) |
 | `plan-drift.py --task T --base SHA --head SHA` (skill `dev-tracking`) | file toccati contro file dichiarati | `UNDECLARED_FILE`, `DECLARED_NOT_TOUCHED` |
 
 Se uno script manca o dà `not_run`, dichiaralo nel report e fai il controllo a mano: non è mai un successo.
