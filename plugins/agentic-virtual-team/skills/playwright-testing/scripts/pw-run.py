@@ -15,12 +15,14 @@ VERSION = "1.0.0"
 
 
 def _summary(status: str, counts: dict, details: list) -> str:
-    total = sum(counts.values())
+    total = sum(counts[k] for k in ("passed", "failed", "skipped", "flaky"))
     if status == "pass":
         return (f"{counts['passed']} test riusciti su {total} ({counts['skipped']} saltati, "
                 f"{counts['flaky']} riusciti solo al nuovo tentativo)")
     if status == "fail":
-        return f"{counts['failed']} test falliti su {total}"
+        outside = counts["errors_outside_tests"]
+        return (f"{counts['failed']} test falliti su {total}"
+                + (f"; {outside} errori fuori dai test" if outside else ""))
     first = details[0] if details else None
     reason = f"{first.code}: {first.message}" if first else status
     what = "strumento in errore" if status == "error" else "test non eseguiti"

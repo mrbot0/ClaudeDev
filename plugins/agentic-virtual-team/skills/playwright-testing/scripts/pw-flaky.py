@@ -18,16 +18,19 @@ MAX_LISTED = 1000
 def handler(args) -> Result:
     root = paths.project_root(args.root)
     tests = [t.strip() for t in args.tests.split(",") if t.strip()]
-    status, results, details = playwright.flaky(root, tests, args.repeat)
+    stats: dict = {}
+    status, results, details = playwright.flaky(root, tests, args.repeat, stats)
     repeat, threshold = playwright.flaky_settings(root, args.repeat)  # gia controllati
-    extra = {"repeat": repeat, "threshold": threshold,
+    outside = stats.get("errors_outside_tests", 0)
+    extra = {"repeat": repeat, "threshold": threshold, "errors_outside_tests": outside,
              "tests": results[:MAX_LISTED], "tests_total": len(results)}
     flaky = sum(1 for d in details if d.code == "FLAKY")
     broken = sum(1 for d in details if d.code == "TESTS_FAILED")
     if status == "pass":
         summary = f"{len(results)} test stabili su {repeat} ripetizioni"
     elif status == "fail":
-        summary = f"{flaky} test instabili e {broken} sempre falliti su {len(results)}"
+        summary = (f"{flaky} test instabili e {broken} sempre falliti su {len(results)}"
+                   + (f"; {outside} errori fuori dai test" if outside else ""))
     else:
         first = details[0] if details else None
         reason = f"{first.code}: {first.message}" if first else status

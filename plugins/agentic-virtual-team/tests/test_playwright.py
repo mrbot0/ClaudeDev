@@ -534,7 +534,8 @@ def test_run_results(project_root, monkeypatch):
     fake = FakeRunner(monkeypatch).set("npx", returncode=1, stdout=_three(project_root))
     status, extra, details = playwright.run(project_root, None, None)
     assert status == "fail"
-    assert extra == {"passed": 2, "failed": 1, "skipped": 0, "flaky": 0}
+    assert extra == {"passed": 2, "failed": 1, "skipped": 0, "flaky": 0,
+                     "errors_outside_tests": 0}
     assert _codes(details) == ["TESTS_FAILED"]
     failed = details[0]
     assert failed.severity == "error" and failed.where == "tests/e2e/a.spec.ts:12"
@@ -555,7 +556,8 @@ def test_run_pass_skip_flaky(project_root, monkeypatch):
     FakeRunner(monkeypatch).set("npx", returncode=0, stdout=report)
     status, extra, details = playwright.run(project_root, None, None)
     assert status == "pass"
-    assert extra == {"passed": 1, "failed": 0, "skipped": 1, "flaky": 1}
+    assert extra == {"passed": 1, "failed": 0, "skipped": 1, "flaky": 1,
+                     "errors_outside_tests": 0}
     assert _codes(details) == ["TEST_FLAKY"] and details[0].severity == "warning"
 
 
@@ -605,7 +607,7 @@ def test_run_args(project_root, monkeypatch):
     assert len(fake.calls) == calls  # nessuno strumento avviato
 
 
-def _repeated(root, passes_by_title, repeat=10):
+def _repeated(root, passes_by_title, repeat=10, errors=()):
     specs = []
     for line, (title, passes) in enumerate(passes_by_title.items(), start=4):
         tests = []
@@ -614,7 +616,7 @@ def _repeated(root, passes_by_title, repeat=10):
             tests.append(_case("expected" if ok else "unexpected",
                                [_res() if ok else _res("failed", "boom")]))
         specs.append(_spec(title, line, tests))
-    return _report(root, specs)
+    return _report(root, specs, errors)
 
 
 def test_flaky(project_root, monkeypatch):
@@ -648,7 +650,7 @@ def test_flaky_default_repeat_and_threshold(project_root, monkeypatch):
     status, _, details = playwright.flaky(project_root, ["a"], None)
     argv = fake.calls[0][0]
     assert argv[argv.index("--repeat-each") + 1] == "3"
-    assert status == "fail" and _codes(details) == ["FLAKY"] and "66.7%" in details[0].message
+    assert status == "fail" and _codes(details) == ["FLAKY"] and "66.6%" in details[0].message
 
 
 def test_flaky_args(project_root, monkeypatch, tmp_path):
@@ -716,7 +718,7 @@ def test_report_noise_and_global_errors(project_root, monkeypatch):
                    errors=[{"message": "Error in afterAll"}])
     FakeRunner(monkeypatch).set("npx", returncode=1, stdout=hook)
     status, _, details = playwright.run(project_root, None, None)
-    assert status == "fail" and _codes(details) == ["TESTS_FAILED"]
+    assert status == "fail" and _codes(details) == ["RUN_ERROR"]
 
 
 def test_report_bounds(project_root, monkeypatch):
@@ -784,3 +786,98 @@ def test_run_scripts_args_before_tools(run_script, project_root):
     assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
     code, out = run_script(FLAKY, "--root", str(project_root), "--tests", "a", "--repeat", "0")
     assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+
+
+# ---------------------------------------------------------------- fix round 1
+
+def _cmd_launcher(monkeypatch, fake):
+    """npx risolto in un lanciatore .cmd: il controllo di cmd.exe di `tools.run` vale."""
+    from avt.openapi import check_argv
+
+    def run(argv, cwd, timeout_s, env=None):
+        check_argv(argv)
+        return fake(argv, cwd, timeout_s, env)
+
+    monkeypatch.setattr(playwright, "_npx", lambda root: ["C:/node/npx.cmd"])
+    monkeypatch.setattr(playwright.tools, "run", run)
+
+
+def test_cmd_launcher_refusal_is_error(project_root, monkeypatch):
+    fake = FakeRunner().set("npx", stdout=_three(project_root))
+    _cmd_launcher(monkeypatch, fake)
+    with pytest.raises(AvtError) as exc:
+        playwright.run(project_root, "REQ-0012|REQ-0013", None)
+    assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"
+    assert "cmd.exe" in exc.value.message
+    with pytest.raises(AvtError) as exc:
+        playwright.flaky(project_root, ["a&b"], 3)
+    assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"
+    assert fake.calls == []
+    playwright.run(project_root, "REQ-001[23]", None)  # il ripiego documentato passa
+    assert len(fake.calls) == 1
+
+
+def test_npm_quiet_env(project_root, monkeypatch):
+    seen = []
+    fake = FakeRunner().set("npx", stdout=_three(project_root))
+    monkeypatch.setattr(playwright.tools, "run",
+                        lambda argv, cwd, t, env=None: (seen.append(env), fake(argv, cwd, t))[1])
+    playwright.run(project_root, None, None)
+    assert seen[0]["NPM_CONFIG_UPDATE_NOTIFIER"] == "false"
+    assert seen[0]["PLAYWRIGHT_JSON_OUTPUT_NAME"] is None
+
+
+def test_control_characters_refused(project_root, monkeypatch):
+    fake = FakeRunner(monkeypatch).set("npx", stdout=_three(project_root))
+    for grep in ("a" + chr(10) + "b", "a" + chr(13) + "b", "a" + chr(9) + "b",
+                 chr(27) + "[31m"):
+        with pytest.raises(AvtError) as exc:
+            playwright.run(project_root, grep, None)
+        assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"
+    for value in ("a" + chr(10) + "b", "x" + chr(13), "a" + chr(7)):
+        with pytest.raises(AvtError) as exc:
+            playwright.flaky(project_root, [value], 3)
+        assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"
+    assert fake.calls == []
+
+
+def test_not_installed_please_install(project_root, monkeypatch):
+    FakeRunner(monkeypatch).set("npx", returncode=1, stderr=(
+        "Error: Please install @playwright/test package to use Playwright Test."))
+    status, _, details = playwright.run(project_root, None, None)
+    assert status == "not_run" and _codes(details) == ["PLAYWRIGHT_NOT_INSTALLED"]
+
+
+def test_flaky_rate_not_rounded(project_root, monkeypatch):
+    results = [_res() for _ in range(20_000)] + [_res("failed", "boom")]
+    report = _report(project_root, [_spec("REQ-0001 quasi", 4, [_case("flaky", results)])])
+    FakeRunner(monkeypatch).set("npx", returncode=1, stdout=report)
+    monkeypatch.setattr(playwright, "_pass_rate", lambda root: 1.0)
+    status, tests, details = playwright.flaky(project_root, ["a"], 3)
+    assert status == "fail" and _codes(details) == ["FLAKY"]
+    assert "99.9%" in details[0].message and "100%" in details[0].message  # soglia 100%
+    assert tests[0]["passes"] == 20_000 and tests[0]["runs"] == 20_001
+
+
+def test_flaky_max_failures(project_root, monkeypatch):
+    fake = FakeRunner(monkeypatch).set("npx", stdout=_repeated(project_root, {"a": 3}, 3))
+    playwright.flaky(project_root, ["a"], 3)
+    argv = fake.calls[0][0]
+    assert "--max-failures=0" in argv and argv[-1] == "a"
+
+
+def test_summaries_errors_outside_tests(project_root, monkeypatch, capsys):
+    hook = _report(project_root, [_spec("REQ-0010 a", 4, [_case("expected", [_res()])])],
+                   errors=[{"message": "Error in afterAll"}])
+    FakeRunner(monkeypatch).set("npx", returncode=1, stdout=hook)
+    code, out = _main(RUN, monkeypatch, capsys, "--root", str(project_root))
+    assert code == 1 and out["errors_outside_tests"] == 1
+    assert "0 test falliti" in out["summary"] and "1 errori fuori dai test" in out["summary"]
+    FakeRunner(monkeypatch).set("npx", returncode=1, stdout=_repeated(
+        project_root, {"REQ-0001 a": 10}, errors=[{"message": "x"}]))
+    code, out = _main(FLAKY, monkeypatch, capsys, "--root", str(project_root),
+                      "--tests", "a", "--repeat", "10")
+    assert code == 1 and out["errors_outside_tests"] == 1
+    assert "0 sempre falliti" in out["summary"]
+    assert "1 errori fuori dai test" in out["summary"]
+    assert [d["code"] for d in out["details"]] == ["RUN_ERROR"]

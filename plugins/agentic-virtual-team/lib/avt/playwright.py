@@ -646,13 +646,16 @@ _REPORT_START = re.compile(r"(?m)^\{")
 _NOT_INSTALLED = re.compile(
     r"canceled due to missing packages|could not determine executable to run"
     r"|cannot find module ['\"](?:@playwright/test|playwright)"
-    r"|playwright: (?:command )?not found|'playwright' is not recognized", re.IGNORECASE)
+    r"|playwright: (?:command )?not found|'playwright' is not recognized"
+    r"|please install @playwright/test", re.IGNORECASE)
 _BROWSER_MISSING = "Executable doesn't exist"
 _NO_TESTS = "No tests found"
 
-# il report va su stdout: le variabili che lo manderebbero in un file si tolgono
+# il report va su stdout: le variabili che lo manderebbero in un file si tolgono; npm non
+# controlla aggiornamenti (nessuna rete)
 PLAYWRIGHT_ENV = {"PLAYWRIGHT_JSON_OUTPUT_NAME": None, "PLAYWRIGHT_JSON_OUTPUT_FILE": None,
-                  "PLAYWRIGHT_JSON_OUTPUT_DIR": None, "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1"}
+                  "PLAYWRIGHT_JSON_OUTPUT_DIR": None, "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1",
+                  "NPM_CONFIG_UPDATE_NOTIFIER": "false"}
 
 _STATUS_OF = {"expected": "passed", "unexpected": "failed", "flaky": "flaky",
               "skipped": "skipped"}
@@ -859,13 +862,18 @@ def _args_invalid(message: str) -> AvtError:
     return AvtError("ARGS_INVALID", message)
 
 
+def _has_control(value: str) -> bool:
+    """Caratteri di controllo (codice < 32, compresi NUL, CR e LF) o DEL."""
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+
+
 def _check_grep(grep: str | None) -> None:
     if grep is None:
         return
-    if (not isinstance(grep, str) or not grep or len(grep) > MAX_GREP_CHARS or "\x00" in grep
-            or grep.startswith("-")):
-        raise _args_invalid(f"--grep non valido (1-{MAX_GREP_CHARS} caratteri, senza NUL e "
-                            f"senza '-' iniziale): {clip(grep)!r}")
+    if (not isinstance(grep, str) or not grep or len(grep) > MAX_GREP_CHARS
+            or _has_control(grep) or grep.startswith("-")):
+        raise _args_invalid(f"--grep non valido (1-{MAX_GREP_CHARS} caratteri, senza caratteri "
+                            f"di controllo e senza '-' iniziale): {clip(grep)!r}")
 
 
 def _check_project(project: str | None) -> None:
@@ -885,9 +893,10 @@ def _check_filters(root: Path, tests: list[str]) -> None:
     base_root = Path(os.path.normpath(Path(root)))
     for value in tests:
         if (not isinstance(value, str) or not value or len(value) > MAX_FILTER_CHARS
-                or "\x00" in value or value.startswith("-")):
+                or _has_control(value) or value.startswith("-")):
             raise _args_invalid(f"--tests: filtro non valido (1-{MAX_FILTER_CHARS} caratteri, "
-                                f"senza NUL e senza '-' iniziale): {clip(value)!r}")
+                                f"senza caratteri di controllo e senza '-' iniziale): "
+                                f"{clip(value)!r}")
         path = _LINE_SUFFIX.sub("", value)
         parts = path.replace("\\", "/").split("/")
         if os.path.isabs(path) or ".." in parts:  # S13: un percorso resta dentro la radice
@@ -958,7 +967,17 @@ def _fault(code: str, message: str) -> tuple[str, None, list[Detail]]:
 def _execute(root: Path, extra: list[str]) -> tuple[str, "_Report | None", list[Detail]]:
     """Esegue Playwright; ("ok", report, []) o (stato, None, rilievi) per un guasto."""
     argv = _npx(root) + ["--no-install", "playwright", "test", "--reporter=json"] + extra
-    run = tools.run(argv, root, RUN_TIMEOUT_S, PLAYWRIGHT_ENV)
+    try:
+        run = tools.run(argv, root, RUN_TIMEOUT_S, PLAYWRIGHT_ENV)
+    except AvtError as exc:
+        if exc.code != "ARGS_INVALID":
+            raise
+        # S16: ARGS_INVALID e sempre `error`. `tools.run` rifiuta (con `fail`) gli argomenti
+        # che cmd.exe interpreterebbe quando npx e un lanciatore .cmd/.bat (Windows).
+        raise AvtError("ARGS_INVALID",
+                       f"{exc.message}. npx e un lanciatore .cmd: cmd.exe non ammette & | < > "
+                       "^ % negli argomenti; usa una forma equivalente (per esempio "
+                       "--grep REQ-001[23] invece di REQ-0012|REQ-0013)") from exc
     if run.missing:
         return _not_installed("npx non trovato: Playwright non eseguito (test non eseguiti)")
     if run.timed_out:
@@ -1009,10 +1028,10 @@ def _outside_tests(report: _Report) -> tuple[str, list[Detail]] | None:
 
 
 def _global_errors(report: _Report) -> list[Detail]:
-    details = [Detail("TESTS_FAILED", "error", f"Errore fuori dai test: {message}")
+    details = [Detail("RUN_ERROR", "error", f"Errore fuori dai test: {message}")
                for message in report.errors]
     if report.errors_total > len(report.errors):
-        details.append(Detail("TESTS_FAILED", "error",
+        details.append(Detail("RUN_ERROR", "error",
                               f"Altri {report.errors_total - len(report.errors)} errori fuori "
                               "dai test"))
     return details
@@ -1028,7 +1047,7 @@ def _unlisted(report: _Report) -> list[Detail]:
 
 def run(root: Path, grep: str | None, project: str | None) -> tuple[str, dict, list[Detail]]:
     """`pw-run.py`: esegue i test e normalizza il report (K13). Restituisce (stato, conti
-    `passed`/`failed`/`skipped`/`flaky`, rilievi)."""
+    `passed`/`failed`/`skipped`/`flaky` e `errors_outside_tests`, rilievi)."""
     _check_grep(grep)
     _check_project(project)
     extra: list[str] = []
@@ -1036,11 +1055,11 @@ def run(root: Path, grep: str | None, project: str | None) -> tuple[str, dict, l
         extra += ["--grep", grep]
     if project is not None:
         extra += ["--project", project]
-    counts = {"passed": 0, "failed": 0, "skipped": 0, "flaky": 0}
+    counts = {"passed": 0, "failed": 0, "skipped": 0, "flaky": 0, "errors_outside_tests": 0}
     state, report, details = _execute(Path(root), extra)
     if report is None:
         return state, counts, details
-    counts = dict(report.counts)
+    counts = dict(report.counts, errors_outside_tests=report.errors_total)
     empty = _outside_tests(report)
     if empty:
         return empty[0], counts, empty[1]
@@ -1062,38 +1081,47 @@ def _percent(value: float) -> str:
     return f"{round(value * 100, 1):g}%"
 
 
-def flaky(root: Path, tests: list[str], repeat: int | None) -> tuple[str, list[dict],
-                                                                     list[Detail]]:
+def _rate_percent(passes: int, runs: int) -> str:
+    """Percentuale con un decimale troncata (aritmetica intera): 20000 su 20001 e 99.9%, mai
+    un 100% che nasconde un fallimento."""
+    tenths = passes * 1000 // runs
+    return f"{tenths // 10}%" if tenths % 10 == 0 else f"{tenths // 10}.{tenths % 10}%"
+
+
+def flaky(root: Path, tests: list[str], repeat: int | None,
+          stats: dict | None = None) -> tuple[str, list[dict], list[Detail]]:
     """`pw-flaky.py`: ripete i test `repeat` volte (`--repeat-each`, senza nuovi tentativi) e
     calcola il tasso di successo di ciascuno: sotto `playwright.flaky_pass_rate` e sopra 0 ->
-    `FLAKY`; 0 -> `TESTS_FAILED` (K13). Restituisce (stato, test, rilievi)."""
+    `FLAKY`; 0 -> `TESTS_FAILED` (K13). Restituisce (stato, test, rilievi); `stats`, se dato,
+    riceve `errors_outside_tests` (errori del report fuori dai test)."""
     root = Path(root)
     _check_filters(root, tests)
     count, threshold = flaky_settings(root, repeat)
     state, report, details = _execute(
-        root, ["--repeat-each", str(count), "--retries=0", *tests])
+        root, ["--repeat-each", str(count), "--retries=0", "--max-failures=0", *tests])
+    if stats is not None:
+        stats["errors_outside_tests"] = report.errors_total if report is not None else 0
     if report is None:
         return state, [], details
     out: list[dict] = []
     bad = 0
     for entry in report.tests.values():
         runs, passes = entry["runs"], entry["passes"]
-        rate = round(passes / runs, 4) if runs else None
         out.append({"title": entry["title"], "file": entry["file"], "line": entry["line"],
                     "project": entry["project"], "runs": runs, "passes": passes,
-                    "pass_rate": rate})
-        if rate is None:
+                    "pass_rate": round(passes / runs, 4) if runs else None})  # solo uscita
+        if not runs:
             continue
         if passes == 0:
             bad += 1
             details.append(Detail("TESTS_FAILED", "error",
                                   f"Test mai riuscito in {runs} esecuzioni: {_name(entry)}: "
                                   f"{entry['error'] or 'nessun messaggio'}", _where(entry)))
-        elif rate < threshold:
+        elif passes / runs < threshold:  # confronto senza arrotondare
             bad += 1
             details.append(Detail("FLAKY", "error",
                                   f"Test instabile: {_name(entry)}: riuscito {passes} volte su "
-                                  f"{runs} ({_percent(rate)}, soglia {_percent(threshold)})",
+                                  f"{runs} ({_rate_percent(passes, runs)}, soglia {_percent(threshold)})",
                                   _where(entry)))
     empty = _outside_tests(report)
     if empty:
