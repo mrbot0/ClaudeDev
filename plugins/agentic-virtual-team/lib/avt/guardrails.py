@@ -54,24 +54,27 @@ STDLIB_ALTERNATIVES = {
 
 
 def read_input(root: Path, arg: str, label: str, missing_code: str) -> str:
-    """Testo di un file di input: relativo alla radice (e dentro) oppure assoluto, in sola
-    lettura. Oltre `MAX_INPUT_BYTES` non si legge (INPUT_TOO_LARGE)."""
+    """Testo di un file di input, relativo alla radice o assoluto, sempre dentro la radice
+    (sentenza S17: fuori -> `INPUT_OUTSIDE_ROOT` `fail`) e senza collegamenti in nessun tratto
+    (`INPUT_UNREADABLE`). Oltre `MAX_INPUT_BYTES` non si legge (INPUT_TOO_LARGE)."""
     root = Path(os.path.normpath(Path(root)))
     path = Path(arg)
-    relative = not path.is_absolute()
-    candidate = Path(os.path.normpath(root / path if relative else path))
-    if relative and not candidate.is_relative_to(root):
-        raise AvtError("INPUT_OUTSIDE_ROOT",
-                       f"{label}: un percorso relativo deve restare dentro la radice: "
-                       f"{clip(arg)}", status="fail")
-    if candidate.is_relative_to(root):  # anche un assoluto sotto la radice: niente collegamenti
-        cur = root
-        for part in candidate.relative_to(root).parts:
-            cur = cur / part
-            if is_link(cur):
-                raise AvtError("INPUT_UNREADABLE",
-                               f"{label} non puo essere un collegamento: {clip(arg)}",
-                               status="fail")
+    candidate = Path(os.path.normpath(path if path.is_absolute() else root / path))
+    if not candidate.is_relative_to(root):
+        # la radice puo essere data per un percorso diverso dallo stesso posto (collegamento)
+        resolved, root_resolved = candidate.resolve(strict=False), root.resolve()
+        if not resolved.is_relative_to(root_resolved):
+            raise AvtError("INPUT_OUTSIDE_ROOT",
+                           f"{label}: il file deve stare dentro la radice del progetto: "
+                           f"{clip(arg)}", status="fail")
+        candidate, root = resolved, root_resolved
+    cur = root
+    for part in candidate.relative_to(root).parts:
+        cur = cur / part
+        if is_link(cur):
+            raise AvtError("INPUT_UNREADABLE",
+                           f"{label} non puo essere un collegamento: {clip(arg)}",
+                           status="fail")
     if not candidate.is_file():
         raise AvtError(missing_code, f"{label} non trovato: {clip(arg)}", status="fail")
     try:

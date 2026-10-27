@@ -229,8 +229,9 @@ def read_input(root: Path, arg: str) -> dict:
         except (OSError, ValueError):
             inside = False
         if not inside:
-            raise AvtError("ARGS_INVALID",
-                           f"Il percorso deve stare dentro la radice del progetto: {clip(arg)}")
+            raise AvtError("INPUT_OUTSIDE_ROOT",  # S17; il YAML di `add` resta l'eccezione S3
+                           f"Il percorso deve stare dentro la radice del progetto: {clip(arg)}",
+                           "fail")
         if not path.is_file() and not links.is_link(path):
             raise AvtError("INPUT_NOT_FOUND", f"File non trovato: {clip(arg)}", "fail")
         try:

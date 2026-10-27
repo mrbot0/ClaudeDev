@@ -124,6 +124,6 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/dev-tracking/scripts/progress.py" --root "$
 | `progress.py finish --task T --status S [--commits A..B] [--tests N/M]` | chiude il task | `TASK_NOT_STARTED` |
 | `progress.py now` | lavori in corso | `STALE_WORK` (avviso) |
 | `plan-drift.py --task T --base SHA --head SHA` | file toccati contro file dichiarati | `UNDECLARED_FILE`, `DECLARED_NOT_TOUCHED` |
-| `report-check.py <report.md>` | sezioni, stato e scostamenti spiegati | `SECTION_MISSING`, `SECTION_ORDER`, `STATUS_INVALID`, `DRIFT_NOT_EXPLAINED`, `DRIFT_CHECK_FAILED`, `DRIFT_NOT_CHECKED` (avviso) |
+| `report-check.py <report.md>` | sezioni, stato e scostamenti spiegati | `SECTION_MISSING`, `SECTION_ORDER`, `STATUS_INVALID`, `DRIFT_NOT_EXPLAINED`, `DRIFT_CHECK_FAILED`, `DRIFT_NOT_CHECKED` (avviso), `REPORT_NOT_FOUND`, `INPUT_OUTSIDE_ROOT` e `INPUT_UNREADABLE` (`fail`: file fuori dalla radice, anche assoluto, o collegamento) |
 
 Se uno script restituisce `not_run` o `error` (per esempio `git` assente), dichiaralo nel report e fai il controllo a mano: non è mai un successo.

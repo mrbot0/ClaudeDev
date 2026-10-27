@@ -231,7 +231,7 @@ def test_validate_md_must_be_inside_root(project_root, run_script, tmp_path):
                                   "created": "2026-10-17T10:00:00+02:00", **SAMPLE}, "")
     for arg in (str(outside), "../FND-0001.md"):
         code, out = run_script(SCRIPT, "validate", arg)
-        assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID", arg
+        assert code == 1 and out["details"][0]["code"] == "INPUT_OUTSIDE_ROOT", arg  # S17
 
 
 def test_set_status_rules(project_root, run_script):
@@ -499,3 +499,14 @@ def test_dedupe_bad_distance_parameter(project_root, run_script, value):
         encoding="utf-8")
     code, out = run_script(DEDUPE, "--task", "W03-T02")
     assert code == 2 and out["details"][0]["code"] in ("PARAMETER_INVALID", "CONFIG_INVALID")
+
+
+def test_validate_md_outside_root_is_input_outside_root(project_root, run_script, tmp_path):
+    """S17: una voce .md fuori dalla radice -> INPUT_OUTSIDE_ROOT `fail` (prima ARGS_INVALID).
+    Il YAML di `add --file` resta l'eccezione di S3."""
+    path = tmp_path / "FND-0001.md"
+    path.write_text("---\nid: FND-0001\n---\n", encoding="utf-8")
+    code, out = run_script(SCRIPT, "validate", str(path))
+    assert code == 1 and out["status"] == "fail" and _codes(out) == ["INPUT_OUTSIDE_ROOT"]
+    code, out = run_script(SCRIPT, "validate", _file(tmp_path, SAMPLE))
+    assert code == 0  # S3

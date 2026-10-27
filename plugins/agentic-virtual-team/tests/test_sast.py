@@ -346,6 +346,11 @@ def test_package_invalid(project_root):
     with pytest.raises(AvtError) as exc:
         sast.files_from_package(project_root, Path("../fuori.diff"))
     assert exc.value.code == "INPUT_OUTSIDE_ROOT"
+    outside = project_root.parent / "fuori-assoluto.diff"
+    outside.write_text(_added("src/a.py"), encoding="utf-8")
+    with pytest.raises(AvtError) as exc:  # S17: anche un percorso assoluto
+        sast.files_from_package(project_root, outside)
+    assert exc.value.code == "INPUT_OUTSIDE_ROOT" and exc.value.status == "fail"
 
 
 def test_copy_caps(project_root, monkeypatch):

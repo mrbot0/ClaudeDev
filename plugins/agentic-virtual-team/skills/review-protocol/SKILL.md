@@ -136,7 +136,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/dedupe-findings.py"
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `findings.py add --file rilievo.yaml` (`-` = stdin) | registra il rilievo e restituisce l'ID `FND-n` | `EVIDENCE_MISSING`, `LOCATION_MISSING`, `SEVERITY_INVALID` |
-| `findings.py validate <file>` | valida il formato del rilievo | `EVIDENCE_MISSING`, `LOCATION_MISSING`, `SEVERITY_INVALID` |
+| `findings.py validate <file>` | valida il formato del rilievo (un YAML anche fuori dalla radice, sentenza S3; una voce `.md` solo dentro la radice) | `EVIDENCE_MISSING`, `LOCATION_MISSING`, `SEVERITY_INVALID`, `INPUT_NOT_FOUND`, `INPUT_OUTSIDE_ROOT` (`fail`: voce `.md` fuori dalla radice) |
 | `findings.py list --task T [--status S] [--wave W]` | elenca i rilievi del task (massimo 1000, con `total`) | `ARGS_INVALID` |
 | `findings.py set-status --id FND-n --status S --resolution R` | cambia lo stato (responsabile) | `ARGS_INVALID`, `FINDING_NOT_FOUND`, `FINDING_IS_DUPLICATE` |
 | `dedupe-findings.py --task T` (o `--wave W`) | tra i rilievi `open` con stesso file, stessa categoria e righe a distanza ≤ `findings.near_line_distance` (3), il più recente di ogni gruppo diventa `duplicate_of` il più vecchio (mai a catena); restituisce `pairs` (massimo 1000) e `total` | `ARGS_INVALID`, `FINDING_SKIPPED` (avviso) |

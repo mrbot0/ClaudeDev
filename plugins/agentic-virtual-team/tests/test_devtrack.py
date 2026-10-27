@@ -239,7 +239,7 @@ def test_report_file_problems(project_root, tmp_path):
         "REPORT_NOT_FOUND"]
     outside = tmp_path / "out.md"
     outside.write_text("x", encoding="utf-8")
-    assert _codes(devtrack.check_report(project_root, outside)) == ["REPORT_OUTSIDE_ROOT"]
+    assert _codes(devtrack.check_report(project_root, outside)) == ["INPUT_OUTSIDE_ROOT"]
     big = project_root / "big.md"
     big.write_bytes(b"a" * (5 * 1024 * 1024 + 1))
     assert _codes(devtrack.check_report(project_root, big)) == ["INPUT_TOO_LARGE"]
@@ -345,3 +345,28 @@ def test_report_status_must_be_single(project_root, state):
     text = GOOD_REPORT.format(drift="Nessuno").replace("DONE\n", state + "\n", 1)
     path = _write_report(project_root, text, "r.md")
     assert _errors(devtrack.check_report(project_root, path)) == ["STATUS_INVALID"]
+
+
+def test_report_outside_root_cli_is_fail(project_root, tmp_path, run_script):
+    """S17: un report fuori dalla radice -> INPUT_OUTSIDE_ROOT con stato `fail`."""
+    outside = tmp_path / "W01-T01.report.md"
+    outside.write_text("x", encoding="utf-8")
+    code, out = run_script(REPORT, str(outside))
+    assert code == 1 and out["status"] == "fail"
+    assert [d["code"] for d in out["details"]] == ["INPUT_OUTSIDE_ROOT"]
+
+
+def test_report_link_is_input_unreadable(project_root, tmp_path):
+    import os
+    target = tmp_path / "vero"
+    target.mkdir()
+    (target / "r.md").write_text("x", encoding="utf-8")
+    try:
+        os.symlink(target, project_root / "link", target_is_directory=True)
+    except OSError:
+        junction = subprocess.run(["cmd", "/c", "mklink", "/J", str(project_root / "link"),
+                                   str(target)], capture_output=True) if os.name == "nt" else None
+        if junction is None or junction.returncode != 0:
+            pytest.skip("collegamenti non disponibili")
+    details = devtrack.check_report(project_root, project_root / "link" / "r.md")
+    assert _codes(details) == ["INPUT_UNREADABLE"]

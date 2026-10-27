@@ -129,7 +129,7 @@ def _read_report(root: Path, path: Path) -> tuple[str | None, Detail | None]:
         resolved = candidate.resolve(strict=False)
         root_resolved = root.resolve()
         if not resolved.is_relative_to(root_resolved):
-            return None, Detail("REPORT_OUTSIDE_ROOT", "error",
+            return None, Detail("INPUT_OUTSIDE_ROOT", "error",
                                 "Il report deve stare dentro la radice del progetto",
                                 clip(str(path)))
         candidate, root = resolved, root_resolved
@@ -138,7 +138,7 @@ def _read_report(root: Path, path: Path) -> tuple[str | None, Detail | None]:
     for part in candidate.relative_to(root).parts:
         cur = cur / part
         if is_link(cur):
-            return None, Detail("REPORT_UNREADABLE", "error",
+            return None, Detail("INPUT_UNREADABLE", "error",
                                 "Il report non puo essere un collegamento simbolico", where)
     if not candidate.is_file():
         return None, Detail("REPORT_NOT_FOUND", "error", f"Report non trovato: {where}", where)
@@ -150,7 +150,7 @@ def _read_report(root: Path, path: Path) -> tuple[str | None, Detail | None]:
                                 where)
         return candidate.read_text(encoding="utf-8-sig"), None
     except (OSError, UnicodeDecodeError):
-        return None, Detail("REPORT_UNREADABLE", "error", f"Report illeggibile: {where}", where)
+        return None, Detail("INPUT_UNREADABLE", "error", f"Report illeggibile: {where}", where)
 
 
 def _normalize_title(title: str) -> str:

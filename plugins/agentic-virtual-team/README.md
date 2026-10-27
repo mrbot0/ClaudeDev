@@ -173,7 +173,7 @@ Una voce propria usa la chiave `command`, la stessa del livello 1; `cmd` è acce
 
 **Peso del bundle.** `bundle-size.py --build D` somma i byte gzip di `.js`, `.mjs` e `.css` sotto `D` e li confronta con `--limit-kb` o `frontend.bundle_max_kb` (300): oltre, `BUNDLE_TOO_LARGE` con i 10 file più pesanti; cartella assente, `BUILD_NOT_FOUND`.
 
-**Percorsi fuori dalla radice.** In questi script un file o una cartella fuori dalla radice dà `fail` `INPUT_OUTSIDE_ROOT`.
+**Percorsi fuori dalla radice.** In questi script ogni file o cartella di input fuori dalla radice, anche dato con un percorso assoluto, dà `fail` `INPUT_OUTSIDE_ROOT`, e un collegamento in un tratto del percorso `INPUT_UNREADABLE`: `guardrail-check.py --diff`, `induction-notes-check.py`, `semgrep-adapter.py` e `gitleaks-adapter.py --diff`, `report-check.py`, `findings.py validate` di una voce `.md`, `brief-size.py`, gli script Playwright e `bundle-size.py`. L'unica eccezione è il YAML di `findings.py add --file` (e `validate` di un YAML), letto in sola lettura con tetti di dimensione. Un pacchetto di revisione tenuto fuori dal progetto va copiato prima sotto `stato/`.
 
 ## Requisiti, architettura e wave
 

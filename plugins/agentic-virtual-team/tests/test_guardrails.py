@@ -196,7 +196,7 @@ def test_guardrail_script_inputs(run_script, project_root, tmp_path):
     assert code == 1 and out["details"][0]["code"] == "INPUT_OUTSIDE_ROOT"
     outside = _write(tmp_path, "fuori.diff", _diff("a.py", ["x"]))
     code, out = run_script(GUARD, "--root", str(project_root), "check", "--diff", str(outside))
-    assert code == 0  # assoluto, sola lettura
+    assert code == 1 and out["details"][0]["code"] == "INPUT_OUTSIDE_ROOT"  # S17
     big = project_root / "big.diff"
     big.write_bytes(b"x" * (5 * 1024 * 1024 + 1))
     code, out = run_script(GUARD, "--root", str(project_root), "check", "--diff", "big.diff")
@@ -310,3 +310,16 @@ def test_complexity_label_absent_says_so():
     assert "etichetta" in message and "notazione" not in message
     no_o = guardrails.check_induction(GOOD.replace("O(n log n) tempo, O(n) spazio", "veloce"))
     assert "notazione" in no_o[0].message
+
+
+def test_read_input_outside_root_refused(project_root, tmp_path, run_script):
+    """S17: ogni file di input fuori dalla radice -> INPUT_OUTSIDE_ROOT `fail`, anche assoluto
+    (guardrail, note di induzione, --diff degli adattatori)."""
+    outside = _write(tmp_path, "fuori.md", GOOD)
+    with pytest.raises(AvtError) as exc:
+        guardrails.read_input(project_root, str(outside), "Report", "REPORT_NOT_FOUND")
+    assert exc.value.code == "INPUT_OUTSIDE_ROOT" and exc.value.status == "fail"
+    code, out = run_script(INDUCTION, "--root", str(project_root), str(outside))
+    assert code == 1 and out["details"][0]["code"] == "INPUT_OUTSIDE_ROOT"
+    inside = _write(project_root, "dentro.md", GOOD)
+    assert guardrails.read_input(project_root, str(inside), "Report", "X") == GOOD

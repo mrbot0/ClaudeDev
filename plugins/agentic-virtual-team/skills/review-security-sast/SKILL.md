@@ -65,7 +65,7 @@ Una funzione di validazione definita in un file non modificato, una configurazio
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `semgrep-adapter.py scan --diff <pacchetto>` | esegue Semgrep con le sole regole locali sui file del pacchetto e normalizza i risultati | `CHECK_FAILED`, `NO_RULES`, `NO_FILES`, `FILE_SKIPPED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT`, `TOOL_ERROR`, `RULES_INVALID`, `CONFIG_INVALID`, `DIFF_INVALID` |
-| `gitleaks-adapter.py scan --diff <pacchetto>` | cerca segreti nei file del pacchetto (`--redact`) e normalizza i risultati senza i valori | `CHECK_FAILED`, `NO_FILES`, `FILE_SKIPPED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT`, `TOOL_ERROR`, `DIFF_INVALID` |
+| `semgrep-adapter.py scan --diff <pacchetto>` | esegue Semgrep con le sole regole locali sui file del pacchetto e normalizza i risultati | `CHECK_FAILED`, `NO_RULES`, `NO_FILES`, `FILE_SKIPPED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT`, `TOOL_ERROR`, `RULES_INVALID`, `CONFIG_INVALID`, `DIFF_INVALID`, `PACKAGE_NOT_FOUND`, `INPUT_OUTSIDE_ROOT` e `INPUT_UNREADABLE` (`fail`: file fuori dalla radice, anche assoluto, o collegamento) |
+| `gitleaks-adapter.py scan --diff <pacchetto>` | cerca segreti nei file del pacchetto (`--redact`) e normalizza i risultati senza i valori | `CHECK_FAILED`, `NO_FILES`, `FILE_SKIPPED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT`, `TOOL_ERROR`, `DIFF_INVALID`, `PACKAGE_NOT_FOUND`, `INPUT_OUTSIDE_ROOT` e `INPUT_UNREADABLE` (`fail`: file fuori dalla radice, anche assoluto, o collegamento) |
 
 Uscita: `status` `pass` (0), `fail` (1, risultati trovati), `error` (2), `not_run` (3); in più `files` (file controllati), `skipped` (file non controllati), `findings` e `findings_total` (risultati in tutto, anche oltre il tetto di 1000). Se danno `not_run` o `error`, dichiaralo nel verdetto: l'analisi statica non è stata eseguita e non è mai un successo.
