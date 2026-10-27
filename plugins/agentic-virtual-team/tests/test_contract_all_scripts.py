@@ -63,7 +63,9 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/practice-brief/scripts/brief-size.py",
            "skills/review-best-practices/scripts/practice-rule.py",
            "skills/review-security-sast/scripts/semgrep-adapter.py",
-           "skills/review-security-sast/scripts/gitleaks-adapter.py"]
+           "skills/review-security-sast/scripts/gitleaks-adapter.py",
+           "skills/playwright-testing/scripts/pw-lint.py",
+           "skills/playwright-testing/scripts/pw-trace-summary.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -136,6 +138,8 @@ READ_ONLY_COMMANDS = {
                                                               "BPR-0001"],
     "skills/review-security-sast/scripts/semgrep-adapter.py": ["scan", "--diff", "p.diff"],
     "skills/review-security-sast/scripts/gitleaks-adapter.py": ["scan", "--diff", "p.diff"],
+    "skills/playwright-testing/scripts/pw-lint.py": ["--path", "tests/e2e"],
+    "skills/playwright-testing/scripts/pw-trace-summary.py": ["--trace", "t.zip"],
 }
 
 
