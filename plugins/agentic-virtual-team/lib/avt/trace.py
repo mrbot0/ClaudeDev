@@ -10,7 +10,7 @@ from .routing import TEST_GLOBS
 
 EXCLUDED_DIRS = {".git", "node_modules", ".team-memory", ".venv", "venv", "dist", "build"}
 MAX_FILE_BYTES = 2 * 1024 * 1024
-_REF = re.compile(r"(?<![A-Za-z0-9])(REQ|NFR)[-_](\d{4})(?!\d)")
+_REF = re.compile(r"(?<![A-Za-z0-9])(REQ|NFR)[-_]([0-9]{4})(?!\d)")
 
 
 def requirement_refs(root: Path) -> dict[str, list[str]]:

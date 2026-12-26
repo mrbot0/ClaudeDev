@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from avt import (adr, archmodel, context, contracts, findings, ids, journal, ledger, openapi,
+                 playwright, requirements, sources, trace, waveplan, waves)
 from avt.errors import AvtError
 from avt.ids import GENERAL_PREFIXES, ID_PATTERN, PROJECT_PREFIXES, next_id, parse_id
 from avt.paths import general_memory
@@ -86,3 +88,80 @@ def test_trailing_newline_rejected():
         assert e.value.code == "ID_FORMAT"
         assert ID_PATTERN.match(bad) is None
     assert parse_id("DEC-0001") == ("DEC", 1)
+
+
+# ---------------------------------------------------------------- solo cifre ASCII (L5)
+
+ARABIC = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+ID_REGEXES = [  # (regex, testo con cifre ASCII che la regex riconosce)
+    (ids, "ID_PATTERN", "FND-1234"),
+    (waves, "WAVE_ID", "W01"),
+    (waves, "TASK_TITLE", "### W01-T02 — Titolo"),
+    (waves, "_TASK_ID_HEADING", "### Task W01-T02"),
+    (waves, "_REQ_ID", "REQ-0001"),
+    (findings, "_WAVE", "W01"),
+    (findings, "_TASK", "W01-T02"),
+    (findings, "_FND_FILE", "FND-1234.md"),
+    (ledger, "_TASK_RE", "W01-T02"),
+    (context, "_TASK_ID", "W01-T02"),
+    (context, "_DECISION_REF", "DEC-0001"),
+    (contracts, "_PRODUCER", "(W01-T02)"),
+    (waveplan, "_PRODUCER", "(W01-T02)"),
+    (adr, "_REQUIREMENT", "REQ-0001"),
+    (adr, "_ADR_FILE", "ADR-0001.md"),
+    (requirements, "ID_RE", "REQ-0001"),
+    (requirements, "_REQ_HEADING", "REQ-0001 — Titolo"),
+    (trace, "_REF", "REQ-0001"),
+    (sources, "_PART_RE", "SRC-0001 p.12"),
+    (journal, "_ID", "DEC-0001"),
+    (archmodel, "REQ_ID", "NFR-0001"),
+    (openapi, "_REQ_ID", "NFR-0001"),
+    (playwright, "_REQ_ID", "REQ-0001"),
+]
+
+
+@pytest.mark.parametrize("module, name, good", ID_REGEXES,
+                         ids=[f"{m.__name__}.{n}" for m, n, _ in ID_REGEXES])
+def test_ids_ascii_only(module, name, good):
+    regex = getattr(module, name)
+    assert regex.search(good)
+    assert regex.search(good.translate(ARABIC)) is None
+
+
+def test_task_ids_ascii_only_in_the_task_number():
+    """La seconda metà di `Wnn-Tnn` ha le sue cifre: si prova da sola."""
+    bad = "W01-T" + "02".translate(ARABIC)
+    for regex in (findings._TASK, ledger._TASK_RE, context._TASK_ID):
+        assert regex.fullmatch(bad) is None
+    for regex in (contracts._PRODUCER, waveplan._PRODUCER):
+        assert regex.search(f"({bad})") is None
+    assert waves.TASK_TITLE.match(f"### {bad} — Titolo") is None
+    assert waves._TASK_ID_HEADING.match(f"### {bad}") is None
+
+
+@pytest.mark.parametrize("module, name, good", [
+    (waves, "_REQ_ID", "REQ-0001"), (archmodel, "REQ_ID", "REQ-0001"),
+    (openapi, "_REQ_ID", "REQ-0001"), (journal, "_ID", "DEC-0001"),
+    (context, "_DECISION_REF", "DEC-0001"), (contracts, "_PRODUCER", "W01-T02"),
+    (trace, "_REF", "REQ-0001")])
+def test_ascii_only_keeps_unicode_boundaries(module, name, good):
+    """Cambiano solo le cifre: una lettera accentata o una cifra non ASCII attaccata all'ID
+    conta ancora come parte della parola."""
+    regex = getattr(module, name)
+    assert regex.search(good + "٣") is None
+    if module is not trace:  # `trace._REF` guarda solo lettere e cifre ASCII davanti
+        assert regex.search(good + "è") is None and regex.search("è" + good) is None
+
+
+def test_ascii_only_keeps_unicode_spaces():
+    nbsp = "\u00a0"
+    assert waves.TASK_TITLE.match(f"###{nbsp}W01-T02{nbsp}— Titolo{nbsp}").group(2) == "Titolo"
+    assert waves._TASK_ID_HEADING.match(f"###{nbsp}Task W01-T02")
+    assert waveplan._PRODUCER.search(f"({nbsp}W01-T02{nbsp})")
+    assert sources._PART_RE.fullmatch(f"SRC-0001{nbsp}p.12")
+
+
+def test_requirement_heading_ascii_only():
+    doc = requirements.parse_text(
+        "## Requisiti funzionali\n\n### REQ-" + "0001".translate(ARABIC) + " — Titolo\n", "r.md")
+    assert doc.requirements == [] and [p.code for p in doc.problems] == ["ID_FORMAT"]

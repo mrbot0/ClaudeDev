@@ -30,6 +30,11 @@ AREAS: dict[str, str] = {
     "mail": "mail",
 }
 
+# nomi di dispositivo di Windows: non possono essere nomi di file, neppure con un'estensione
+RESERVED_NAMES: frozenset[str] = frozenset(
+    {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)),
+     *(f"lpt{i}" for i in range(10))})
+
 GENERAL_AREAS: dict[str, str] = {
     "lezioni": "lezioni",
     "conoscenza": "conoscenza",
@@ -38,6 +43,11 @@ GENERAL_AREAS: dict[str, str] = {
     "config": "config",
     "browser": "browser",
 }
+
+
+def is_reserved_name(part: str) -> bool:
+    """`part` (un solo segmento di percorso) è un nome di dispositivo di Windows."""
+    return part.split(".")[0].lower() in RESERVED_NAMES
 
 
 def project_root(arg: str | None = None) -> Path:

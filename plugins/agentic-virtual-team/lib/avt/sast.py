@@ -36,9 +36,6 @@ _BINARY_PROBE = 8192
 CONTROL_FILES = {".gitleaks.toml", ".gitleaksignore", ".semgrepignore", ".semgrep.yml",
                  ".semgrep.yaml"}
 CONTROL_DIRS = {".git", ".semgrep"}
-# nomi di dispositivo di Windows: non si possono creare nella cartella temporanea
-_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)),
-             *(f"lpt{i}" for i in range(10))}
 _DRIVE = re.compile(r"^[A-Za-z]:")
 _RULE_NAME = re.compile(r"[^A-Za-z0-9._-]")
 # gravita dei rilievi (00 §3.9) per la gravita di Semgrep; gitleaks: un segreto e `critical`
@@ -91,7 +88,7 @@ def _clean_rel(raw, control: bool = True) -> tuple[str | None, str]:
     if not parts or ".." in parts:
         return None, "fuori dalla radice"
     for part in parts:
-        if ":" in part or part.endswith((".", " ")) or part.split(".")[0].lower() in _RESERVED:
+        if ":" in part or part.endswith((".", " ")) or paths.is_reserved_name(part):
             return None, "nome di file non ammesso"
     if control and (parts[-1].lower() in CONTROL_FILES
                     or any(p.lower() in CONTROL_DIRS for p in parts[:-1])):

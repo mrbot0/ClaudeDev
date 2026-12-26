@@ -16,9 +16,9 @@ from avt.text import clip
 
 AUTHOR = "ArchitectureModeling"
 SECTIONS = ("Contesto", "Decisione", "Alternative considerate", "Conseguenze")
-_REQUIREMENT = re.compile(r"(?:REQ|NFR)-\d{4}\Z")
+_REQUIREMENT = re.compile(r"(?:REQ|NFR)-\d{4}\Z", re.ASCII)
 _TITLE = re.compile(r"#\s+ADR-\d+\s+[—–-]\s+(.*\S)\s*\Z")
-_ADR_FILE = re.compile(r"(ADR)-(\d{4,})\.md\Z")
+_ADR_FILE = re.compile(r"(ADR)-(\d{4,})\.md\Z", re.ASCII)
 
 
 def check_id(value: str) -> str:

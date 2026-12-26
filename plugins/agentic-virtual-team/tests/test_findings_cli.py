@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 from avt import entries, findings
+from avt.errors import AvtError
 from avt.paths import area_path
 
 SCRIPT = "skills/review-protocol/scripts/findings.py"
@@ -550,3 +551,29 @@ def test_findings_validate_fifo(project_root, run_script):
     os.mkfifo(project_root / "pipe.md")
     code, out = run_script(SCRIPT, "validate", "pipe.md")
     assert code == 1 and out["status"] == "fail" and _codes(out) == ["INPUT_UNREADABLE"]
+
+
+# ---------------------------------------------------------------- solo cifre ASCII (L5)
+
+ARABIC_ID = "FND-١٢٣٤"
+
+
+def test_check_id_ascii_only():
+    with pytest.raises(AvtError) as exc:
+        findings.check_id(ARABIC_ID)
+    assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"
+
+
+def test_load_ascii_only(project_root):
+    _store(project_root, 1)
+    (_dir(project_root) / "FND-0001.md").replace(_dir(project_root) / f"{ARABIC_ID}.md")
+    _store(project_root, 2)
+    assert [m["id"] for m in findings.load(project_root)] == ["FND-0002"]
+
+
+def test_load_still_reads_other_malformed_names(project_root):
+    """Il caricamento dei cancelli resta fail-closed: si salta solo l'ID con cifre non ASCII."""
+    (_dir(project_root) / "FND-x.md").write_text("niente frontmatter", encoding="utf-8")
+    with pytest.raises(AvtError) as exc:
+        findings.load(project_root)
+    assert exc.value.code == "FINDING_INVALID"

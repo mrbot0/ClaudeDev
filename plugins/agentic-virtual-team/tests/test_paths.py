@@ -1,5 +1,6 @@
 import pytest
 
+from avt import paths
 from avt.errors import AvtError
 from avt.paths import (
     AREAS,
@@ -111,3 +112,14 @@ def test_unknown_area(project_root):
     with pytest.raises(AvtError) as e:
         area_path(project_root, "nonesiste")
     assert e.value.code == "AREA_UNKNOWN"
+
+
+@pytest.mark.parametrize("part, reserved", [
+    ("CON.json", True), ("com1", True), ("nul.txt", True), ("LPT9.tar.gz", True), ("Aux", True),
+    ("console", False), ("com10", False), ("a.con", False), ("", False)])
+def test_reserved_names(part, reserved):
+    assert paths.is_reserved_name(part) is reserved
+
+
+def test_reserved_names_set():
+    assert isinstance(paths.RESERVED_NAMES, frozenset) and len(paths.RESERVED_NAMES) == 24

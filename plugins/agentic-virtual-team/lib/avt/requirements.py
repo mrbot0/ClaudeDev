@@ -11,7 +11,8 @@ REQUIRED_SECTIONS = (
     "Obiettivi e misure di successo", "Utenti e attori", "Scenari", "Requisiti funzionali",
     "Requisiti non funzionali", "Vincoli", "Fuori ambito", "Glossario", "Domande aperte",
 )
-ID_RE = re.compile(r"^(REQ|NFR)-\d{4}$")
+# `[0-9]` e non `re.ASCII`: `_REQ_HEADING` riusa il testo della regex, non le sue opzioni
+ID_RE = re.compile(r"^(REQ|NFR)-[0-9]{4}$")
 MAX_INPUT_BYTES = 5 * 1024 * 1024
 
 _KIND_SECTION = {"REQ": "requisiti funzionali", "NFR": "requisiti non funzionali"}

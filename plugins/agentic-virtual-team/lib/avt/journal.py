@@ -186,7 +186,7 @@ def relevant(root: Path, items: list[dict]) -> list[dict]:
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _CODE_SPAN = re.compile(r"`+[^`\n]*`+")
 _LINK = re.compile(r"\[[^\]\n]*\]\(\s*(?:<([^>\n]*)>|([^)\s]*))[^)\n]*\)")
-_ID = re.compile(r"\b(" + "|".join(CHECKED_PREFIXES) + r")-(\d{4,})\b")
+_ID = re.compile(r"\b(" + "|".join(CHECKED_PREFIXES) + r")-([0-9]{4,})\b")
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
 
 

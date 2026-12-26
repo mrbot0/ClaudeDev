@@ -16,7 +16,7 @@ CITATION_RE = re.compile(r"\[S:([^\]\n]*)\]")
 ANCHOR_LINE_RE = re.compile(r'<a id="([^"]*)"></a>\Z')
 UNRECOGNIZED = ""  # primo elemento delle coppie di parse_citations per una forma non valida
 
-_PART_RE = re.compile(r"(SRC-\d{4,})\s+(\S.*)\Z")
+_PART_RE = re.compile(r"(SRC-[0-9]{4,})\s+(\S.*)\Z")
 _UNIT_RE = re.compile(r"(p|slide|par)\.?\s*(\d+)\Z", re.IGNORECASE)
 _BLOCK = 1024 * 1024
 

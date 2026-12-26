@@ -23,7 +23,7 @@ from avt import config, inputs, paths, scheduler, tools
 from avt.errors import AvtError
 from avt.requirements import MAX_INPUT_BYTES
 from avt.result import Detail
-from avt.text import MAX_DETAILS, cap_details, clip
+from avt.text import CappedDetails, cap_details, clip
 from avt.walk import bounded_walk
 
 try:  # il modulo lzma puo mancare in un Python compilato senza liblzma
@@ -74,54 +74,15 @@ _EXPECT = re.compile(r"(?<![\w$])expect(?:\.\w+)?\s*\(")
 _BOUNDARY = re.compile(r"(?<![\w.$])test\.(?:describe|beforeEach|afterEach|beforeAll|afterAll)"
                        r"(?:\.\w+)?\s*\(")
 _FIXED_WAIT = re.compile(r"waitForTimeout\s*\(")
-_REQ_ID = re.compile(r"(?:REQ|NFR)-\d")
+_REQ_ID = re.compile(r"(?:REQ|NFR)-\d", re.ASCII)
 _CLASS = re.compile(r"\.[A-Za-z_-][\w-]*")
 _XPATH_START = ("//", "(//", "xpath=", "..")
 _NO_ASSERT_KINDS = {"skip", "fixme"}
 
 
-# ---------------------------------------------------------------- rilievi con tetto
-
-class _Details:
-    """Rilievi con il tetto di `text.cap_details`, senza tenere in memoria piu di
-    `MAX_DETAILS` errori e `MAX_DETAILS` avvisi. Stesse regole di `text.cap_details` (lista
-    invariata sotto il tetto, errori prima degli avvisi, riepilogo `DETAILS_TRUNCATED` con lo
-    stesso messaggio): se cambia quella funzione, va cambiata anche questa classe."""
-
-    def __init__(self) -> None:
-        self.ordered: list[Detail] = []
-        self.errors: list[Detail] = []
-        self.others: list[Detail] = []
-        self.total = 0
-        self.error_total = 0
-
-    def add(self, detail: Detail) -> None:
-        self.total += 1
-        if detail.severity == "error":
-            self.error_total += 1
-            if len(self.errors) < MAX_DETAILS:
-                self.errors.append(detail)
-        elif len(self.others) < MAX_DETAILS:
-            self.others.append(detail)
-        if len(self.ordered) <= MAX_DETAILS:
-            self.ordered.append(detail)
-
-    append = add  # come una lista: `walk.bounded_walk` ci scrive i file saltati
-
-    def result(self) -> list[Detail]:
-        if self.total <= MAX_DETAILS:
-            return self.ordered
-        kept = (self.errors + self.others)[:MAX_DETAILS]
-        dropped_errors = max(0, self.error_total - MAX_DETAILS)
-        return kept + [Detail(
-            "DETAILS_TRUNCATED", "error" if dropped_errors else "warning",
-            f"Mostrati {MAX_DETAILS} rilievi su {self.total} (di cui {self.error_total} "
-            f"errori): {self.total - MAX_DETAILS} omessi")]
-
-
 # ---------------------------------------------------------------- lint
 
-def _test_files(root: Path, base: Path, out: _Details) -> list[tuple[Path, int]]:
+def _test_files(root: Path, base: Path, out: CappedDetails) -> list[tuple[Path, int]]:
     """File di test sotto `base`, senza seguire collegamenti, entro `MAX_WALK_FILES` voci."""
     if base.is_file():
         return [(base, base.stat().st_size)]
@@ -171,7 +132,7 @@ def _fragile(selector: str) -> str | None:
     return None
 
 
-def _lint_text(text: str, where: str, out: _Details) -> int:
+def _lint_text(text: str, where: str, out: CappedDetails) -> int:
     """Rilievi di un file; restituisce il numero di test trovati."""
     starts = [0]
     pos = text.find("\n")
@@ -223,7 +184,7 @@ def lint(root: Path, arg: str) -> tuple[dict, list[Detail]]:
     """Lint dei test Playwright sotto `arg` (cartella o file dentro la radice)."""
     root, base = inputs.resolve(root, arg, kind="any", label="Percorso dei test",
                                 missing_code="PATH_NOT_FOUND")
-    out = _Details()
+    out = CappedDetails()
     files = _test_files(root, base, out)
     total_bytes = tests = linted = 0
     for path, size in files:

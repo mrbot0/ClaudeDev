@@ -11,6 +11,7 @@ from fakes import FakeRunner
 
 from avt import playwright
 from avt.errors import AvtError
+from avt.text import CappedDetails
 
 PLUGIN = Path(__file__).resolve().parent.parent
 LINT = "skills/playwright-testing/scripts/pw-lint.py"
@@ -942,7 +943,6 @@ def test_fifo_argument(project_root, run_script):
 
 def test_lint_skips_keep_memory_bound(project_root, monkeypatch):
     """I file saltati dalla visita finiscono subito nei rilievi con tetto, non in una lista."""
-    monkeypatch.setattr(playwright, "MAX_DETAILS", 3)
     for i in range(10):
         _write(project_root, f"e2e/f{i}.spec.ts", "")
     real = os.lstat
@@ -952,7 +952,7 @@ def test_lint_skips_keep_memory_bound(project_root, monkeypatch):
             raise PermissionError(13, "negato", os.fspath(path))
         return real(path, *args, **kwargs)
     monkeypatch.setattr(os, "lstat", fake)
-    out = playwright._Details()
+    out = CappedDetails(3)
     assert playwright._test_files(project_root, project_root / "e2e", out) == []
     assert out.total == 10 and len(out.others) == 3 and len(out.ordered) == 4
 

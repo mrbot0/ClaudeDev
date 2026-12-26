@@ -90,9 +90,6 @@ EXIT_CODES: dict[str, dict[int | range | str, tuple[str, str | None]]] = {
 RESULTS_VERSION = "1.0.0"
 _ADAPTERS = ("semgrep", "gitleaks")
 _ENTRY_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-# nomi di dispositivo di Windows: non possono essere nomi di file dei risultati
-_RESERVED_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)),
-                   *(f"lpt{i}" for i in range(10))}
 # voci (file e cartelle) visitate: sotto tests/ oltre il tetto un avviso, sotto contratti/ un errore
 MAX_WALK_ENTRIES = 10_000
 _MAX_CONTRACTS = 1000
@@ -300,7 +297,7 @@ def entry_specs(entries, where: str, known, placeholder: str, level: int,
         name = entry.get("name")
         command = entry.get("command", entry.get("cmd"))
         if (not isinstance(name, str) or not _ENTRY_NAME.fullmatch(name)
-                or name.split(".")[0].lower() in _RESERVED_NAMES
+                or paths.is_reserved_name(name)
                 or not isinstance(command, list) or not command
                 or not all(isinstance(a, str) and a and "\x00" not in a for a in command)
                 or command.count(placeholder) > 1 or command[0] == placeholder):

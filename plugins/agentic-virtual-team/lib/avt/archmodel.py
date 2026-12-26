@@ -13,7 +13,7 @@ from avt.requirements import MAX_INPUT_BYTES, Document
 from avt.result import Detail
 from avt.text import clip
 
-REQ_ID = re.compile(r"\b(?:REQ|NFR)-\d{4}\b")
+REQ_ID = re.compile(r"\b(?:REQ|NFR)-[0-9]{4}\b")
 EXTENSIONS = {".mmd": "mermaid", ".dsl": "structurizr"}
 
 _HEADERS = ("C4Context", "C4Container", "C4Component")

@@ -13,7 +13,7 @@ EVENTS = {"start", "step-done", "finish", "review", "fix-round", "escalate",
           "parked", "ruling", "complete", "blocked"}
 
 _SEP = " | "
-_TASK_RE = re.compile(r"(W\d{2,})-(?:T\d{2,}|[a-z][a-z0-9]*(?:-[a-z0-9]+)*)")
+_TASK_RE = re.compile(r"(W\d{2,})-(?:T\d{2,}|[a-z][a-z0-9]*(?:-[a-z0-9]+)*)", re.ASCII)
 _SHA = r"[0-9a-f]{7,40}"
 _BASE_RE = re.compile(_SHA)
 _COMMITS_RE = re.compile(rf"{_SHA}(?:\.\.{_SHA})?")

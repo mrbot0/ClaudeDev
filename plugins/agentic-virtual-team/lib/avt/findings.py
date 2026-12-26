@@ -14,14 +14,14 @@ from .locking import atomic_write_text, file_lock
 from .options import MAX_NODES, count_nodes, load_yaml, parse_yaml_map
 from .requirements import MAX_INPUT_BYTES
 from .result import Detail
-from .text import MAX_DETAILS, cap_details, clip
+from .text import MAX_DETAILS, CappedDetails, clip
 
 BLOCKING_SEVERITIES = ("critical", "important")
 MAX_LISTED = 1000
 RESOLUTION_REQUIRED = ("parked", "rejected")
-_FND_FILE = re.compile(r"FND-(\d{4,})\.md\Z")
-_WAVE = re.compile(r"W\d{2,}\Z")
-_TASK = re.compile(r"W\d{2,}-(?:T\d{2,}|[a-z][a-z0-9]*(?:-[a-z0-9]+)*)\Z")
+_FND_FILE = re.compile(r"FND-(\d{4,})\.md\Z", re.ASCII)
+_WAVE = re.compile(r"W\d{2,}\Z", re.ASCII)
+_TASK = re.compile(r"W\d{2,}-(?:T\d{2,}|[a-z][a-z0-9]*(?:-[a-z0-9]+)*)\Z", re.ASCII)
 _RULING = re.compile(r"\S[^\r\n]*[ \t][—–-][ \t]+\S[^\r\n]*\Z")
 _PLACEHOLDER_ID = "FND-0000"
 # campi che assegna lo script: chi scrive il rilievo non li decide
@@ -29,9 +29,13 @@ _ASSIGNED = ("schema_version", "id", "type", "created")
 
 
 def load(root: Path) -> list[dict]:
-    """Frontmatter di ogni rilievo (con `id` dal nome del file se manca)."""
+    """Frontmatter di ogni rilievo (con `id` dal nome del file se manca). Un `FND-<cifre non
+    ASCII>.md` non è un rilievo (L5); ogni altro nome si legge, e se non va è un errore."""
     out = []
     for path in sorted(paths.area_path(root, "rilievi").glob("FND-*.md")):
+        number = path.stem[4:]
+        if number.isdecimal() and not number.isascii():
+            continue
         try:
             meta, _ = read_entry(path)
         except AvtError as exc:
@@ -248,23 +252,23 @@ def _summary(meta: dict) -> dict:
 
 
 class _Skips:
-    """Avvisi `FINDING_SKIPPED`: i dettagli passano da `cap_details`; si tiene a parte il
-    numero vero dei file saltati (`cap_details` lo mette solo nel testo del riepilogo) e non si
-    costruiscono più di `MAX_DETAILS + 1` avvisi, così la memoria non cresce con l'input."""
+    """Avvisi `FINDING_SKIPPED` in un `CappedDetails` (la memoria non cresce con l'input);
+    `count` è il numero vero dei file saltati."""
 
     def __init__(self):
-        self.count = 0
-        self._kept: list[Detail] = []
+        self._capped = CappedDetails()
+
+    @property
+    def count(self) -> int:
+        return self._capped.total
 
     def add(self, name: str, reason: str) -> None:
-        self.count += 1
-        if len(self._kept) <= MAX_DETAILS:
-            self._kept.append(Detail("FINDING_SKIPPED", "warning",
-                                     f"Rilievo saltato: {clip(reason, 300)}", name))
+        self._capped.add(Detail("FINDING_SKIPPED", "warning",
+                                f"Rilievo saltato: {clip(reason, 300)}", name))
 
     def details(self) -> list[Detail]:
-        out = cap_details(self._kept)
-        if self.count > len(self._kept):  # il riepilogo di cap_details conta solo quelli tenuti
+        out = self._capped.result()
+        if self.count > MAX_DETAILS + 1:  # con un solo omesso resta il testo di `CappedDetails`
             out = out[:MAX_DETAILS] + [Detail(
                 "DETAILS_TRUNCATED", "warning",
                 f"Mostrati {MAX_DETAILS} avvisi su {self.count}: "

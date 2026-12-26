@@ -825,7 +825,7 @@ def oasdiff_changes(json_text: str) -> list[dict]:
     return changes
 
 
-_REQ_ID = re.compile(r"\b(?:REQ|NFR)-\d{4}\b")
+_REQ_ID = re.compile(r"\b(?:REQ|NFR)-[0-9]{4}\b")
 MAX_TRACE_DETAILS = 1000
 MAX_TRACE_IDS = 100
 MAX_TRACE_ENDPOINTS = 1000
