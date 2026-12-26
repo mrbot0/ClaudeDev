@@ -19,6 +19,12 @@ SECTIONS = ("Contesto", "Decisione", "Alternative considerate", "Conseguenze")
 _REQUIREMENT = re.compile(r"(?:REQ|NFR)-\d{4}\Z", re.ASCII)
 _TITLE = re.compile(r"#\s+ADR-\d+\s+[—–-]\s+(.*\S)\s*\Z")
 _ADR_FILE = re.compile(r"(ADR)-(\d{4,})\.md\Z", re.ASCII)
+_ANY_DIGITS = re.compile(r"ADR-\d+\.md\Z")  # anche cifre non ASCII, per segnalarle
+
+
+def _foreign_digits(name: str) -> bool:
+    """`ADR-<cifre>.md` con almeno una cifra non ASCII: non e un ID, ma non deve sparire (T8)."""
+    return _ANY_DIGITS.fullmatch(name) is not None and not name.isascii()
 
 
 def check_id(value: str) -> str:
@@ -144,6 +150,12 @@ def list_adrs(root: Path) -> tuple[list[dict], list[Detail]]:
                      "requirements": _id_list(meta.get("requirements")),
                      "supersedes": _id_list(meta.get("supersedes")),
                      "superseded_by": _text(meta.get("superseded_by"))})
+    if folder.is_dir():
+        details.extend(Detail("ADR_UNREADABLE", "warning",
+                              "ADR saltato: il numero ha cifre non ASCII, rinominare il file",
+                              name)
+                       for name in sorted(p.name for p in folder.iterdir())
+                       if _foreign_digits(name))
     return adrs, details
 
 

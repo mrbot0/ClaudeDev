@@ -1488,3 +1488,12 @@ def test_trace_interface_is_a_token(project_root, run_script):
     assert code == 1
     assert [(d["code"], d["where"]) for d in out["details"]] == [
         ("REQ_WITHOUT_ENDPOINT", "REQ-0012")]
+
+
+@pytest.mark.parametrize("line", ['note: "\\UFFFFFFFF"', "n: " + ":".join(["1"] * 300) + ".5"])
+def test_load_overflowing_value_is_invalid(project_root, line):
+    """Un valore fuori scala (`OverflowError`) e un contratto non valido, non un traceback."""
+    _put(project_root, "enorme.yaml", f"openapi: 3.0.3\n{line}\n")
+    with pytest.raises(AvtError) as exc:
+        openapi.load(project_root, "enorme.yaml")
+    assert exc.value.code == "CONTRACT_INVALID"

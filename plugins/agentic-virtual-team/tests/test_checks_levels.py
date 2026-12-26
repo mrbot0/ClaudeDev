@@ -1422,3 +1422,26 @@ def test_oversized_yaml_with_a_backslash_is_not_parsed(project_root, monkeypatch
     data = b"# \\" + b"x" * checks_wave.MAX_INPUT_BYTES
     status, res = _lint_only(project_root, "x.yaml", data)
     assert status == Status.FAIL and "INPUT_TOO_LARGE" in res["output"]
+
+
+def test_level3_overflowing_yaml_does_not_stop_the_level(project_root, monkeypatch):
+    """Un valore fuori scala nel YAML da `fail` a `openapi-lint`; lo strumento dopo gira."""
+    _config(project_root, {"level3": ["openapi-lint", "pytest"]})
+    _write(project_root, ".team-memory/progetto/contratti/x.yaml", 'note: "\\UFFFFFFFF"\n')
+    FakeRunner(monkeypatch).set("pytest")
+    status, _, results = checks_wave.run_level3(project_root, None, "W01", 600)
+    assert status == Status.FAIL
+    assert [(r["tool"], r["status"]) for r in results] == [
+        ("openapi-lint", "fail"), ("pytest", "pass")]
+
+
+@pytest.mark.parametrize("host", ["10.0.0.1;x", "10.0.0.1,x", "10.0.0.1&x", '"10.0.0.1"',
+                                  "<10.0.0.1>", "a!b.example"])
+def test_endpoint_refuses_odd_host_characters(host):
+    endpoint, hint = checks_target._read_endpoint(f"http://{host}/")
+    assert endpoint is None and "lettere, cifre" in hint
+
+
+@pytest.mark.parametrize("host", ["my_host", "a-b.example", "xn--bcher-kva.example", "10.0.0.2"])
+def test_endpoint_keeps_ordinary_hosts(host):
+    assert checks_target._read_endpoint(f"http://{host}/")[0] == ("http", host, 80)

@@ -283,3 +283,16 @@ def test_oversized_adr_file_is_not_read(project_root):
     with pytest.raises(AvtError) as err:
         adr.supersede(project_root, "ADR-0001", "ADR-0002")
     assert err.value.code == "INPUT_TOO_LARGE" and err.value.status == "fail"
+
+
+def test_list_reports_non_ascii_digits(project_root, run_script):
+    """T8: un nome con cifre non ASCII si segnala, non sparisce dall'elenco."""
+    _write(project_root, 1, status="active")
+    (_adr_dir(project_root) / "ADR-000\uff11.md").write_text("x", encoding="utf-8")
+    code, out = run_script(SCRIPT, "list")
+    assert code == 0 and [a["id"] for a in out["adrs"]] == ["ADR-0001"]
+    assert [(d["code"], d["severity"], d["where"]) for d in out["details"]] == [
+        ("ADR_UNREADABLE", "warning", "ADR-000\uff11.md")]
+    assert "cifre non ASCII" in out["details"][0]["message"]
+    code, out = run_script(SCRIPT, "new", "--title", "Nuovo")
+    assert out["id"] == "ADR-0002"

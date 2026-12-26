@@ -34,6 +34,8 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 _BRACKETED = re.compile(r"\[[^\[\]]*\](?::[0-9]*)?")
 # ultima etichetta di un host che e un indirizzo IPv4, valido o no: mai un nome
 _NUMERIC_LABEL = re.compile(r"[0-9]+|0x[0-9a-f]*")
+# il trattino basso non e di un nome DNS, ma i nomi locali (Docker, Windows) lo usano
+_LABEL = re.compile(r"[a-z0-9_-]+")
 
 
 def _ipv4(host: str) -> str | None:
@@ -103,6 +105,8 @@ def _read_endpoint(url) -> tuple[tuple[str, str, int] | None, str]:
         labels = canonical.split(".")
         if not all(0 < len(label) <= 63 for label in labels):
             return None, "l'host ha un'etichetta vuota o più lunga di 63 caratteri"
+        if not all(_LABEL.fullmatch(label) for label in labels):
+            return None, "nell'host sono ammessi solo lettere, cifre, punti, `-` e `_`"
         if _NUMERIC_LABEL.fullmatch(labels[-1]):
             canonical = _ipv4(canonical)
             if canonical is None:

@@ -40,8 +40,9 @@ class _Loader(yaml.SafeLoader):
 
 
 # errori di `parse` su un testo non valido: PyYAML lascia uscire anche quelli di un valore che non
-# corrisponde al suo tag (`!!int ""`, `!!bool x`, `!!timestamp x`)
-PARSE_ERRORS = (yaml.YAMLError, RecursionError, ValueError, LookupError, AttributeError, TypeError)
+# corrisponde al suo tag (`!!int ""`, `!!bool x`, `!!timestamp x`) o e fuori scala (OverflowError)
+PARSE_ERRORS = (yaml.YAMLError, RecursionError, ValueError, LookupError, AttributeError, TypeError,
+                ArithmeticError)
 
 
 def parse(data: str | bytes):
