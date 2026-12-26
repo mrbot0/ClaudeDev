@@ -1,7 +1,9 @@
 """Controlli deterministici di livello 4 (DAST, carico, SBOM e firme) verso un ambiente ammesso:
 mai la produzione. Le parti comuni sono in `avt.checks`."""
 
+import ipaddress
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -29,34 +31,90 @@ LEVEL4_TOOLS: dict[str, list[str]] = {
 }
 _MAX_COSIGN = 100
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+_BRACKETED = re.compile(r"\[[^\[\]]*\](?::[0-9]*)?")
+# ultima etichetta di un host che e un indirizzo IPv4, valido o no: mai un nome
+_NUMERIC_LABEL = re.compile(r"[0-9]+|0x[0-9a-f]*")
+
+
+def _ipv4(host: str) -> str | None:
+    """Forma canonica di un indirizzo IPv4 scritto con 1-4 parti decimali, ottali (`0...`) o
+    esadecimali (`0x...`), l'ultima delle quali riempie i byte rimasti (`127.1`, `0x7f000001`);
+    `None` se non e valido. Regole nostre: quelle di `socket.inet_aton` cambiano col sistema."""
+    parts = host.split(".")
+    if len(parts) > 4:
+        return None
+    values = []
+    for part in parts:
+        if re.fullmatch(r"0x[0-9a-f]+", part):
+            values.append(int(part, 16))
+        elif re.fullmatch(r"0[0-7]*", part):
+            values.append(int(part, 8))
+        elif re.fullmatch(r"[1-9][0-9]*", part):
+            values.append(int(part))
+        else:
+            return None
+    *head, last = values
+    if any(v > 255 for v in head) or last >= 256 ** (4 - len(head)):
+        return None
+    for i, value in enumerate(head):
+        last += value << (8 * (3 - i))
+    return ipaddress.IPv4Address(last).compressed
+
+
+def _ipv6(host: str) -> str | None:
+    """Forma canonica di un indirizzo IPv6; un IPv4 mappato (`::ffff:a.b.c.d`) diventa IPv4."""
+    try:
+        address = ipaddress.IPv6Address(host)
+    except ValueError:
+        return None
+    return (address.ipv4_mapped or address).compressed
+
+
+def _read_endpoint(url) -> tuple[tuple[str, str, int] | None, str]:
+    """`((schema, host canonico, porta effettiva), "")` di un URL http/https, oppure
+    `(None, che cosa correggere)`. Host: minuscolo, senza punto finale, indirizzi IP nella forma
+    canonica; porta predefinita 80/443. Nessuna risoluzione DNS."""
+    generic = "serve un indirizzo http o https completo e valido, senza spazi né barre rovesciate"
+    if not isinstance(url, str):
+        return None, generic
+    url = url.strip()
+    if not url or "\\" in url or any(ord(c) < 33 or ord(c) == 127 for c in url):
+        return None, generic
+    try:
+        parts = urlsplit(url)
+        netloc, host, port = parts.netloc, parts.hostname, parts.port
+    except ValueError:
+        return None, generic
+    scheme = parts.scheme.lower()
+    if scheme not in _DEFAULT_PORTS or not host:
+        return None, generic
+    if "@" in netloc:
+        return None, "togli le credenziali (`utente@`) dall'URL"
+    if not netloc.isascii():
+        return None, ("l'host ha caratteri non ASCII: scrivi un nome nella forma `xn--` "
+                      "(punycode) e un indirizzo IP con cifre ASCII")
+    if "%" in netloc:
+        return None, "togli `%` dall'host: né caratteri codificati né zona IPv6"
+    if "[" in netloc:
+        canonical = _ipv6(host) if _BRACKETED.fullmatch(netloc) else None
+        if canonical is None:
+            return None, "tra parentesi quadre serve un indirizzo IPv6 valido"
+    else:
+        canonical = host.lower().rstrip(".")
+        labels = canonical.split(".")
+        if not all(0 < len(label) <= 63 for label in labels):
+            return None, "l'host ha un'etichetta vuota o più lunga di 63 caratteri"
+        if _NUMERIC_LABEL.fullmatch(labels[-1]):
+            canonical = _ipv4(canonical)
+            if canonical is None:
+                return None, ("l'host finisce con un numero ma non è un indirizzo IPv4 valido: "
+                              "scrivilo come a.b.c.d")
+    return (scheme, canonical, _DEFAULT_PORTS[scheme] if port is None else port), ""
 
 
 def _endpoint(url) -> tuple[str, str, int] | None:
-    """(schema, host, porta effettiva) di un URL http/https: host in IDNA, minuscolo, senza punto
-    finale; porta predefinita 80/443. `None` se non e un testo, non si legge, ha credenziali
-    (`user@`), una barra rovesciata, spazi o caratteri di controllo."""
-    if not isinstance(url, str):
-        return None
-    url = url.strip()
-    if not url or "\\" in url or any(ord(c) < 33 or ord(c) == 127 for c in url):
-        return None
-    try:
-        parts = urlsplit(url)
-        port = parts.port
-        host = parts.hostname
-    except ValueError:
-        return None
-    scheme = parts.scheme.lower()
-    if scheme not in _DEFAULT_PORTS or "@" in parts.netloc or not host:
-        return None
-    host = host.rstrip(".")
-    try:
-        host = host.encode("idna").decode("ascii").lower()
-    except UnicodeError:
-        return None
-    if not host:
-        return None
-    return scheme, host, _DEFAULT_PORTS[scheme] if port is None else port
+    """(schema, host canonico, porta effettiva) di un URL, `None` se non e leggibile."""
+    return _read_endpoint(url)[0]
 
 
 def _same_service(a: tuple[str, str, int], b: tuple[str, str, int]) -> bool:
@@ -72,8 +130,8 @@ def target_url(project: dict, target: str) -> tuple[str | None, str | None]:
     `ARGS_INVALID`. Rifiutati: un ambiente che si chiama `production` (senza distinguere le
     maiuscole) o che punta allo stesso host e porta di uno di questi; una `production` che non
     e un URL leggibile (non si potrebbe escluderla); un URL non http/https, con credenziali,
-    barra rovesciata o illeggibile; un URL il cui schema, host e porta non sono in
-    `dast_allowlist`."""
+    barra rovesciata o illeggibile (host non ASCII, con `%` o con un IPv4 non valido); un URL il
+    cui schema, host e porta non sono in `dast_allowlist`."""
     envs = project.get("environments")
     if not isinstance(target, str) or not isinstance(envs, dict) or target not in envs:
         known = ", ".join(map(str, envs)) if isinstance(envs, dict) else "nessuno"
@@ -85,23 +143,23 @@ def target_url(project: dict, target: str) -> tuple[str | None, str | None]:
         return None, f"{name} è l'ambiente di produzione: mai controlli di livello 4"
     production = []
     for key in prod_names:
-        endpoint = _endpoint(envs[key])
+        endpoint, reason = _read_endpoint(envs[key])
         if endpoint is None:
-            return None, (f"l'URL di {clip(key)} non è un indirizzo http/https leggibile: "
-                          "impossibile escludere la produzione")
+            return None, (f"l'URL di {clip(key)} non è leggibile, impossibile escludere la "
+                          f"produzione: {reason}")
         production.append(endpoint)
     url = envs[target]
-    endpoint = _endpoint(url)
+    endpoint, reason = _read_endpoint(url)
     if endpoint is None:
-        return None, (f"l'URL di {name} non è un indirizzo http o https leggibile senza "
-                      "credenziali né barre rovesciate")
+        return None, f"l'URL di {name} non è leggibile: {reason}"
     if any(_same_service(endpoint, p) for p in production):
         return None, f"{name} punta allo stesso host e porta della produzione"
     allow = project.get("dast_allowlist")
-    allowed = {e for e in map(_endpoint, allow) if e is not None} if isinstance(allow, list) \
-        else set()
-    if endpoint not in allowed:
-        return None, f"l'URL di {name} non è in dast_allowlist di project.yaml"
+    entries = allow if isinstance(allow, list) else []
+    if endpoint not in map(_endpoint, entries):
+        reasons = [reason for _, reason in map(_read_endpoint, entries) if reason]
+        unread = f" (una voce non è leggibile: {reasons[0]})" if reasons else ""
+        return None, f"l'URL di {name} non è in dast_allowlist di project.yaml{unread}"
     return url.strip(), None
 
 

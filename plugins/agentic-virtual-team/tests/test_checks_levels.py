@@ -1109,3 +1109,86 @@ def test_walk_skips_reported_at_levels_2_and_3(project_root, monkeypatch):
     assert status == Status.ERROR and results[0]["files"] == [base + "api.yaml"]  # T6
     assert [(d.code, d.where) for d in details] == [
         ("FILE_SKIPPED", base + "link.yaml"), ("TOOL_ERROR", None)]
+
+
+# ---------------------------------------------------------------- host canonici (L7, T10)
+def _target(root, monkeypatch, production, cand, allow=None):
+    """(stato, messaggio, comandi avviati) del livello 4 verso `cand`, ammesso in dast_allowlist."""
+    _config(root, {"level4": ["syft"]},
+            {"environments": {"production": production, "cand": cand},
+             "dast_allowlist": [cand] if allow is None else allow})
+    fake = FakeRunner(monkeypatch).set("syft")
+    status, details, _ = checks_target.run_level4(root, "cand", 600)
+    if status == Status.FAIL:
+        assert [d.code for d in details] == ["TARGET_NOT_ALLOWED"]
+    return status, details[0].message if details else "", fake.calls
+
+
+@pytest.mark.parametrize("cand", [
+    "http://2130706433/", "http://0x7f.1/", "http://0X7F.1/", "http://0177.0.0.1/",
+    "http://127.1/", "http://127.0.1/", "http://0x7f000001/", "http://127.0.0.1./",
+    "http://127.1./", "http://[::ffff:127.0.0.1]/", "http://[::FFFF:7f00:1]/",
+])
+def test_target_url_canonical_hosts(project_root, monkeypatch, cand):
+    status, message, calls = _target(project_root, monkeypatch, "http://127.0.0.1/", cand)
+    assert status == Status.FAIL and "stesso host" in message and calls == []
+    # la forma insolita puo stare anche dalla parte di production
+    status, message, calls = _target(project_root, monkeypatch, cand, "http://127.0.0.1/")
+    assert status == Status.FAIL and "stesso host" in message and calls == []
+
+
+def test_target_url_canonical_hosts_ipv6(project_root, monkeypatch):
+    for prod, cand in (("http://[::1]/", "http://[0:0:0:0:0:0:0:1]/"),
+                       ("http://[0:0:0:0:0:0:0:1]/", "http://[::1]:443/"),
+                       ("https://[2001:DB8::a]/", "https://[2001:db8:0::000A]/")):
+        status, message, calls = _target(project_root, monkeypatch, prod, cand)
+        assert status == Status.FAIL and "stesso host" in message and calls == []
+
+
+@pytest.mark.parametrize("cand,hint", [
+    ("http://staging.example.com%2e/", "%"),
+    ("http://h%41st/", "%"),
+    ("http://[fe80::1%25eth0]/", "zona"),
+    ("http://b\u00fccher.example/", "xn--"),
+    ("http://\uff11\uff12\uff17.0.0.1/", "ASCII"),
+    ("http://127\u30020.0.1/", "ASCII"),
+    ("http://256.1.1.1/", "IPv4"),
+    ("http://08.1.1.1/", "IPv4"),
+    ("http://1.2.3.4.5/", "IPv4"),
+    ("http://4294967296/", "IPv4"),
+    ("http://127.0.65536/", "IPv4"),
+    ("http://127.0x/", "IPv4"),
+    ("http://127..1/", "etichetta"),
+    ("http://[v1.x]/", None),
+    ("http://[::1]x/", None),
+])
+def test_target_url_canonical_hosts_refused(project_root, monkeypatch, cand, hint):
+    status, message, calls = _target(project_root, monkeypatch, "http://127.0.0.1/", cand)
+    assert status == Status.FAIL and calls == [] and "stesso host" not in message
+    assert "l'URL di cand" in message and "dast_allowlist" not in message
+    assert hint is None or hint in message
+
+
+def test_target_url_canonical_hosts_allowlist(project_root, monkeypatch):
+    status, _, calls = _target(project_root, monkeypatch, "http://127.0.0.1/",
+                               "http://10.0.0.1:8080", ["http://0x0a.0.0.1:8080"])
+    assert status == Status.PASS and len(calls) == 1
+    # un host xn-- e un nome la cui ultima etichetta non e un numero restano ammessi
+    for cand in ("https://xn--bcher-kva.example/", "http://staging.example.0x7g/"):
+        status, _, calls = _target(project_root, monkeypatch, "http://127.0.0.1/", cand)
+        assert status == Status.PASS and len(calls) == 1
+    # una voce illeggibile non ammette nulla, e il messaggio dice come correggerla
+    status, message, calls = _target(project_root, monkeypatch, "http://127.0.0.1/",
+                                     "https://xn--bcher-kva.example/",
+                                     ["https://b\u00fccher.example/"])
+    assert status == Status.FAIL and calls == []
+    assert "dast_allowlist" in message and "xn--" in message
+
+
+def test_target_url_canonical_hosts_production_unreadable(project_root, monkeypatch):
+    for prod, hint in (("https://b\u00fccher.example/", "xn--"), ("http://256.1.1.1/", "IPv4")):
+        status, message, calls = _target(project_root, monkeypatch, prod,
+                                         "https://staging.example.test")
+        assert status == Status.FAIL and calls == []
+        assert "production" in message and hint in message
+        assert "impossibile escludere la produzione" in message
