@@ -12,12 +12,14 @@ WAVE_ID = re.compile(r"^W\d{2,}$", re.ASCII)
 TASK_TITLE = re.compile(r"^###\s+(W[0-9]{2,}-T[0-9]{2,})\s*[:\-–—]\s*(.+?)\s*$")
 _SECTION_TITLE = re.compile(r"^##(?!#)\s+(.+?)\s*$")
 _ANY_HEADING = re.compile(r"^#{2,3}(?!#)\s")
-_TASK_ID_HEADING = re.compile(r"^###(?!#)\s.*\bW[0-9]{2,}-T[0-9]{2,}\b")
+# `\d` di proposito (T8): un ID con cifre non ASCII si deve vedere, per rifiutarlo
+_TASK_ID_HEADING = re.compile(r"^###(?!#)\s.*\bW\d{2,}-T\d{2,}\b")
 _FIELD_LINE = re.compile(r"^(\s*)[-*]\s+\*\*(.+?):\*\*\s*(.*)$")
 _BULLET = re.compile(r"^(\s*)[-*]\s+(.*)$")
 _IFACE_ITEM = re.compile(r"^(Usa|Produce):\s*(.*)$")
 _FILE_TOKEN = re.compile(r"`([^`]+)`|\b(crea|modifica|test)\b", re.IGNORECASE)
-_REQ_ID = re.compile(r"\b(?:REQ|NFR)-[0-9]{4}\b")
+# `\d` di proposito (T8): un requisito con cifre non ASCII resta citato, e nessun test lo copre
+_REQ_ID = re.compile(r"\b(?:REQ|NFR)-\d{4}\b")
 _REQUIRED_FIELDS = ("Agente", "File", "Interfacce", "Requisiti")
 _RECEIVES = "Riceve dalle wave precedenti"
 _KEYWORD_GROUP = {"crea": "creates", "modifica": "modifies", "test": "tests"}

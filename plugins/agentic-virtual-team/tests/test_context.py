@@ -278,3 +278,9 @@ def test_contracts_skip_links_and_cap_size(base, monkeypatch):
     assert "contratti/grande-v1.yaml" in names and "x" * 100 not in text
     assert [w.code for w in warnings] == ["CONTRACT_TOO_LARGE"]
     assert "openapi: 3.0.0" in text
+
+
+def test_draft_decision_with_non_ascii_digits_is_refused(base, run_script):
+    _draft(base, 1, DRAFT_BODY + "\nVale DEC-٠٠٠٢.\n")
+    code, out = _build(run_script, base, 1)
+    assert code == 1 and _codes(out) == ["DECISION_NOT_ACTIVE"]

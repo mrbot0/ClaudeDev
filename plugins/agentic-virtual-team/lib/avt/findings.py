@@ -20,6 +20,7 @@ BLOCKING_SEVERITIES = ("critical", "important")
 MAX_LISTED = 1000
 RESOLUTION_REQUIRED = ("parked", "rejected")
 _FND_FILE = re.compile(r"FND-(\d{4,})\.md\Z", re.ASCII)
+_ANY_DIGITS = re.compile(r"FND-\d+\.md\Z")  # anche cifre non ASCII, per rifiutarle
 _WAVE = re.compile(r"W\d{2,}\Z", re.ASCII)
 _TASK = re.compile(r"W\d{2,}-(?:T\d{2,}|[a-z][a-z0-9]*(?:-[a-z0-9]+)*)\Z", re.ASCII)
 _RULING = re.compile(r"\S[^\r\n]*[ \t][—–-][ \t]+\S[^\r\n]*\Z")
@@ -28,14 +29,22 @@ _PLACEHOLDER_ID = "FND-0000"
 _ASSIGNED = ("schema_version", "id", "type", "created")
 
 
+def _foreign_digits(name: str) -> bool:
+    """`FND-<cifre>.md` con almeno una cifra non ASCII: non è un ID, ma non deve sparire (T8)."""
+    return _ANY_DIGITS.fullmatch(name) is not None and not name.isascii()
+
+
+def _check_name(path: Path) -> None:
+    if _foreign_digits(path.name):
+        raise AvtError("FINDING_INVALID",
+                       f"{path.name}: il numero dell'ID ha cifre non ASCII: rinominare il file")
+
+
 def load(root: Path) -> list[dict]:
-    """Frontmatter di ogni rilievo (con `id` dal nome del file se manca). Un `FND-<cifre non
-    ASCII>.md` non è un rilievo (L5); ogni altro nome si legge, e se non va è un errore."""
+    """Frontmatter di ogni rilievo (con `id` dal nome del file se manca)."""
     out = []
     for path in sorted(paths.area_path(root, "rilievi").glob("FND-*.md")):
-        number = path.stem[4:]
-        if number.isdecimal() and not number.isascii():
-            continue
+        _check_name(path)
         try:
             meta, _ = read_entry(path)
         except AvtError as exc:
@@ -186,7 +195,8 @@ def check_wave(value: str) -> str:
 
 
 def _read_stored(path: Path) -> tuple[dict, str]:
-    """Un rilievo su disco, con i guardiani: collegamento, dimensione, alias a cascata."""
+    """Un rilievo su disco, con i guardiani: nome, collegamento, dimensione, alias a cascata."""
+    _check_name(path)
     try:
         info = os.lstat(path)  # una sola chiamata: collegamento e dimensione
     except OSError as exc:
@@ -277,7 +287,10 @@ class _Skips:
 
 
 def _finding_files(folder: Path) -> list[Path]:
-    return sorted((p for p in folder.iterdir() if _FND_FILE.fullmatch(p.name)),
+    """I rilievi della cartella, più i nomi con cifre non ASCII: `_read_stored` li rifiuta e chi
+    legge li riporta come saltati."""
+    return sorted((p for p in folder.iterdir()
+                   if _FND_FILE.fullmatch(p.name) or _foreign_digits(p.name)),
                   key=lambda p: p.name)
 
 

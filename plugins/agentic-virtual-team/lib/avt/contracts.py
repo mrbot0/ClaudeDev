@@ -8,7 +8,8 @@ from avt.result import Detail
 
 CITATION = re.compile(r"\[contratto:\s*([a-z0-9]+(?:-[a-z0-9]+)*)-v(\d+)\]")
 _FILE_NAME = re.compile(r"^([a-z0-9]+(?:-[a-z0-9]+)*)-v(\d+)\.[^.]+$")
-_PRODUCER = re.compile(r"\b(W[0-9]{2,})-T[0-9]{2,}\b")  # con o senza parentesi
+# `\d` di proposito (T8): un produttore con cifre non ASCII non è mai di questa wave
+_PRODUCER = re.compile(r"\b(W\d{2,})-T\d{2,}\b")  # con o senza parentesi
 
 
 def _versions(root: Path) -> dict[str, set[int]]:

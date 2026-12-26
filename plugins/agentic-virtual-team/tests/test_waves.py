@@ -138,7 +138,8 @@ def test_parse_index(tmp_path):
 
 
 @pytest.mark.parametrize("heading", ["### W01-T01 Elenco ordini", "### W01-T01",
-                                     "### Task W01-T01: Elenco"])
+                                     "### Task W01-T01: Elenco", "### W٠١-T٠١ — Elenco",
+                                     "### W01-T0١ — Elenco"])
 def test_malformed_task_heading_is_invalid(tmp_path, heading):
     p = _wave(tmp_path, f"## Task\n{heading}\n- **Agente:** BackendEngineer\n")
     with pytest.raises(AvtError) as exc:

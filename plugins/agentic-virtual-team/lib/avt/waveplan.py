@@ -16,7 +16,8 @@ from avt.result import Detail
 MAX_CYCLES = 100  # tetto ai cicli riportati: oltre, il piano è comunque da rifare
 EXIT_SECTION = "controllo di uscita"
 
-_PRODUCER = re.compile(r"\(\s*(W[0-9]{2,}-T[0-9]{2,})\s*\)")
+# `\d` di proposito (T8): un produttore con cifre non ASCII risulta inesistente, non ignorato
+_PRODUCER = re.compile(r"\(\s*(W\d{2,}-T\d{2,})\s*\)")
 _IDENT = re.compile(r"[A-Za-z_][\w.]*")
 _STEP = re.compile(r"^\s*[-*]\s+\[[ xX]\]", re.M)
 

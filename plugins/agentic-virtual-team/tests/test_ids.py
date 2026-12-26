@@ -97,27 +97,38 @@ ID_REGEXES = [  # (regex, testo con cifre ASCII che la regex riconosce)
     (ids, "ID_PATTERN", "FND-1234"),
     (waves, "WAVE_ID", "W01"),
     (waves, "TASK_TITLE", "### W01-T02 — Titolo"),
-    (waves, "_TASK_ID_HEADING", "### Task W01-T02"),
-    (waves, "_REQ_ID", "REQ-0001"),
     (findings, "_WAVE", "W01"),
     (findings, "_TASK", "W01-T02"),
     (findings, "_FND_FILE", "FND-1234.md"),
     (ledger, "_TASK_RE", "W01-T02"),
     (context, "_TASK_ID", "W01-T02"),
-    (context, "_DECISION_REF", "DEC-0001"),
-    (contracts, "_PRODUCER", "(W01-T02)"),
-    (waveplan, "_PRODUCER", "(W01-T02)"),
     (adr, "_REQUIREMENT", "REQ-0001"),
     (adr, "_ADR_FILE", "ADR-0001.md"),
     (requirements, "ID_RE", "REQ-0001"),
     (requirements, "_REQ_HEADING", "REQ-0001 — Titolo"),
     (trace, "_REF", "REQ-0001"),
     (sources, "_PART_RE", "SRC-0001 p.12"),
-    (journal, "_ID", "DEC-0001"),
     (archmodel, "REQ_ID", "NFR-0001"),
     (openapi, "_REQ_ID", "NFR-0001"),
     (playwright, "_REQ_ID", "REQ-0001"),
 ]
+# T8: queste trovano le citazioni in un testo e accettano ogni cifra, così l'ID sbagliato arriva
+# al controllo che lo rifiuta invece di sparire
+FINDERS = [
+    (waves, "_TASK_ID_HEADING", "### Task W01-T02"),
+    (waves, "_REQ_ID", "REQ-0001"),
+    (context, "_DECISION_REF", "DEC-0001"),
+    (contracts, "_PRODUCER", "(W01-T02)"),
+    (waveplan, "_PRODUCER", "(W01-T02)"),
+    (journal, "_ID", "DEC-0001"),
+]
+
+
+@pytest.mark.parametrize("module, name, good", FINDERS,
+                         ids=[f"{m.__name__}.{n}" for m, n, _ in FINDERS])
+def test_finders_see_any_digit(module, name, good):
+    regex = getattr(module, name)
+    assert regex.search(good) and regex.search(good.translate(ARABIC))
 
 
 @pytest.mark.parametrize("module, name, good", ID_REGEXES,
@@ -133,16 +144,11 @@ def test_task_ids_ascii_only_in_the_task_number():
     bad = "W01-T" + "02".translate(ARABIC)
     for regex in (findings._TASK, ledger._TASK_RE, context._TASK_ID):
         assert regex.fullmatch(bad) is None
-    for regex in (contracts._PRODUCER, waveplan._PRODUCER):
-        assert regex.search(f"({bad})") is None
     assert waves.TASK_TITLE.match(f"### {bad} — Titolo") is None
-    assert waves._TASK_ID_HEADING.match(f"### {bad}") is None
 
 
 @pytest.mark.parametrize("module, name, good", [
-    (waves, "_REQ_ID", "REQ-0001"), (archmodel, "REQ_ID", "REQ-0001"),
-    (openapi, "_REQ_ID", "REQ-0001"), (journal, "_ID", "DEC-0001"),
-    (context, "_DECISION_REF", "DEC-0001"), (contracts, "_PRODUCER", "W01-T02"),
+    (archmodel, "REQ_ID", "REQ-0001"), (openapi, "_REQ_ID", "REQ-0001"),
     (trace, "_REF", "REQ-0001")])
 def test_ascii_only_keeps_unicode_boundaries(module, name, good):
     """Cambiano solo le cifre: una lettera accentata o una cifra non ASCII attaccata all'ID

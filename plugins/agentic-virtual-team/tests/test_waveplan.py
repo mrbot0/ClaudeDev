@@ -122,6 +122,8 @@ def test_iface_not_produced(tmp_path):
     assert len(_iface(tmp_path, "`get_other()` (W01-T01)")) == 1          # nome non prodotto
     assert len(_iface(tmp_path, "`other()` (W02-T01)")) == 1              # W02 non è una dipendenza
     assert len(_iface(tmp_path, "`get_user()` (W01-T01)", deps=())) == 1  # W01 non è una dipendenza
+    # cifre non ASCII: il secondo produttore è inesistente, non ignorato
+    assert len(_iface(tmp_path, "`get_user()` (W01-T01) (W٠٩-T٠١)")) == 1
     same = make_wave("W02", [], [{"produces": ["`get_user() -> User`"]},
                                  {"uses": ["`get_user()` (W02-T01)"]}])
     found = _validate(tmp_path, doc=_doc("bozza"), w02=same)

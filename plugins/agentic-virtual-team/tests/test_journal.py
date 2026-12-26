@@ -228,3 +228,9 @@ def test_summary_rejects_network_and_out_of_root_links(project_root, monkeypatch
     broken = [d for d in details if d.code == "BROKEN_LINK"]
     assert len(broken) == len(targets), details
     assert all(p.resolve(strict=False).is_relative_to(root) for p in seen), seen
+
+
+def test_summary_id_with_non_ascii_digits_is_broken(project_root, run_script):
+    rel = _summary(project_root, extra="Scelto con DEC-٠٠٤٢ per REQ-٠٠١٢.\n")
+    code, out = run_script(SUMMARY, "--root", str(project_root), rel)
+    assert code == 1 and [d["code"] for d in out["details"]] == ["BROKEN_LINK"] * 2

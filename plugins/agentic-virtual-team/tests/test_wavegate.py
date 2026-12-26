@@ -334,3 +334,23 @@ def test_level3_entries_validated_like_run_checks(green, level3):
     with pytest.raises(AvtError) as exc:
         wavegate.check(green, "W03")
     assert exc.value.code == "CONFIG_INVALID"
+
+
+def test_non_ascii_digits_close_the_gate(green):
+    """T8: rilievo, titolo di task e requisito con cifre non ASCII non passano in silenzio."""
+    text = FIXTURE.read_text(encoding="utf-8")
+    _write_wave(green, text.replace("- **Requisiti:** REQ-0012",
+                                    "- **Requisiti:** REQ-0012, REQ-٠٠٩٩"))
+    assert [(d.code, d.where) for d in wavegate.check(green, "W03")] == \
+        [("REQ_NOT_COVERED", "REQ-٠٠٩٩")]
+    _write_wave(green, text.replace("### W03-T01 — ", "### W٠٣-T٠١ — "))
+    with pytest.raises(AvtError) as exc:
+        wavegate.check(green, "W03")
+    assert exc.value.code == "WAVE_INVALID"
+    _write_wave(green, text)
+    _finding(green, 2)
+    d = _tm(green) / "rilievi"
+    (d / "FND-0002.md").replace(d / "FND-٠٠٠٢.md")
+    with pytest.raises(AvtError) as exc:
+        wavegate.check(green, "W03")
+    assert exc.value.code == "FINDING_INVALID"

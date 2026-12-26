@@ -564,15 +564,35 @@ def test_check_id_ascii_only():
     assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"
 
 
-def test_load_ascii_only(project_root):
-    _store(project_root, 1)
-    (_dir(project_root) / "FND-0001.md").replace(_dir(project_root) / f"{ARABIC_ID}.md")
+def _store_arabic(root, name=ARABIC_ID):
+    _store(root, 9)
+    (_dir(root) / "FND-0009.md").replace(_dir(root) / f"{name}.md")
+
+
+@pytest.mark.parametrize("name", [ARABIC_ID, "FND-000١", "FND-١"])
+def test_load_refuses_non_ascii_digits(project_root, name):
+    """T8: un rilievo bloccante con un nome sbagliato ferma il cancello, non sparisce."""
+    _store_arabic(project_root, name)
     _store(project_root, 2)
-    assert [m["id"] for m in findings.load(project_root)] == ["FND-0002"]
+    with pytest.raises(AvtError) as exc:
+        findings.load(project_root)
+    assert exc.value.code == "FINDING_INVALID" and name in exc.value.message
+
+
+@pytest.mark.parametrize("script", ["skills/review-protocol/scripts/findings.py", "dedupe"])
+def test_non_ascii_digits_are_reported_as_skipped(project_root, run_script, script):
+    _store_arabic(project_root)
+    _store(project_root, 2)
+    args = (DEDUPE,) if script == "dedupe" else (script, "list")
+    code, out = run_script(*args, "--task", "W03-T02")
+    assert code == 0
+    assert [(d["code"], d["where"]) for d in out["details"]] == \
+        [("FINDING_SKIPPED", f"{ARABIC_ID}.md")]
+    assert _dup_of(project_root, "FND-0002") is None
 
 
 def test_load_still_reads_other_malformed_names(project_root):
-    """Il caricamento dei cancelli resta fail-closed: si salta solo l'ID con cifre non ASCII."""
+    """Ogni `FND-*.md` si legge ancora, anche con un nome che non è un ID."""
     (_dir(project_root) / "FND-x.md").write_text("niente frontmatter", encoding="utf-8")
     with pytest.raises(AvtError) as exc:
         findings.load(project_root)

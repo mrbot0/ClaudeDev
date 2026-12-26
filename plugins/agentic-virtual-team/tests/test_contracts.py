@@ -108,7 +108,7 @@ def test_cli_invalid_wave(run_script, project_root):
     assert code == 1 and out["details"][0]["code"] == "WAVE_INVALID"
 
 
-@pytest.mark.parametrize("producer", ["da W01-T03", "W01-T03", "[W01-T03]"])
+@pytest.mark.parametrize("producer", ["da W01-T03", "W01-T03", "[W01-T03]", "(W٠١-T٠٣)"])
 def test_other_wave_producer_without_parentheses_needs_contract(tmp_path, producer):
     text = _fixture_text().replace("  * Usa: `get_session()` (W01-T03) [contratto: db-sessione-v1]",
                                    f"  * Usa: `get_session()` {producer}")
