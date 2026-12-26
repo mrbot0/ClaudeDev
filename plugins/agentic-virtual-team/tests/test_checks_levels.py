@@ -1244,3 +1244,132 @@ def test_level4_tools_get_the_checked_address(project_root, monkeypatch, raw, ch
     assert fake.argvs("zap-baseline")[0][1:3] == ["-t", checked]
     assert fake.argvs("mytool")[0] == ["mytool", checked]
     assert [e for e in envs if e] == [{"AVT_TARGET_URL": checked}]
+
+
+# ---------------------------------------------------------------- contratti riconosciuti (T7)
+CONTRACTS = ".team-memory/progetto/contratti/"
+_NESTED = "type: object\nproperties:\n  openapi: {type: string}\n"
+
+
+def _lint_only(root, name, data):
+    """Livello 3 con il solo openapi-lint e il solo file `name` (byte) in progetto/contratti/."""
+    _config(root, {"level3": ["openapi-lint"]})
+    path = root / CONTRACTS / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    status, _, results = checks_wave.run_level3(root, None, None, 600)
+    return status, results[0]
+
+
+@pytest.mark.parametrize("text,contract", [
+    ("{a: 1}", False),
+    ("{a: openapi}", False),
+    ('{openapi: 3.0.0, info: {title: t, version: "1"}, paths: {}}', True),
+    ('--- {openapi: 3.0.0, info: {title: t, version: "1"}, paths: {}}', True),
+    ("# nota\n---\nopenapi: 3.0.3\n", True),
+    ("  openapi: 3.0.3\n  info: {title: t, version: '1'}\n", True),
+    ("? openapi\n: 3.0.3\n", True),
+    ('{"type": "object",\n"openapi": "3.0.3"}', True),
+    (_NESTED, False),
+    ("testo: |\n  esempio\n  openapi: 3.0.3\n", False),
+    ("- openapi\n", False),
+])
+def test_flow_style_yaml_not_a_contract(project_root, text, contract):
+    status, res = _lint_only(project_root, "x.yaml", text.encode("utf-8"))
+    assert res["files"] == ([CONTRACTS + "x.yaml"] if contract else [])
+    assert (status == Status.NOT_RUN) is (not contract)
+
+
+def test_flow_style_yaml_invalid_json_stays_a_contract(project_root):
+    status, res = _lint_only(project_root, "y.json", b"{bad")
+    assert status == Status.FAIL and res["files"] == [CONTRACTS + "y.json"]
+    assert "CONTRACT_INVALID" in res["output"]
+
+
+def test_contract_utf8_bom(project_root):
+    data = b"\xef\xbb\xbf" + GOOD_CONTRACT.encode("utf-8")
+    status, res = _lint_only(project_root, "x.yaml", data)
+    assert status == Status.PASS and res["files"] == [CONTRACTS + "x.yaml"]
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "utf-16-be", "utf-32"])
+def test_contract_utf16_is_reported_never_skipped(project_root, encoding):
+    """`openapi.load` legge solo UTF-8: il contratto risulta non valido, non assente."""
+    status, res = _lint_only(project_root, "x.yaml", GOOD_CONTRACT.encode(encoding))
+    assert status == Status.FAIL and res["files"] == [CONTRACTS + "x.yaml"]
+    assert "CONTRACT_INVALID" in res["output"]
+
+
+def test_utf16_yaml_with_nested_key_is_not_a_contract(project_root):
+    status, res = _lint_only(project_root, "x.yaml", _NESTED.encode("utf-16"))
+    assert status == Status.NOT_RUN and res["files"] == []
+
+
+@pytest.mark.parametrize("text", [
+    "a: [openapi\n",
+    "a: 1\n--- \nopenapi: 3.0.3\n",  # due documenti
+    "a: " + "[" * 5000 + "openapi",
+    'a: !!int ""\nb: openapi\n',  # PyYAML solleva IndexError
+    "a: !!timestamp openapi\n",  # PyYAML solleva AttributeError
+    "a: !!bool openapi\n",  # PyYAML solleva KeyError
+], ids=["sequenza", "documenti", "annidato", "int", "timestamp", "bool"])
+def test_unparseable_yaml_with_the_word_is_a_contract(project_root, text):
+    status, res = _lint_only(project_root, "x.yaml", text.encode("utf-8"))
+    assert status == Status.FAIL and res["files"] == [CONTRACTS + "x.yaml"]
+    assert "CONTRACT_INVALID" in res["output"]
+
+
+def test_unparseable_yaml_without_the_word_is_not_a_contract(project_root):
+    status, res = _lint_only(project_root, "x.yaml", b"a: [1\n")
+    assert status == Status.NOT_RUN and res["files"] == []
+
+
+@pytest.mark.parametrize("first,line", [
+    ("a0: &a0 [x, x]", "a{0}: &a{0} [{1}]"),
+    ("a0: &a0 {k: 1}", "a{0}: &a{0}\n  <<: [{1}]"),  # chiavi di fusione: PyYAML le copia
+], ids=["alias", "fusione"])
+def test_yaml_alias_bomb_with_the_word_is_a_contract(project_root, first, line):
+    import time
+    lines = ["# openapi", first]
+    for i in range(1, 13):
+        lines.append(line.format(i, ", ".join([f"*a{i - 1}"] * 10)))
+    start = time.monotonic()
+    status, res = _lint_only(project_root, "x.yaml", "\n".join(lines).encode("utf-8"))
+    assert time.monotonic() - start < 20
+    assert status == Status.FAIL and res["files"] == [CONTRACTS + "x.yaml"]
+    assert "INPUT_TOO_LARGE" in res["output"]
+
+
+def test_contract_recognition_stops_at_the_deadline(project_root, monkeypatch):
+    """Il riconoscimento legge i file: anche questo sta nel tempo massimo del livello 3."""
+    _config(project_root, {"level3": ["openapi-lint"]})
+    for i in range(3):
+        _write(project_root, f"{CONTRACTS}s{i}.yaml", _NESTED)
+
+    def no_parse(path):
+        raise AssertionError("file letto oltre il tempo")
+    monkeypatch.setattr(checks_wave, "_is_openapi", no_parse)
+    status, details, results = checks_wave.run_level3(project_root, None, None, 0.0)
+    assert status == Status.ERROR and results[0]["output"] == "TOOL_TIMEOUT"
+    assert [d.code for d in details] == ["TOOL_TIMEOUT"]
+
+
+# ---------------------------------------------------------------- processi uccisi da un segnale (L8b)
+@pytest.mark.parametrize("tool", sorted(checks.EXIT_CODES))
+def test_exit_entry_negative_code(tool):
+    from avt.tools import ToolRun
+    run = ToolRun(name=tool, argv=[tool], returncode=-9, stdout="", stderr="", timed_out=False,
+                  truncated=False, missing=False, duration_ms=0)
+    assert checks.exit_entry(checks.EXIT_CODES[tool], run) == ("error", "TOOL_ERROR")
+    assert checks.exit_entry(None, run) is None
+    assert checks._run_status(run) == "fail"  # senza mappa vale la regola generale
+
+
+@pytest.mark.parametrize("tool,status,code", [
+    ("osv-scanner", Status.ERROR, "TOOL_ERROR"), ("pytest", Status.ERROR, "TOOL_ERROR"),
+    ("vitest", Status.FAIL, "CHECK_FAILED")])
+def test_level3_negative_code(project_root, monkeypatch, tool, status, code):
+    _config(project_root, {"level3": [tool]})
+    FakeRunner(monkeypatch).set(tool, returncode=-9)
+    got, details, _ = checks_wave.run_level3(project_root, None, None, 600)
+    assert got == status and [d.code for d in details] == [code]

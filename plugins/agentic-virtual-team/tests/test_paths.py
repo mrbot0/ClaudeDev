@@ -123,3 +123,8 @@ def test_reserved_names(part, reserved):
 
 def test_reserved_names_set():
     assert isinstance(paths.RESERVED_NAMES, frozenset) and len(paths.RESERVED_NAMES) == 24
+
+
+def test_rel_posix(tmp_path):
+    assert paths.rel_posix(tmp_path, tmp_path) == "."
+    assert paths.rel_posix(tmp_path, tmp_path / "a" / "b.js") == "a/b.js"

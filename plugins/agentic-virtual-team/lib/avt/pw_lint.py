@@ -11,7 +11,7 @@ from pathlib import Path
 
 from avt import inputs
 from avt.errors import AvtError
-from avt.playwright import _rel
+from avt.paths import rel_posix
 from avt.requirements import MAX_INPUT_BYTES
 from avt.result import Detail
 from avt.text import CappedDetails, clip
@@ -66,7 +66,7 @@ def _test_files(root: Path, base: Path, out: CappedDetails) -> list[tuple[Path, 
         skip_dir=lambda name: name in SKIP_DIRS or name.startswith("."))
     if truncated:
         raise AvtError("INPUT_TOO_LARGE",
-                       f"Oltre {MAX_WALK_FILES} voci sotto {clip(_rel(root, base))}: "
+                       f"Oltre {MAX_WALK_FILES} voci sotto {clip(rel_posix(root, base))}: "
                        "indica una cartella piu precisa", status="fail")
     return [(path, info.st_size) for path, info in found]
 
@@ -158,7 +158,7 @@ def lint(root: Path, arg: str) -> tuple[dict, list[Detail]]:
     files = _test_files(root, base, out)
     total_bytes = tests = linted = 0
     for path, size in files:
-        where = clip(_rel(root, path))
+        where = clip(rel_posix(root, path))
         if size > MAX_INPUT_BYTES:
             out.add(Detail("FILE_SKIPPED", "warning",
                            f"Oltre {MAX_INPUT_BYTES} byte: non viene letto", where))

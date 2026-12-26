@@ -45,6 +45,11 @@ GENERAL_AREAS: dict[str, str] = {
 }
 
 
+def rel_posix(root: Path, path: Path) -> str:
+    """`path` relativo a `root` con le barre `/`; `.` se e la radice stessa."""
+    return path.relative_to(root).as_posix() if path != root else "."
+
+
 def is_reserved_name(part: str) -> bool:
     """`part` (un solo segmento di percorso) è un nome di dispositivo di Windows."""
     return part.split(".")[0].lower() in RESERVED_NAMES

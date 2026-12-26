@@ -288,10 +288,13 @@ _Command = tuple[list[str], list[str], list[str], list[str]]
 def exit_entry(exit_map: dict | None, run: "tools.ToolRun | None"
                ) -> tuple[str, str | None] | None:
     """(stato, dettaglio) di `exit_map` (da `EXIT_CODES`) per l'uscita di `run`; `None` se non
-    si applica (nessuna mappa, processo mancante, scaduto o non avviato, codice non elencato)."""
+    si applica (nessuna mappa, processo mancante, scaduto o non avviato, codice non elencato). Un
+    codice negativo (POSIX: processo ucciso da un segnale) e sempre un guasto dello strumento."""
     if not exit_map or run is None or run.missing or run.timed_out or run.returncode is None:
         return None
     code = run.returncode
+    if code < 0:
+        return _TOOL_ERROR
     if code in exit_map:
         return exit_map[code]
     for key, value in exit_map.items():

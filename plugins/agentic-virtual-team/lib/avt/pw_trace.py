@@ -14,7 +14,7 @@ from pathlib import Path
 
 from avt import inputs
 from avt.errors import AvtError
-from avt.playwright import _rel
+from avt.paths import rel_posix
 from avt.requirements import MAX_INPUT_BYTES
 from avt.result import Detail
 from avt.text import clip
@@ -323,7 +323,7 @@ def trace_summary(root: Path, arg: str) -> tuple[dict, list[Detail]]:
                        f"Nessun membro *.trace o *.network leggibile in {clip(arg)}",
                        status="fail")
     details: list[Detail] = []
-    where = clip(_rel(root, path))
+    where = clip(rel_posix(root, path))
     if ignored:
         details.append(Detail("MEMBER_IGNORED", "warning",
                               f"{ignored} membri con percorsi non sicuri ignorati", where))

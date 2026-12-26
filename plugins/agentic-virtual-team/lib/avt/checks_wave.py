@@ -3,7 +3,6 @@
 `avt.checks`."""
 
 import json
-import re
 import time
 from pathlib import Path
 
@@ -14,6 +13,7 @@ from avt.checks import (
 )
 from avt.errors import AvtError
 from avt.links import is_link
+from avt.options import MAX_NODES, count_nodes
 from avt.requirements import MAX_INPUT_BYTES
 from avt.result import Detail, Result, Status
 from avt.text import cap_details, clip
@@ -39,8 +39,6 @@ _ADAPTERS = ("semgrep", "gitleaks")
 MAX_WALK_ENTRIES = 10_000
 _MAX_CONTRACTS = 1000
 _CONTRACT_SUFFIXES = (".yaml", ".yml", ".json")
-# chiave `openapi` di primo livello in YAML: a inizio riga, senza rientro
-_OPENAPI_KEY = re.compile(r"""^["']?openapi["']?[ \t]*:""", re.M)
 
 
 def _base_command(project: dict, name: str) -> list[str]:
@@ -218,11 +216,12 @@ def _write_result(out_dir: Path, wave: str, res: dict, own: list[Detail],
         locking.atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
-def _contracts(root: Path, skipped: list[Detail]) -> list[str]:
+def _contracts(root: Path, skipped: list[Detail], deadline: float) -> list[str]:
     """Contratti OpenAPI (YAML o JSON con la chiave `openapi`) in `progetto/contratti/`,
-    senza collegamenti; oltre `MAX_WALK_ENTRIES` voci o `_MAX_CONTRACTS` contratti ->
-    `CONFIG_INVALID` (un contratto non controllato non passa il gate). Le voci saltate ->
-    `FILE_SKIPPED` in `skipped`."""
+    senza collegamenti. Dopo `deadline` si ferma al primo file non letto e lo conta come un
+    contratto: chi chiama segnala il tempo scaduto. Oltre `MAX_WALK_ENTRIES`
+    voci o `_MAX_CONTRACTS` contratti -> `CONFIG_INVALID` (un contratto non controllato non
+    passa il gate). Le voci saltate -> `FILE_SKIPPED` in `skipped`."""
     base = paths.area_path(root, "contratti")
     if not base.is_dir() or is_link(base):
         return []
@@ -237,28 +236,39 @@ def _contracts(root: Path, skipped: list[Detail]) -> list[str]:
         if len(found) >= _MAX_CONTRACTS:
             raise AvtError("CONFIG_INVALID",
                            f"Oltre {_MAX_CONTRACTS} contratti in progetto/contratti/")
-        if _is_openapi(path):
+        late = time.monotonic() >= deadline
+        if late or _is_openapi(path):
             found.append(path.relative_to(root).as_posix())
+        if late:
+            break
     return found
 
 
 def _is_openapi(path: Path) -> bool:
-    """Contratto OpenAPI: `openapi` come chiave di primo livello (JSON: della radice letta;
-    YAML: a inizio riga, senza rientro). Un `.yaml` il cui testo comincia con `{` e JSON
-    (un sottoinsieme di YAML) e si legge come tale."""
+    """Contratto OpenAPI: `openapi` come chiave di primo livello del documento letto. Un YAML si
+    legge solo se i suoi byte contengono la parola `openapi`. Un file che non si puo leggere
+    (YAML che contiene la parola, o JSON) conta come contratto: lo segnala `openapi.load`."""
     try:
         if path.stat().st_size > MAX_INPUT_BYTES:
             return True  # openapi.load lo rifiuta con INPUT_TOO_LARGE
-        text = path.read_text(encoding="utf-8", errors="replace")
+        raw = path.read_bytes()
     except OSError:
         return True  # openapi.load segnala il file illeggibile
-    if path.suffix.lower() == ".json" or text.lstrip("\ufeff \t\r\n").startswith("{"):
+    if path.suffix.lower() == ".json":
         try:
-            data = json.loads(text)
+            data = json.loads(raw.decode("utf-8", errors="replace"))
         except (ValueError, RecursionError):
             return True  # openapi.load segnala il JSON non valido
         return isinstance(data, dict) and "openapi" in data
-    return _OPENAPI_KEY.search(text) is not None
+    if b"openapi" not in raw.replace(b"\0", b""):  # senza NUL: anche in UTF-16
+        return False
+    try:
+        data = openapi.parse(raw)
+    except openapi.PARSE_ERRORS:
+        return True
+    if count_nodes(data, MAX_NODES) > MAX_NODES:
+        return True  # alias a cascata: openapi.load lo rifiuta con INPUT_TOO_LARGE
+    return isinstance(data, dict) and "openapi" in data
 
 
 def _openapi_lint(root: Path, deadline: float, skipped: list[Detail]) -> dict:
@@ -266,7 +276,7 @@ def _openapi_lint(root: Path, deadline: float, skipped: list[Detail]) -> dict:
     errori -> `fail`; nessun contratto -> `not_run`; tempo finito prima di un contratto ->
     `TOOL_TIMEOUT` (come per gli strumenti esterni). Una voce saltata (aggiunta a `skipped`) ->
     sempre `error`: il gate legge solo lo stato, e un contratto non letto non deve passare."""
-    contracts = _contracts(root, skipped)
+    contracts = _contracts(root, skipped, deadline)
     res: dict = {"tool": "openapi-lint", "files": contracts[:_MAX_RESULT_FILES]}
     if len(contracts) > _MAX_RESULT_FILES:
         res["files_total"] = len(contracts)

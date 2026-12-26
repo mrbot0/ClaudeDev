@@ -11,6 +11,7 @@ from pathlib import Path
 
 from avt import config, inputs, scheduler
 from avt.errors import AvtError
+from avt.paths import rel_posix
 from avt.result import Detail
 from avt.text import cap_details, clip
 from avt.walk import bounded_walk
@@ -47,10 +48,6 @@ def limit(root: Path, limit_kb: float | None) -> float:
     return float(limit_kb)
 
 
-def _rel(root: Path, path: Path) -> str:
-    return path.relative_to(root).as_posix() if path != root else "."
-
-
 # ---------------------------------------------------------------- scansione
 
 def _bundle_files(root: Path, base: Path, details: list[Detail]) -> list[Path]:
@@ -59,7 +56,7 @@ def _bundle_files(root: Path, base: Path, details: list[Detail]) -> list[Path]:
                                     accept=lambda name: name.lower().endswith(EXTENSIONS))
     if truncated:
         raise AvtError("INPUT_TOO_LARGE",
-                       f"Oltre {MAX_WALK_FILES} voci sotto {clip(_rel(root, base))}: "
+                       f"Oltre {MAX_WALK_FILES} voci sotto {clip(rel_posix(root, base))}: "
                        "indica la cartella di build precisa", status="fail")
     return [path for path, _ in found]
 
@@ -105,7 +102,7 @@ def measure(root: Path, arg: str, limit_kb: float | None) -> tuple[dict, list[De
     sizes: list[tuple[int, str]] = []
     total_read = total = 0
     for path in _bundle_files(root, base, details):
-        where = clip(_rel(root, path))
+        where = clip(rel_posix(root, path))
         budget = MAX_TOTAL_BYTES - total_read
         try:
             size, read = _gzip_size(path, budget)
@@ -120,7 +117,7 @@ def measure(root: Path, arg: str, limit_kb: float | None) -> tuple[dict, list[De
         total += size
         sizes.append((size, where))
     sizes.sort(key=lambda item: (-item[0], item[1]))
-    rel_base = clip(_rel(root, base))
+    rel_base = clip(rel_posix(root, base))
     extra = {
         "total_kb": _kb(total),
         "limit_kb": limit_value,

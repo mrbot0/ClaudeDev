@@ -20,13 +20,43 @@ _PATH_PARAM = re.compile(r"\{([^{}]+)\}")
 _SUCCESS = re.compile(r"^2(\d\d|XX)$", re.IGNORECASE)
 
 
+class _TooManyNodes(yaml.YAMLError):
+    """Le chiavi di fusione (`<<`) copiano piu di `MAX_NODES` coppie."""
+
+
+class _Loader(yaml.SafeLoader):
+    """`SafeLoader` con un tetto alle coppie delle mappe: `<<` copia quelle della mappa riferita,
+    e una cascata di alias le moltiplica prima che `count_nodes` possa contarle."""
+
+    def __init__(self, stream):
+        super().__init__(stream)
+        self._pairs = 0
+
+    def flatten_mapping(self, node):
+        super().flatten_mapping(node)
+        self._pairs += len(node.value)
+        if self._pairs > MAX_NODES:
+            raise _TooManyNodes(f"oltre {MAX_NODES} coppie nelle mappe")
+
+
+# errori di `parse` su un testo non valido: PyYAML lascia uscire anche quelli di un valore che non
+# corrisponde al suo tag (`!!int ""`, `!!bool x`, `!!timestamp x`)
+PARSE_ERRORS = (yaml.YAMLError, RecursionError, ValueError, LookupError, AttributeError, TypeError)
+
+
+def parse(data: str | bytes):
+    """Il valore YAML (o JSON) di `data`, senza controllarne la forma: solleva `PARSE_ERRORS`. I
+    byte si decodificano dal BOM (UTF-8 o UTF-16; UTF-8 se manca)."""
+    return yaml.load(data, Loader=_Loader)  # sottoclasse di SafeLoader
+
+
 def contract_path(root: Path, arg: str) -> Path:
     path = Path(arg)
     return path if path.is_absolute() else Path(root) / path
 
 
 def load(root: Path, arg: str) -> dict:
-    """Legge un contratto YAML o JSON: esistenza, dimensione, `safe_load`, tipo, nodi, formato."""
+    """Legge un contratto YAML o JSON: esistenza, dimensione, `parse`, tipo, nodi, formato."""
     path = contract_path(root, arg)
     try:
         if not path.is_file():
@@ -39,8 +69,12 @@ def load(root: Path, arg: str) -> dict:
         raise AvtError("CONTRACT_INVALID", f"Contratto illeggibile: {arg} ({exc})",
                        status="fail") from exc
     try:
-        data = yaml.safe_load(text)
-    except (yaml.YAMLError, RecursionError, ValueError) as exc:
+        data = parse(text)
+    except _TooManyNodes as exc:
+        raise AvtError("INPUT_TOO_LARGE",
+                       f"{arg}: {exc} (alias a cascata?): non viene elaborato",
+                       status="fail") from exc
+    except PARSE_ERRORS as exc:
         raise AvtError("CONTRACT_INVALID", f"YAML o JSON non valido in {arg}: {exc}",
                        status="fail") from exc
     if not isinstance(data, dict):
