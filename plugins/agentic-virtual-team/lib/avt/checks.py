@@ -12,7 +12,7 @@ import signal
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -93,7 +93,8 @@ _ENTRY_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 # nomi di dispositivo di Windows: non possono essere nomi di file dei risultati
 _RESERVED_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)),
                    *(f"lpt{i}" for i in range(10))}
-MAX_WALK_ENTRIES = 10_000  # voci (file e cartelle) visitate sotto tests/ o contratti/
+# voci (file e cartelle) visitate: sotto tests/ oltre il tetto un avviso, sotto contratti/ un errore
+MAX_WALK_ENTRIES = 10_000
 _MAX_CONTRACTS = 1000
 _CONTRACT_SUFFIXES = (".yaml", ".yml", ".json")
 _MAX_COSIGN = 100
@@ -325,36 +326,27 @@ def _base_command(project: dict, name: str) -> list[str]:
     return tools.declared_command(name, project) or [name]
 
 
-def _walk(root: Path, base: Path, accept: Callable[[str], bool], details: list[Detail]
-          ) -> list[Path]:
-    """File sotto `base` con `walk.bounded_walk`; oltre `MAX_WALK_ENTRIES` voci un avviso
-    `WALK_TRUNCATED` e si prosegue con quanto trovato."""
-    found, truncated = bounded_walk(root, base, accept=accept, max_entries=MAX_WALK_ENTRIES,
-                                    skipped=details)
-    if truncated:
-        where = clip(base.relative_to(root).as_posix())
-        details.append(Detail("WALK_TRUNCATED", "warning",
-                              f"{where}: oltre {MAX_WALK_ENTRIES} voci: visita interrotta",
-                              where))
-    return [path for path, _ in found]
-
-
-def _test_index(root: Path, names: set[str], details: list[Detail]) -> dict[str, list[str]]:
-    """File `test_<stem>.py` sotto `tests/` (una sola visita, senza collegamenti)."""
-    found: dict[str, list[str]] = {}
+def _test_index(root: Path, names: set[str], skipped: list[Detail]
+                ) -> tuple[dict[str, list[str]], bool]:
+    """File `test_<stem>.py` sotto `tests/` (una sola visita, senza collegamenti) e `True` se
+    la visita si e fermata oltre `MAX_WALK_ENTRIES` voci."""
+    index: dict[str, list[str]] = {}
     tests_dir = root / "tests"
     if not names or not tests_dir.is_dir() or is_link(tests_dir):
-        return found
-    for path in _walk(root, tests_dir, names.__contains__, details):
-        found.setdefault(path.name, []).append(path.relative_to(root).as_posix())
-    return found
+        return index, False
+    found, truncated = bounded_walk(root, tests_dir, accept=names.__contains__,
+                                    max_entries=MAX_WALK_ENTRIES, skipped=skipped)
+    for path, _ in found:
+        index.setdefault(path.name, []).append(path.relative_to(root).as_posix())
+    return index, truncated
 
 
-def _related_tests(root: Path, rels: list[str], details: list[Detail]
-                   ) -> tuple[list[str], list[str]]:
-    """Test collegati ai file Python cambiati e i file che non ne hanno."""
+def _related_tests(root: Path, rels: list[str], skipped: list[Detail]
+                   ) -> tuple[list[str], list[str], bool]:
+    """Test collegati ai file Python cambiati, i file che non ne hanno e `True` se la visita di
+    `tests/` si e interrotta."""
     names = {f"test_{Path(rel).stem}.py" for rel in rels}
-    index = _test_index(root, names, details)
+    index, truncated = _test_index(root, names, skipped)
     tests: list[str] = []
     orphans: list[str] = []
     for rel in rels:
@@ -370,7 +362,7 @@ def _related_tests(root: Path, rels: list[str], details: list[Detail]
         for test in related:
             if test not in tests:
                 tests.append(test)
-    return tests, orphans
+    return tests, orphans, truncated
 
 
 def _nearest_tsconfig(root: Path, rel: str) -> str | None:
@@ -399,15 +391,22 @@ def _custom_command(command: list[str], rels: list[str]) -> _Command:
 
 
 def _level2_commands(root: Path, project: dict, name: str, command: list[str] | None,
-                     rels: list[str], details: list[Detail]) -> list[_Command]:
-    """Comandi di una voce del livello 2; l'elenco dei file si divide poi con `tools.batches`."""
+                     rels: list[str], details: list[Detail], skipped: list[Detail]
+                     ) -> list[_Command]:
+    """Comandi di una voce del livello 2; l'elenco dei file si divide poi con `tools.batches`.
+    Le voci saltate nella visita di `tests/` vanno in `skipped`, gli altri avvisi in `details`."""
     if command is not None:
         return [_custom_command(command, rels)]
     if name == "pytest-module":
-        tests, orphans = _related_tests(root, rels, details)
+        tests, orphans, truncated = _related_tests(root, rels, skipped)
+        if truncated:
+            details.append(Detail("WALK_TRUNCATED", "warning",
+                                  f"tests: oltre {MAX_WALK_ENTRIES} voci: visita interrotta",
+                                  "tests"))
+        scope = " nella parte visitata di tests/" if truncated else ""
         for rel in orphans:
             details.append(Detail("NO_RELATED_TESTS", "warning",
-                                  f"Nessun test collegato a {clip(rel)}", clip(rel)))
+                                  f"Nessun test collegato a {clip(rel)}{scope}", clip(rel)))
         covered = [r for r in rels if r not in orphans]
         return [(_base_command(project, "pytest"), tests, [], covered)] if tests else []
     if name == "mypy":
@@ -582,6 +581,7 @@ def run_level2(root: Path, files: list[str], timeout_s: float = LEVEL2_TIMEOUT_S
             by_language.setdefault(language, []).append(rel)
     configured = False
     unchecked: list[Detail] = []
+    walk_skips: list[Detail] = []  # in fondo: possono essere migliaia, oltre il tetto
     deadline = time.monotonic() + timeout_s
     for language, rels in by_language.items():
         specs = level2_specs(project, language)
@@ -595,7 +595,8 @@ def run_level2(root: Path, files: list[str], timeout_s: float = LEVEL2_TIMEOUT_S
             # strumenti noti: i codici di uscita propri di pytest e mypy (R16)
             exit_map = None if command is not None else EXIT_CODES.get(
                 {"pytest-module": "pytest"}.get(name, name))
-            for cmd in _level2_commands(root, project, name, command, rels, details):
+            for cmd in _level2_commands(root, project, name, command, rels, details,
+                                        walk_skips):
                 res = _run_command(name, cmd, root, deadline, exit_map=exit_map)
                 results.append(res)
                 details.extend(_result_details(name, res, clip(", ".join(cmd[3])) or None,
@@ -605,6 +606,7 @@ def run_level2(root: Path, files: list[str], timeout_s: float = LEVEL2_TIMEOUT_S
                               "Nessuno strumento di livello 2 configurato per questi file."))
     else:
         details.extend(unchecked)
+    details.extend(walk_skips)
     return _overall(results), cap_details(details), results
 
 
@@ -645,17 +647,22 @@ def _write_result(out_dir: Path, wave: str, res: dict, own: list[Detail],
         locking.atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
-def _contracts(root: Path, skipped: list[Detail] | None = None) -> list[str]:
+def _contracts(root: Path, skipped: list[Detail]) -> list[str]:
     """Contratti OpenAPI (YAML o JSON con la chiave `openapi`) in `progetto/contratti/`,
-    senza collegamenti; oltre `_MAX_CONTRACTS` -> `CONFIG_INVALID`. I file saltati
-    (`FILE_SKIPPED`) e la visita interrotta (`WALK_TRUNCATED`) finiscono in `skipped`."""
+    senza collegamenti; oltre `MAX_WALK_ENTRIES` voci o `_MAX_CONTRACTS` contratti ->
+    `CONFIG_INVALID` (un contratto non controllato non passa il gate). Le voci saltate ->
+    `FILE_SKIPPED` in `skipped`."""
     base = paths.area_path(root, "contratti")
-    skipped = [] if skipped is None else skipped
     if not base.is_dir() or is_link(base):
         return []
+    visited, truncated = bounded_walk(
+        root, base, accept=lambda name: Path(name).suffix.lower() in _CONTRACT_SUFFIXES,
+        max_entries=MAX_WALK_ENTRIES, skipped=skipped)
+    if truncated:
+        raise AvtError("CONFIG_INVALID",
+                       f"Oltre {MAX_WALK_ENTRIES} voci in progetto/contratti/")
     found: list[str] = []
-    for path in _walk(root, base, lambda name: Path(name).suffix.lower() in _CONTRACT_SUFFIXES,
-                      skipped):
+    for path, _ in visited:
         if len(found) >= _MAX_CONTRACTS:
             raise AvtError("CONFIG_INVALID",
                            f"Oltre {_MAX_CONTRACTS} contratti in progetto/contratti/")
@@ -683,15 +690,16 @@ def _is_openapi(path: Path) -> bool:
     return _OPENAPI_KEY.search(text) is not None
 
 
-def _openapi_lint(root: Path, deadline: float, skipped: list[Detail] | None = None) -> dict:
+def _openapi_lint(root: Path, deadline: float, skipped: list[Detail]) -> dict:
     """Regole interne di `openapi-lint.py` (piano 1C-3) su ogni contratto: un contratto con
     errori -> `fail`; nessun contratto -> `not_run`; tempo finito prima di un contratto ->
-    `TOOL_TIMEOUT` (come per gli strumenti esterni)."""
+    `TOOL_TIMEOUT` (come per gli strumenti esterni). Una voce saltata (aggiunta a `skipped`) ->
+    sempre `error`: il gate legge solo lo stato, e un contratto non letto non deve passare."""
     contracts = _contracts(root, skipped)
     res: dict = {"tool": "openapi-lint", "files": contracts[:_MAX_RESULT_FILES]}
     if len(contracts) > _MAX_RESULT_FILES:
         res["files_total"] = len(contracts)
-    if not contracts:
+    if not contracts and not skipped:
         res.update(status="not_run", output="nessun contratto OpenAPI in progetto/contratti/")
         return res
     statuses: list[str] = []
@@ -701,6 +709,8 @@ def _openapi_lint(root: Path, deadline: float, skipped: list[Detail] | None = No
     def note(line: str) -> None:
         if len(problems) < _MAX_LINES:  # mai oltre il tetto dell'uscita; una riga ciascuno
             problems.append(" ".join(line.split()))
+    if skipped:
+        note(f"{len(skipped)} voci di progetto/contratti/ non controllate (FILE_SKIPPED)")
     for rel in contracts:
         if time.monotonic() >= deadline:
             timed_out = True
@@ -715,7 +725,8 @@ def _openapi_lint(root: Path, deadline: float, skipped: list[Detail] | None = No
         statuses.append("fail" if blocking else "pass")
         for d in blocking[:_MAX_LINES]:
             note(f"{clip(rel)}: {d.code} {clip(d.message)}")
-    status = next((s for s in ("fail", "error", "not_run") if s in statuses), "pass")
+    status = "error" if skipped else next(
+        (s for s in ("fail", "error", "not_run") if s in statuses), "pass")
     if timed_out and status in ("pass", "not_run"):
         res.update(status="error", output="TOOL_TIMEOUT")
         return res

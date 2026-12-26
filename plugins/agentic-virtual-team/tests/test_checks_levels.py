@@ -941,7 +941,7 @@ def test_level3_openapi_non_regular_contract_skipped(project_root, monkeypatch):
         return info
     monkeypatch.setattr(os, "lstat", fake)
     status, details, results = checks.run_level3(project_root, None, None, 600)
-    assert status == Status.PASS
+    assert status == Status.ERROR and results[0]["status"] == "error"  # T6
     assert results[0]["files"] == [".team-memory/progetto/contratti/api.yaml"]
     skipped = {d.where: d.message for d in details if d.code == "FILE_SKIPPED"}
     assert "regolare" in skipped[".team-memory/progetto/contratti/pipe.yaml"]
@@ -961,19 +961,106 @@ def test_level3_openapi_yaml_file_with_json_text(project_root, monkeypatch):
     assert results[0]["files"] == [base + "api.yaml"] and status == Status.PASS
 
 
+def _wave_result(root, tool="openapi-lint"):
+    import json
+    return json.loads((_tools_dir(root) / f"{tool}.json").read_text(encoding="utf-8"))
+
+
 def test_level3_contracts_walk_truncated(project_root, monkeypatch):
-    """L3: oltre il tetto di voci la visita dei contratti si ferma con un avviso."""
+    """T4: contratti non visitati non passano il gate: `CONFIG_INVALID`, mai un `pass`."""
     _config(project_root, {"level3": ["openapi-lint"]})
     base = ".team-memory/progetto/contratti/"
     for name in ("a.yaml", "b.yaml", "c.yaml"):
         _write(project_root, base + name, GOOD_CONTRACT)
+    status, _, _ = checks.run_level3(project_root, None, "W01", 600)
+    assert status == Status.PASS and _wave_result(project_root)["status"] == "pass"
     monkeypatch.setattr(checks, "MAX_WALK_ENTRIES", 2)
+    with pytest.raises(AvtError) as exc:
+        checks.run_level3(project_root, None, "W01", 600)
+    assert exc.value.code == "CONFIG_INVALID" and "2 voci" in exc.value.message
+    assert _wave_result(project_root)["status"] == "not_run"  # il pass di prima non resta
+
+
+def _dir_link(link, target):
+    import os
+    try:
+        os.symlink(target, link, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        try:  # Windows senza privilegi: una giunzione
+            import _winapi
+            _winapi.CreateJunction(str(target), str(link))
+        except (ImportError, OSError):
+            pytest.skip("collegamenti non disponibili")
+
+
+@pytest.mark.parametrize("good", [True, False])
+@pytest.mark.parametrize("kind", ["link", "unreadable"])
+def test_level3_skipped_contract_is_error(project_root, tmp_path, monkeypatch, kind, good):
+    """T6: una voce saltata sotto contratti/ -> `error` fino al file per il gate, coi dettagli;
+    i contratti leggibili si controllano lo stesso."""
+    import os
+    _config(project_root, {"level3": ["openapi-lint"]})
+    base = ".team-memory/progetto/contratti/"
+    (project_root / base).mkdir(parents=True, exist_ok=True)
+    if good:
+        _write(project_root, base + "api.yaml", GOOD_CONTRACT)
+    if kind == "link":
+        (tmp_path / "altrove").mkdir()
+        _dir_link(project_root / base / "altri", tmp_path / "altrove")
+        where = base + "altri"
+    else:
+        where = _write(project_root, base + "rotto.yaml", GOOD_CONTRACT)
+        real = os.lstat
+
+        def fake(path, *a, **k):
+            if os.path.basename(os.fspath(path)) == "rotto.yaml":
+                raise PermissionError(13, "negato", os.fspath(path))
+            return real(path, *a, **k)
+        monkeypatch.setattr(os, "lstat", fake)
+    linted = []
+    real_load = checks.openapi.load
+    monkeypatch.setattr(checks.openapi, "load",
+                        lambda root, rel: linted.append(rel) or real_load(root, rel))
+    status, details, results = checks.run_level3(project_root, None, "W01", 600)
+    assert status == Status.ERROR and results[0]["status"] == "error"
+    assert linted == results[0]["files"] == ([base + "api.yaml"] if good else [])
+    assert [(d.code, d.where) for d in details] == [("FILE_SKIPPED", where), ("TOOL_ERROR", None)]
+    saved = _wave_result(project_root)
+    assert saved["status"] == "error" and "1 voci" in saved["output"]
+    assert [d["code"] for d in saved["details"]] == ["FILE_SKIPPED", "TOOL_ERROR"]
+
+
+def test_level3_skipped_contract_keeps_lint_problems(project_root, tmp_path):
+    """T6: con una voce saltata lo stato e `error`, ma i problemi trovati restano nell'uscita."""
+    _config(project_root, {"level3": ["openapi-lint"]})
+    base = ".team-memory/progetto/contratti/"
+    _write(project_root, base + "api.json", "{")
+    (tmp_path / "altrove").mkdir()
+    _dir_link(project_root / base / "altri", tmp_path / "altrove")
     status, details, results = checks.run_level3(project_root, None, None, 600)
-    assert status == Status.PASS  # quanto trovato si controlla lo stesso
-    assert results[0]["files"] == [base + "a.yaml", base + "b.yaml"]
-    assert [(d.code, d.severity, d.where) for d in details] == [
-        ("WALK_TRUNCATED", "warning", base.rstrip("/"))]
-    assert "oltre 2 voci: visita interrotta" in details[0].message
+    assert status == Status.ERROR and results[0]["status"] == "error"
+    assert "api.json: CONTRACT_INVALID" in results[0]["output"]
+    assert [d.code for d in details] == ["FILE_SKIPPED", "TOOL_ERROR"]
+
+
+def test_level2_warnings_survive_many_skips(project_root, monkeypatch):
+    """Oltre 1.000 voci saltate sotto tests/ non nascondono gli altri avvisi del livello 2."""
+    from avt import walk
+    _project(project_root, {"python": ["pytest-module"]})
+    _write(project_root, "src/a.py")
+    _write(project_root, "b.ts", "let x = 1\n")
+    for i in range(1100):
+        (project_root / "tests" / f"link{i:04}").mkdir(parents=True)
+    real = walk.is_link
+    monkeypatch.setattr(walk, "is_link", lambda p: p.name.startswith("link") or real(p))
+    monkeypatch.setattr(checks, "MAX_WALK_ENTRIES", 1050)
+    FakeRunner(monkeypatch)
+    _, details, _ = checks.run_level2(project_root, ["src/a.py", "b.ts"], 300)
+    assert [d.code for d in details[:4]] == [
+        "WALK_TRUNCATED", "NO_RELATED_TESTS", "NO_CHECKS_CONFIGURED", "FILE_SKIPPED"]
+    assert details[1].where == "src/a.py"
+    assert "nella parte visitata di tests/" in details[1].message
+    assert details[-1].code == "DETAILS_TRUNCATED" and len(details) == 1001
 
 
 def test_level2_test_index_walk_truncated(project_root, monkeypatch):
@@ -1018,5 +1105,6 @@ def test_walk_skips_reported_at_levels_2_and_3(project_root, monkeypatch):
     assert _rel(fake.argvs("pytest")[0]) == ["pytest", "tests/test_a.py"]
     assert [(d.code, d.where) for d in details] == [("FILE_SKIPPED", "tests/unit/test_a.py")]
     status, details, results = checks.run_level3(project_root, None, None, 600)
-    assert status == Status.PASS and results[0]["files"] == [base + "api.yaml"]
-    assert [(d.code, d.where) for d in details] == [("FILE_SKIPPED", base + "link.yaml")]
+    assert status == Status.ERROR and results[0]["files"] == [base + "api.yaml"]  # T6
+    assert [(d.code, d.where) for d in details] == [
+        ("FILE_SKIPPED", base + "link.yaml"), ("TOOL_ERROR", None)]
