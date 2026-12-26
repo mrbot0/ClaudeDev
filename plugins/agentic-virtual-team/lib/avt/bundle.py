@@ -1,21 +1,19 @@
 """Peso del bundle (K14): somma delle dimensioni gzip dei file `.js`, `.mjs`, `.css` di una
 cartella di build dentro la radice, confrontata con un limite in KB.
 
-Scansione limitata: `os.walk` senza seguire collegamenti, al massimo `MAX_WALK_FILES` voci,
+Scansione limitata: `avt.walk` senza seguire collegamenti, al massimo `MAX_WALK_FILES` voci,
 ogni file compresso a blocchi di `CHUNK_BYTES` senza tenerlo in memoria, al massimo
 `MAX_TOTAL_BYTES` letti in tutto (contati i byte letti davvero)."""
 
 import math
-import os
-import stat
 import zlib
 from pathlib import Path
 
 from avt import config, inputs, scheduler
 from avt.errors import AvtError
-from avt.links import is_link, is_link_info
 from avt.result import Detail
 from avt.text import cap_details, clip
+from avt.walk import bounded_walk
 
 EXTENSIONS = (".js", ".mjs", ".css")  # K14
 MAX_WALK_FILES = 10_000  # voci (file e cartelle) visitate sotto la cartella di build
@@ -57,57 +55,13 @@ def _rel(root: Path, path: Path) -> str:
 
 def _bundle_files(root: Path, base: Path, details: list[Detail]) -> list[Path]:
     """File contati sotto `base`, senza seguire collegamenti, entro `MAX_WALK_FILES` voci."""
-    found: list[Path] = []
-    seen = 0
-
-    def count() -> None:
-        nonlocal seen
-        seen += 1
-        if seen > MAX_WALK_FILES:
-            raise AvtError("INPUT_TOO_LARGE",
-                           f"Oltre {MAX_WALK_FILES} voci sotto {clip(_rel(root, base))}: "
-                           "indica la cartella di build precisa", status="fail")
-
-    def unreadable(exc: OSError) -> None:
-        name = exc.filename if isinstance(exc.filename, str) else str(base)
-        try:
-            where = _rel(root, Path(os.path.normpath(name)))
-        except ValueError:
-            where = name
-        details.append(Detail("FILE_SKIPPED", "warning", "Cartella illeggibile", clip(where)))
-
-    for current, dirs, files in os.walk(base, onerror=unreadable, followlinks=False):
-        cur = Path(current)
-        keep = []
-        for name in sorted(dirs):
-            count()
-            if is_link(cur / name):
-                details.append(Detail("FILE_SKIPPED", "warning", "Collegamento non seguito",
-                                      clip(_rel(root, cur / name))))
-                continue
-            keep.append(name)
-        dirs[:] = keep
-        for name in sorted(files):
-            count()
-            if not name.lower().endswith(EXTENSIONS):
-                continue
-            path = cur / name
-            try:
-                info = os.lstat(path)
-            except OSError:
-                details.append(Detail("FILE_SKIPPED", "warning", "File illeggibile",
-                                      clip(_rel(root, path))))
-                continue
-            if is_link_info(info):
-                details.append(Detail("FILE_SKIPPED", "warning", "Collegamento non seguito",
-                                      clip(_rel(root, path))))
-                continue
-            if not stat.S_ISREG(info.st_mode):  # una FIFO bloccherebbe la lettura
-                details.append(Detail("FILE_SKIPPED", "warning", "Non e un file regolare",
-                                      clip(_rel(root, path))))
-                continue
-            found.append(path)
-    return found
+    found, truncated = bounded_walk(root, base, max_entries=MAX_WALK_FILES, skipped=details,
+                                    accept=lambda name: name.lower().endswith(EXTENSIONS))
+    if truncated:
+        raise AvtError("INPUT_TOO_LARGE",
+                       f"Oltre {MAX_WALK_FILES} voci sotto {clip(_rel(root, base))}: "
+                       "indica la cartella di build precisa", status="fail")
+    return [path for path, _ in found]
 
 
 def _read_chunks(path: Path, budget: int):

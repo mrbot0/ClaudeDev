@@ -9,20 +9,20 @@ import os
 import re
 import shutil
 import signal
-import stat
 import subprocess
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from avt import clock, config, locking, openapi, paths, tools, waves
 from avt.errors import AvtError
-from avt.links import is_link, is_link_info
+from avt.links import is_link
 from avt.requirements import MAX_INPUT_BYTES
 from avt.result import Detail, Result, Status
 from avt.text import cap_details, clip
+from avt.walk import bounded_walk
 
 LANGUAGES = {
     "python": (".py", ".pyi"),
@@ -93,7 +93,9 @@ _ENTRY_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 # nomi di dispositivo di Windows: non possono essere nomi di file dei risultati
 _RESERVED_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)),
                    *(f"lpt{i}" for i in range(10))}
+MAX_WALK_ENTRIES = 10_000  # voci (file e cartelle) visitate sotto tests/ o contratti/
 _MAX_CONTRACTS = 1000
+_CONTRACT_SUFFIXES = (".yaml", ".yml", ".json")
 _MAX_COSIGN = 100
 # chiave `openapi` di primo livello in YAML: a inizio riga, senza rientro
 _OPENAPI_KEY = re.compile(r"""^["']?openapi["']?[ \t]*:""", re.M)
@@ -323,26 +325,36 @@ def _base_command(project: dict, name: str) -> list[str]:
     return tools.declared_command(name, project) or [name]
 
 
-def _test_index(root: Path, names: set[str]) -> dict[str, list[str]]:
+def _walk(root: Path, base: Path, accept: Callable[[str], bool], details: list[Detail]
+          ) -> list[Path]:
+    """File sotto `base` con `walk.bounded_walk`; oltre `MAX_WALK_ENTRIES` voci un avviso
+    `WALK_TRUNCATED` e si prosegue con quanto trovato."""
+    found, truncated = bounded_walk(root, base, accept=accept, max_entries=MAX_WALK_ENTRIES,
+                                    skipped=details)
+    if truncated:
+        where = clip(base.relative_to(root).as_posix())
+        details.append(Detail("WALK_TRUNCATED", "warning",
+                              f"{where}: oltre {MAX_WALK_ENTRIES} voci: visita interrotta",
+                              where))
+    return [path for path, _ in found]
+
+
+def _test_index(root: Path, names: set[str], details: list[Detail]) -> dict[str, list[str]]:
     """File `test_<stem>.py` sotto `tests/` (una sola visita, senza collegamenti)."""
     found: dict[str, list[str]] = {}
     tests_dir = root / "tests"
     if not names or not tests_dir.is_dir() or is_link(tests_dir):
         return found
-    for current, dirs, filenames in os.walk(tests_dir, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if not is_link(Path(current) / d))
-        for filename in sorted(filenames):
-            if filename in names:
-                path = Path(current) / filename
-                if not is_link(path):
-                    found.setdefault(filename, []).append(path.relative_to(root).as_posix())
+    for path in _walk(root, tests_dir, names.__contains__, details):
+        found.setdefault(path.name, []).append(path.relative_to(root).as_posix())
     return found
 
 
-def _related_tests(root: Path, rels: list[str]) -> tuple[list[str], list[str]]:
+def _related_tests(root: Path, rels: list[str], details: list[Detail]
+                   ) -> tuple[list[str], list[str]]:
     """Test collegati ai file Python cambiati e i file che non ne hanno."""
     names = {f"test_{Path(rel).stem}.py" for rel in rels}
-    index = _test_index(root, names)
+    index = _test_index(root, names, details)
     tests: list[str] = []
     orphans: list[str] = []
     for rel in rels:
@@ -392,7 +404,7 @@ def _level2_commands(root: Path, project: dict, name: str, command: list[str] | 
     if command is not None:
         return [_custom_command(command, rels)]
     if name == "pytest-module":
-        tests, orphans = _related_tests(root, rels)
+        tests, orphans = _related_tests(root, rels, details)
         for rel in orphans:
             details.append(Detail("NO_RELATED_TESTS", "warning",
                                   f"Nessun test collegato a {clip(rel)}", clip(rel)))
@@ -635,37 +647,20 @@ def _write_result(out_dir: Path, wave: str, res: dict, own: list[Detail],
 
 def _contracts(root: Path, skipped: list[Detail] | None = None) -> list[str]:
     """Contratti OpenAPI (YAML o JSON con la chiave `openapi`) in `progetto/contratti/`,
-    senza collegamenti; oltre `_MAX_CONTRACTS` -> `CONFIG_INVALID`. Un file illeggibile o non
-    regolare (una FIFO bloccherebbe la lettura) -> `FILE_SKIPPED` in `skipped`."""
+    senza collegamenti; oltre `_MAX_CONTRACTS` -> `CONFIG_INVALID`. I file saltati
+    (`FILE_SKIPPED`) e la visita interrotta (`WALK_TRUNCATED`) finiscono in `skipped`."""
     base = paths.area_path(root, "contratti")
     skipped = [] if skipped is None else skipped
     if not base.is_dir() or is_link(base):
         return []
     found: list[str] = []
-    for current, dirs, filenames in os.walk(base, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if not is_link(Path(current) / d))
-        for filename in sorted(filenames):
-            path = Path(current) / filename
-            if path.suffix.lower() not in (".yaml", ".yml", ".json"):
-                continue
-            where = clip(path.relative_to(root).as_posix())
-            try:
-                info = os.lstat(path)
-            except OSError:
-                skipped.append(Detail("FILE_SKIPPED", "warning",
-                                      f"openapi-lint: contratto illeggibile: {where}", where))
-                continue
-            if is_link_info(info):
-                continue
-            if not stat.S_ISREG(info.st_mode):
-                skipped.append(Detail("FILE_SKIPPED", "warning",
-                                      f"openapi-lint: non e un file regolare: {where}", where))
-                continue
-            if len(found) >= _MAX_CONTRACTS:
-                raise AvtError("CONFIG_INVALID",
-                               f"Oltre {_MAX_CONTRACTS} contratti in progetto/contratti/")
-            if _is_openapi(path):
-                found.append(path.relative_to(root).as_posix())
+    for path in _walk(root, base, lambda name: Path(name).suffix.lower() in _CONTRACT_SUFFIXES,
+                      skipped):
+        if len(found) >= _MAX_CONTRACTS:
+            raise AvtError("CONFIG_INVALID",
+                           f"Oltre {_MAX_CONTRACTS} contratti in progetto/contratti/")
+        if _is_openapi(path):
+            found.append(path.relative_to(root).as_posix())
     return found
 
 

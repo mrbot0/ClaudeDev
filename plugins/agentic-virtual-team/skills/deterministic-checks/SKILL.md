@@ -74,7 +74,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py"
 ## Come leggere il JSON
 
 - `status`: `pass` (uscita 0), `fail` (1, un controllo ha trovato problemi), `error` (2, strumento in errore o oltre il tempo: `TOOL_TIMEOUT`, `TOOL_ERROR`), `not_run` (3).
-- `details[].code`: `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT`, `TOOL_ERROR`, `FILE_SKIPPED`, `NO_CHECKS_CONFIGURED`, `NO_RELATED_TESTS` (livello 2), `NO_TESTS_COLLECTED` (livelli 2 e 3), `RUN_INCOMPLETE`, `NO_PACKAGE_SOURCES`, `NO_RULES`, `NO_FILES` e `RULES_INVALID` (livello 3), `TARGET_NOT_ALLOWED` e `WARNINGS_FOUND` (livello 4), `ARGS_INVALID`, `CONFIG_INVALID`.
+- `details[].code`: `CHECK_FAILED`, `TOOL_NOT_INSTALLED`, `TOOL_TIMEOUT`, `TOOL_ERROR`, `FILE_SKIPPED`, `NO_CHECKS_CONFIGURED`, `NO_RELATED_TESTS` (livello 2), `NO_TESTS_COLLECTED` (livelli 2 e 3), `WALK_TRUNCATED` (livelli 2 e 3: oltre 10.000 voci sotto `tests/` o `progetto/contratti/`, avviso; si controlla solo quanto trovato fin lì), `RUN_INCOMPLETE`, `NO_PACKAGE_SOURCES`, `NO_RULES`, `NO_FILES` e `RULES_INVALID` (livello 3), `TARGET_NOT_ALLOWED` e `WARNINGS_FOUND` (livello 4), `ARGS_INVALID`, `CONFIG_INVALID`.
 - `results[]`: per ogni strumento, `tool`, `status` e `output` (le prime 20 righe); al livello 1 anche `file`, ai livelli 2 e 3 `files` (al massimo 20, `files_total` se di più), `truncated` se l'uscita è stata tagliata e `timed_out` se dopo un gruppo fallito o in errore è scaduto il tempo (con un `TOOL_TIMEOUT` in più). Al livello 3 con `--wave` il JSON ha anche `wave`.
 
 ## Strumenti mancanti

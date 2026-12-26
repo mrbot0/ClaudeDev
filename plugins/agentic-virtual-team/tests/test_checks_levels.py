@@ -959,3 +959,64 @@ def test_level3_openapi_yaml_file_with_json_text(project_root, monkeypatch):
     FakeRunner(monkeypatch)
     status, _, results = checks.run_level3(project_root, None, None, 600)
     assert results[0]["files"] == [base + "api.yaml"] and status == Status.PASS
+
+
+def test_level3_contracts_walk_truncated(project_root, monkeypatch):
+    """L3: oltre il tetto di voci la visita dei contratti si ferma con un avviso."""
+    _config(project_root, {"level3": ["openapi-lint"]})
+    base = ".team-memory/progetto/contratti/"
+    for name in ("a.yaml", "b.yaml", "c.yaml"):
+        _write(project_root, base + name, GOOD_CONTRACT)
+    monkeypatch.setattr(checks, "MAX_WALK_ENTRIES", 2)
+    status, details, results = checks.run_level3(project_root, None, None, 600)
+    assert status == Status.PASS  # quanto trovato si controlla lo stesso
+    assert results[0]["files"] == [base + "a.yaml", base + "b.yaml"]
+    assert [(d.code, d.severity, d.where) for d in details] == [
+        ("WALK_TRUNCATED", "warning", base.rstrip("/"))]
+    assert "oltre 2 voci: visita interrotta" in details[0].message
+
+
+def test_level2_test_index_walk_truncated(project_root, monkeypatch):
+    """L3: oltre il tetto di voci la ricerca dei test si ferma con un avviso."""
+    _project(project_root, {"python": ["pytest-module", "mypy"]})
+    _write(project_root, "src/a.py")
+    for name in ("test_a.py", "test_b.py", "test_c.py"):
+        _write(project_root, f"tests/{name}")
+    monkeypatch.setattr(checks, "MAX_WALK_ENTRIES", 2)
+    fake = FakeRunner(monkeypatch).set("pytest").set("mypy")
+    status, details, results = checks.run_level2(project_root, ["src/a.py"], 300)
+    assert status == Status.PASS and [r["tool"] for r in results] == ["pytest-module", "mypy"]
+    assert _rel(fake.argvs("pytest")[0]) == ["pytest", "tests/test_a.py"]
+    assert [(d.code, d.severity, d.where) for d in details] == [
+        ("WALK_TRUNCATED", "warning", "tests")]
+    assert "oltre 2 voci: visita interrotta" in details[0].message
+
+
+def test_walk_skips_reported_at_levels_2_and_3(project_root, monkeypatch):
+    """L3: i collegamenti sotto tests/ e contratti/ non si seguono e ora si segnalano."""
+    import os
+    import stat as _stat
+    base = ".team-memory/progetto/contratti/"
+    _config(project_root, {"level2": {"python": ["pytest-module"]}, "level3": ["openapi-lint"]})
+    _write(project_root, "src/a.py")
+    _write(project_root, "tests/test_a.py")
+    _write(project_root, "tests/unit/test_a.py")
+    _write(project_root, base + "api.yaml", GOOD_CONTRACT)
+    _write(project_root, base + "link.yaml", GOOD_CONTRACT)
+    real = os.lstat
+
+    def fake_lstat(path, *a, **k):
+        info = real(path, *a, **k)
+        rel = os.fspath(path).replace("\\", "/")
+        if rel.endswith(("unit/test_a.py", "link.yaml")):
+            return os.stat_result((_stat.S_IFLNK | 0o644,) + tuple(info)[1:10])
+        return info
+    monkeypatch.setattr(os, "lstat", fake_lstat)
+    fake = FakeRunner(monkeypatch).set("pytest")
+    status, details, _ = checks.run_level2(project_root, ["src/a.py"], 300)
+    assert status == Status.PASS
+    assert _rel(fake.argvs("pytest")[0]) == ["pytest", "tests/test_a.py"]
+    assert [(d.code, d.where) for d in details] == [("FILE_SKIPPED", "tests/unit/test_a.py")]
+    status, details, results = checks.run_level3(project_root, None, None, 600)
+    assert status == Status.PASS and results[0]["files"] == [base + "api.yaml"]
+    assert [(d.code, d.where) for d in details] == [("FILE_SKIPPED", base + "link.yaml")]

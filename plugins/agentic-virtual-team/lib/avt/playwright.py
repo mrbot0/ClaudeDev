@@ -12,7 +12,6 @@ caratteri: il costo resta lineare anche con una riga di qualche MB.
 
 import json
 import os
-import stat
 import re
 import struct
 import zipfile
@@ -22,10 +21,10 @@ from pathlib import Path
 
 from avt import config, inputs, paths, scheduler, tools
 from avt.errors import AvtError
-from avt.links import is_link, is_link_info
 from avt.requirements import MAX_INPUT_BYTES
 from avt.result import Detail
 from avt.text import MAX_DETAILS, cap_details, clip
+from avt.walk import bounded_walk
 
 try:  # il modulo lzma puo mancare in un Python compilato senza liblzma
     import lzma
@@ -107,6 +106,8 @@ class _Details:
         if len(self.ordered) <= MAX_DETAILS:
             self.ordered.append(detail)
 
+    append = add  # come una lista: `walk.bounded_walk` ci scrive i file saltati
+
     def result(self) -> list[Detail]:
         if self.total <= MAX_DETAILS:
             return self.ordered
@@ -124,59 +125,15 @@ def _test_files(root: Path, base: Path, out: _Details) -> list[tuple[Path, int]]
     """File di test sotto `base`, senza seguire collegamenti, entro `MAX_WALK_FILES` voci."""
     if base.is_file():
         return [(base, base.stat().st_size)]
-    found: list[tuple[Path, int]] = []
-    seen = 0
-
-    def count() -> None:
-        nonlocal seen
-        seen += 1
-        if seen > MAX_WALK_FILES:
-            raise AvtError("INPUT_TOO_LARGE",
-                           f"Oltre {MAX_WALK_FILES} voci sotto {clip(_rel(root, base))}: "
-                           "indica una cartella piu precisa", status="fail")
-
-    def unreadable(exc: OSError) -> None:
-        name = exc.filename if isinstance(exc.filename, str) else str(base)
-        try:
-            where = _rel(root, Path(os.path.normpath(name)))
-        except ValueError:
-            where = name
-        out.add(Detail("FILE_SKIPPED", "warning", "Cartella illeggibile", clip(where)))
-
-    for current, dirs, files in os.walk(base, onerror=unreadable, followlinks=False):
-        cur = Path(current)
-        keep = []
-        for name in sorted(dirs):
-            count()
-            if name in SKIP_DIRS or name.startswith("."):
-                continue
-            if is_link(cur / name):
-                out.add(Detail("FILE_SKIPPED", "warning", "Collegamento non seguito",
-                               clip(_rel(root, cur / name))))
-                continue
-            keep.append(name)
-        dirs[:] = keep
-        for name in sorted(files):
-            count()
-            if not _TEST_NAME.search(name):
-                continue
-            path = cur / name
-            try:
-                info = os.lstat(path)
-            except OSError:
-                out.add(Detail("FILE_SKIPPED", "warning", "File illeggibile",
-                               clip(_rel(root, path))))
-                continue
-            if is_link_info(info):
-                out.add(Detail("FILE_SKIPPED", "warning", "Collegamento non seguito",
-                               clip(_rel(root, path))))
-                continue
-            if not stat.S_ISREG(info.st_mode):  # una FIFO bloccherebbe la lettura
-                out.add(Detail("FILE_SKIPPED", "warning", "Non e un file regolare",
-                               clip(_rel(root, path))))
-                continue
-            found.append((path, info.st_size))
-    return found
+    found, truncated = bounded_walk(
+        root, base, accept=lambda name: _TEST_NAME.search(name) is not None,
+        max_entries=MAX_WALK_FILES, skipped=out,
+        skip_dir=lambda name: name in SKIP_DIRS or name.startswith("."))
+    if truncated:
+        raise AvtError("INPUT_TOO_LARGE",
+                       f"Oltre {MAX_WALK_FILES} voci sotto {clip(_rel(root, base))}: "
+                       "indica una cartella piu precisa", status="fail")
+    return [(path, info.st_size) for path, info in found]
 
 
 def _rel(root: Path, path: Path) -> str:
