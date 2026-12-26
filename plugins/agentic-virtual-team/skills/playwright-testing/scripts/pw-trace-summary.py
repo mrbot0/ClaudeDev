@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
-from avt import paths, playwright  # noqa: E402
+from avt import paths, pw_trace  # noqa: E402
 from avt.result import Result, Status, run_cli  # noqa: E402
 
 TOOL = "pw-trace-summary"
@@ -15,7 +15,7 @@ VERSION = "1.0.0"
 
 def handler(args) -> Result:
     root = paths.project_root(args.root)
-    extra, details = playwright.trace_summary(root, args.trace)
+    extra, details = pw_trace.trace_summary(root, args.trace)
     step = "passo fallito trovato" if extra["failed_step"] else "nessun passo fallito"
     return Result(TOOL, VERSION, Status.PASS,
                   f"Traccia letta: {step}, {extra['console_errors_total']} errori di console, "

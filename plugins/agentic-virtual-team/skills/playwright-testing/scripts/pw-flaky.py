@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
-from avt import paths, playwright  # noqa: E402
+from avt import paths, pw_run  # noqa: E402
 from avt.result import Result, Status, run_cli  # noqa: E402
 from avt.text import clip  # noqa: E402
 
@@ -19,8 +19,8 @@ def handler(args) -> Result:
     root = paths.project_root(args.root)
     tests = [t.strip() for t in args.tests.split(",") if t.strip()]
     stats: dict = {}
-    status, results, details = playwright.flaky(root, tests, args.repeat, stats)
-    repeat, threshold = playwright.flaky_settings(root, args.repeat)  # gia controllati
+    status, results, details = pw_run.flaky(root, tests, args.repeat, stats)
+    repeat, threshold = pw_run.flaky_settings(root, args.repeat)  # gia controllati
     outside = stats.get("errors_outside_tests", 0)
     extra = {"repeat": repeat, "threshold": threshold, "errors_outside_tests": outside,
              "tests": results[:MAX_LISTED], "tests_total": len(results)}

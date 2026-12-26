@@ -4,7 +4,7 @@ import os
 import pytest
 from fakes import FakeRunner
 
-from avt import practices
+from avt import practice_rules, practices
 from avt.entries import read_entry
 from avt.errors import AvtError
 
@@ -507,7 +507,7 @@ def _meta(entry):
 def test_rule_passes(project_root, monkeypatch):
     entry = _rule_setup(project_root)
     fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
-    ok, details = practices.test_rule(project_root, "BPR-0001")
+    ok, details = practice_rules.test_rule(project_root, "BPR-0001")
     assert ok is True and details == []
     argv, cwd = fake.calls[0]
     assert "--metrics=off" in argv and "--json" in argv and "--config" in argv
@@ -530,11 +530,11 @@ def test_rule_spec_form(project_root, monkeypatch, where):
     entry = _rule_setup(project_root, folder=folder, bpr="BPR-0051",
                         rule_name="BPR-0051.semgrep.yml", rule_file=SPEC_RULE)
     FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
-    ok, details = practices.test_rule(project_root, "BPR-0051")
+    ok, details = practice_rules.test_rule(project_root, "BPR-0051")
     assert ok is True and details == []
     assert _meta(entry)[0]["rule_tested"] is True
     item = next(p for p in practices.catalog(project_root)[0] if p["id"] == "BPR-0051")
-    assert practices.rule_path(item) == folder / "regole" / "BPR-0051.semgrep.yml"
+    assert practice_rules.rule_path(item) == folder / "regole" / "BPR-0051.semgrep.yml"
     assert item["rule_tested"] is True
 
 
@@ -542,7 +542,7 @@ def test_rule_general_memory_entry(project_root, monkeypatch):
     entry = _rule_setup(project_root, folder=_general_catalog())
     assert not (project_root / ".team-memory" / "conoscenza").exists()
     FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
-    ok, _ = practices.test_rule(project_root, "BPR-0001")
+    ok, _ = practice_rules.test_rule(project_root, "BPR-0001")
     assert ok is True and _meta(entry)[0]["rule_tested"] is True
 
 
@@ -566,7 +566,7 @@ def test_rule_general_memory_entry(project_root, monkeypatch):
 def test_rule_broken_rule_fails(project_root, monkeypatch, spec):
     entry = _rule_setup(project_root, tested=True)
     FakeRunner(monkeypatch).set("semgrep", **spec)
-    ok, details = practices.test_rule(project_root, "BPR-0001")
+    ok, details = practice_rules.test_rule(project_root, "BPR-0001")
     assert ok is False and _codes(details) == ["RULE_INVALID"]
     assert _meta(entry)[0]["rule_tested"] is False
 
@@ -579,7 +579,7 @@ def test_rule_ascii_ids_only(project_root):
     assert [p["id"] for p in items] == ["BPR-0001"] and details == []
     for value in (arabic, "BPR-١٢٣٤"):
         with pytest.raises(AvtError) as exc:
-            practices.test_rule(project_root, value)
+            practice_rules.test_rule(project_root, value)
         assert exc.value.code == "ARGS_INVALID"
 
 
@@ -587,19 +587,19 @@ def test_rule_path_too_long(project_root):
     entry = _rule_setup(project_root)
     item = {"path": str(entry), "rule_file": "buone-pratiche/" + "a" * 600}
     with pytest.raises(AvtError) as exc:
-        practices.rule_path(item)
+        practice_rules.rule_path(item)
     assert exc.value.code == "RULE_FILE_INVALID"
 
 
 def test_rule_fails(project_root, monkeypatch):
     entry = _rule_setup(project_root, tested=True)
     FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("good.py", "bad.py"))
-    ok, details = practices.test_rule(project_root, "BPR-0001")
+    ok, details = practice_rules.test_rule(project_root, "BPR-0001")
     assert ok is False and _codes(details) == ["RULE_TEST_FAILED"]
     assert _meta(entry)[0]["rule_tested"] is False
     _rule_setup(project_root, tested=True)
     FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out())  # nulla sul file sbagliato
-    ok, details = practices.test_rule(project_root, "BPR-0001")
+    ok, details = practice_rules.test_rule(project_root, "BPR-0001")
     assert ok is False and _codes(details) == ["RULE_TEST_FAILED"]
     assert _meta(entry)[0]["rule_tested"] is False
 
@@ -610,7 +610,7 @@ def test_rule_not_applicable(project_root, monkeypatch, kw):
     before = entry.read_bytes()
     fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
     with pytest.raises(AvtError) as exc:
-        practices.test_rule(project_root, "BPR-0001")
+        practice_rules.test_rule(project_root, "BPR-0001")
     assert exc.value.code == "RULE_NOT_APPLICABLE" and exc.value.status == "fail"
     assert fake.calls == [] and entry.read_bytes() == before
 
@@ -619,7 +619,7 @@ def test_rule_tool_missing(project_root, monkeypatch):
     entry = _rule_setup(project_root, tested=True)
     before = entry.read_bytes()
     FakeRunner(monkeypatch)  # semgrep non preparato: mancante
-    ok, details = practices.test_rule(project_root, "BPR-0001")
+    ok, details = practice_rules.test_rule(project_root, "BPR-0001")
     assert ok is None and _codes(details) == ["TOOL_NOT_INSTALLED"]
     assert entry.read_bytes() == before
 
@@ -641,7 +641,7 @@ def test_rule_tool_error_writes_nothing(project_root, monkeypatch, spec, code):
     before = entry.read_bytes()
     FakeRunner(monkeypatch).set("semgrep", **spec)
     with pytest.raises(AvtError) as exc:
-        practices.test_rule(project_root, "BPR-0001")
+        practice_rules.test_rule(project_root, "BPR-0001")
     assert exc.value.code == code and exc.value.status == "error"
     assert entry.read_bytes() == before
 
@@ -659,7 +659,7 @@ def test_rule_file_invalid(project_root, monkeypatch, rule_file):
     before = entry.read_bytes()
     fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
     with pytest.raises(AvtError) as exc:
-        practices.test_rule(project_root, "BPR-0001")
+        practice_rules.test_rule(project_root, "BPR-0001")
     assert exc.value.code == "RULE_FILE_INVALID" and exc.value.status == "fail"
     assert fake.calls == [] and entry.read_bytes() == before
 
@@ -670,7 +670,7 @@ def test_rule_file_absolute_outside(project_root, monkeypatch, tmp_path):
     _rule_setup(project_root, rule_file=f"'{outside.as_posix()}'")
     fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
     with pytest.raises(AvtError) as exc:
-        practices.test_rule(project_root, "BPR-0001")
+        practice_rules.test_rule(project_root, "BPR-0001")
     assert exc.value.code == "RULE_FILE_INVALID" and fake.calls == []
 
 
@@ -682,7 +682,7 @@ def test_rule_file_link(project_root, monkeypatch, tmp_path):
     _link_dir(outside, entry.parent / "collegate")
     fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
     with pytest.raises(AvtError) as exc:
-        practices.test_rule(project_root, "BPR-0001")
+        practice_rules.test_rule(project_root, "BPR-0001")
     assert exc.value.code == "RULE_FILE_INVALID" and fake.calls == []
 
 
@@ -692,28 +692,28 @@ def test_rule_file_too_large(project_root, monkeypatch):
         f.truncate(practices.MAX_INPUT_BYTES + 1)
     fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
     with pytest.raises(AvtError) as exc:
-        practices.test_rule(project_root, "BPR-0001")
+        practice_rules.test_rule(project_root, "BPR-0001")
     assert exc.value.code == "INPUT_TOO_LARGE" and fake.calls == []
 
 
 def test_rule_unknown_practice(project_root):
     _rule_setup(project_root)
     with pytest.raises(AvtError) as exc:
-        practices.test_rule(project_root, "BPR-0099")
+        practice_rules.test_rule(project_root, "BPR-0099")
     assert exc.value.code == "PRACTICE_NOT_FOUND" and exc.value.status == "fail"
     with pytest.raises(AvtError) as exc:
-        practices.test_rule(project_root, "../BPR-0001")
+        practice_rules.test_rule(project_root, "../BPR-0001")
     assert exc.value.code == "ARGS_INVALID"
 
 
 def test_rule_language_extension(project_root, monkeypatch):
     _rule_setup(project_root, applies_to=("django", "typescript", "python"))
     fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.ts"))
-    ok, _ = practices.test_rule(project_root, "BPR-0001")
+    ok, _ = practice_rules.test_rule(project_root, "BPR-0001")
     assert ok is True and "good.ts" in fake.calls[0][0]
     _rule_setup(project_root, applies_to=("django",))
     with pytest.raises(AvtError) as exc:
-        practices.test_rule(project_root, "BPR-0001")
+        practice_rules.test_rule(project_root, "BPR-0001")
     assert exc.value.code == "RULE_NOT_APPLICABLE"
 
 
@@ -757,7 +757,7 @@ def test_rule_args_invalid_from_runner_is_error(project_root, monkeypatch):
     monkeypatch.setattr(tools, "run", lambda argv, cwd, t, env=None:
                         real(["semgrep.cmd", "a&b"], cwd, t, env))
     with pytest.raises(AvtError) as exc:
-        practices.test_rule(project_root, "BPR-0001")
+        practice_rules.test_rule(project_root, "BPR-0001")
     assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"
     assert entry.read_bytes() == before
 
@@ -781,7 +781,7 @@ def test_rule_declared_command_with_flags_refused(project_root, monkeypatch, com
     _tools_config(project_root, command)
     fake = FakeRunner(monkeypatch).set("semgrep").set("python")
     with pytest.raises(AvtError) as exc:
-        practices.test_rule(project_root, "BPR-0001")
+        practice_rules.test_rule(project_root, "BPR-0001")
     assert exc.value.code == "CONFIG_INVALID" and exc.value.status == "error"
     assert fake.calls == [] and entry.read_bytes() == before
 
@@ -791,7 +791,7 @@ def test_rule_relative_program_resolved_from_root(project_root, monkeypatch):
     _rule_setup(project_root)
     _tools_config(project_root, ["bin/semgrep"])
     fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
-    ok, _ = practices.test_rule(project_root, "BPR-0001")
+    ok, _ = practice_rules.test_rule(project_root, "BPR-0001")
     program = Path(fake.calls[0][0][0])
     assert ok is True and program.is_absolute()
     assert program.resolve() == (project_root / "bin" / "semgrep").resolve()
@@ -801,7 +801,7 @@ def test_rule_disables_nosem(project_root, monkeypatch):
     """S11: un `# nosemgrep` nell'esempio giusto non deve far superare la prova."""
     _rule_setup(project_root)
     fake = FakeRunner(monkeypatch).set("semgrep", stdout=_semgrep_out("bad.py"))
-    practices.test_rule(project_root, "BPR-0001")
+    practice_rules.test_rule(project_root, "BPR-0001")
     assert "--disable-nosem" in fake.calls[0][0]
 
 

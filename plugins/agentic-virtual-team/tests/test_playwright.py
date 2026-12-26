@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from fakes import FakeRunner
 
-from avt import playwright
+from avt import pw_lint, pw_run, pw_trace
 from avt.errors import AvtError
 from avt.text import CappedDetails
 
@@ -68,7 +68,7 @@ def _by_code(details, code):
 def test_lint_codes(project_root):
     _write(project_root, "tests/e2e/a.spec.ts", SPEC)
     _write(project_root, "tests/e2e/helpers.ts", "page.waitForTimeout(1)\n")  # non e un test
-    details = playwright.lint_path(project_root, "tests/e2e")
+    details = pw_lint.lint_path(project_root, "tests/e2e")
     fixed = _by_code(details, "FIXED_WAIT")
     assert len(fixed) == 1 and fixed[0].where == "tests/e2e/a.spec.ts:4"
     assert fixed[0].severity == "warning"
@@ -97,35 +97,35 @@ def test_lint_clean_and_variants(project_root):
         "    await expect(page).toHaveURL(/x/);\n"
         "  });\n"
         "});\n"))
-    assert playwright.lint_path(project_root, "e2e") == []
-    assert playwright.lint_path(project_root, "e2e/b.test.js") == []
+    assert pw_lint.lint_path(project_root, "e2e") == []
+    assert pw_lint.lint_path(project_root, "e2e/b.test.js") == []
 
 
 def test_lint_linear(project_root):
     line = "test('" + "locator('" * 50_000 + "a" * (2 * 1024 * 1024) + "waitForTimeout"
     _write(project_root, "tests/e2e/big.spec.ts", line)
     start = time.perf_counter()
-    details = playwright.lint_path(project_root, "tests/e2e")
+    details = pw_lint.lint_path(project_root, "tests/e2e")
     assert time.perf_counter() - start < 30
     assert all(len(d.message) <= 400 for d in details)
 
 
 def test_lint_paths(project_root, tmp_path):
     with pytest.raises(AvtError) as exc:
-        playwright.lint_path(project_root, "../fuori")
+        pw_lint.lint_path(project_root, "../fuori")
     assert exc.value.code == "INPUT_OUTSIDE_ROOT"
     with pytest.raises(AvtError) as exc:
-        playwright.lint_path(project_root, str(tmp_path))
+        pw_lint.lint_path(project_root, str(tmp_path))
     assert exc.value.code == "INPUT_OUTSIDE_ROOT"
     with pytest.raises(AvtError) as exc:
-        playwright.lint_path(project_root, "manca")
+        pw_lint.lint_path(project_root, "manca")
     assert exc.value.code == "PATH_NOT_FOUND" and exc.value.status == "fail"
     (project_root / "vuota").mkdir()
-    assert _codes(playwright.lint_path(project_root, "vuota")) == ["NO_TEST_FILES"]
+    assert _codes(pw_lint.lint_path(project_root, "vuota")) == ["NO_TEST_FILES"]
     big = project_root / "e2e" / "big.spec.ts"
     big.parent.mkdir()
     big.write_bytes(b"x" * (5 * 1024 * 1024 + 1))
-    details = playwright.lint_path(project_root, "e2e")
+    details = pw_lint.lint_path(project_root, "e2e")
     assert _codes(details) == ["FILE_SKIPPED", "NO_TEST_FILES"]  # S14: niente letto
     assert details[0].severity == "warning"
 
@@ -143,18 +143,18 @@ def test_lint_skips_links(project_root, tmp_path):
             _winapi.CreateJunction(str(outside), str(link))
         except (ImportError, OSError):
             pytest.skip("collegamenti non disponibili")
-    assert _codes(playwright.lint_path(project_root, "e2e")) == ["FILE_SKIPPED", "NO_TEST_FILES"]
+    assert _codes(pw_lint.lint_path(project_root, "e2e")) == ["FILE_SKIPPED", "NO_TEST_FILES"]
     with pytest.raises(AvtError) as exc:
-        playwright.lint_path(project_root, "e2e/link")
+        pw_lint.lint_path(project_root, "e2e/link")
     assert exc.value.code == "INPUT_UNREADABLE"
 
 
 def test_lint_walk_bounded(project_root, monkeypatch):
-    monkeypatch.setattr(playwright, "MAX_WALK_FILES", 5)
+    monkeypatch.setattr(pw_lint, "MAX_WALK_FILES", 5)
     for i in range(10):
         _write(project_root, f"e2e/f{i}.txt", "")
     with pytest.raises(AvtError) as exc:
-        playwright.lint_path(project_root, "e2e")
+        pw_lint.lint_path(project_root, "e2e")
     assert exc.value.code == "INPUT_TOO_LARGE" and exc.value.status == "fail"
 
 
@@ -186,7 +186,7 @@ def test_lint_unreadable_subfolder(project_root, monkeypatch):
         return real(path)
 
     monkeypatch.setattr(os, "scandir", scandir)
-    details = playwright.lint_path(project_root, "e2e")
+    details = pw_lint.lint_path(project_root, "e2e")
     assert _codes(details) == ["FILE_SKIPPED"] and details[0].where == "e2e/chiusa"
 
 
@@ -204,9 +204,9 @@ def test_lint_budget_counts_read_bytes(project_root, monkeypatch):
         return info
 
     monkeypatch.setattr(os, "lstat", lstat)
-    monkeypatch.setattr(playwright, "MAX_TOTAL_BYTES", 100)
+    monkeypatch.setattr(pw_lint, "MAX_TOTAL_BYTES", 100)
     with pytest.raises(AvtError) as exc:
-        playwright.lint_path(project_root, "e2e")
+        pw_lint.lint_path(project_root, "e2e")
     assert exc.value.code == "INPUT_TOO_LARGE"
 
 
@@ -218,7 +218,7 @@ def test_lint_segment_ends_at_describe_and_hooks(project_root):
         "test.afterEach(async ({ page }) => { await expect(page).toHaveURL(/x/); });\n"
         "test('REQ-2 a', async () => {});\n"
         "test.describe('blocco', () => { test('REQ-3 b', () => { expect(1); }); });\n"))
-    details = playwright.lint_path(project_root, "e2e")
+    details = pw_lint.lint_path(project_root, "e2e")
     assert [(d.code, d.where) for d in details] == [("NO_ASSERTION", "e2e/h.spec.ts:1"),
                                                     ("NO_ASSERTION", "e2e/h.spec.ts:5")]
 
@@ -265,7 +265,7 @@ def _zip(path, members, compression=zipfile.ZIP_DEFLATED):
 def test_trace_summary(project_root):
     _zip(project_root / "t.zip", {"trace.trace": TRACE_LINES, "trace.network": NETWORK_LINES,
                                   "resources/a.png": b"\x89PNG"})
-    extra, details = playwright.trace_summary(project_root, "t.zip")
+    extra, details = pw_trace.trace_summary(project_root, "t.zip")
     assert extra["failed_step"] == {"action": "locator.click",
                                     "selector": "internal:role=button[name=\"Esporta\"i]",
                                     "error": "Timeout 5000ms exceeded"}
@@ -284,7 +284,7 @@ def test_trace_caps(project_root):
     many = _lines(*[{"type": "console", "messageType": "error", "text": "e" * 1000}
                     for _ in range(120)])
     _zip(project_root / "t.zip", {"a/trace.trace": many})
-    extra, details = playwright.trace_summary(project_root, "t.zip")
+    extra, details = pw_trace.trace_summary(project_root, "t.zip")
     assert len(extra["console_errors"]) == 50 and extra["console_errors_total"] == 120
     assert all(len(c["text"]) <= 200 for c in extra["console_errors"])
     assert extra["failed_step"] is None and details == []
@@ -293,7 +293,7 @@ def test_trace_caps(project_root):
 def test_trace_hostile(project_root, monkeypatch):
     _zip(project_root / "t.zip", {"../x.trace": TRACE_LINES, "/abs.trace": TRACE_LINES,
                                   "C:/d.trace": TRACE_LINES, "ok.network": NETWORK_LINES})
-    extra, details = playwright.trace_summary(project_root, "t.zip")
+    extra, details = pw_trace.trace_summary(project_root, "t.zip")
     assert extra["failed_step"] is None and extra["console_errors_total"] == 0
     assert extra["ignored_members"] == 3 and extra["failed_requests_total"] == 1
     assert "MEMBER_IGNORED" in _codes(details)
@@ -307,24 +307,24 @@ def test_trace_hostile(project_root, monkeypatch):
                 f.write(chunk)
     assert bomb.stat().st_size < 10 * 1024 * 1024
     read = []
-    original = playwright._read_chunks
+    original = pw_trace._read_chunks
 
     def spy(*args, **kwargs):
         for data in original(*args, **kwargs):
             read.append(len(data))
             yield data
 
-    monkeypatch.setattr(playwright, "_read_chunks", spy)
+    monkeypatch.setattr(pw_trace, "_read_chunks", spy)
     start = time.perf_counter()
     with pytest.raises(AvtError) as exc:
-        playwright.trace_summary(project_root, "bomb.zip")
+        pw_trace.trace_summary(project_root, "bomb.zip")
     assert exc.value.code == "INPUT_TOO_LARGE" and exc.value.status == "fail"
-    assert sum(read) <= playwright.MAX_EXTRACTED_BYTES + playwright.CHUNK_BYTES
+    assert sum(read) <= pw_trace.MAX_EXTRACTED_BYTES + pw_trace.CHUNK_BYTES
     assert time.perf_counter() - start < 30
 
     (project_root / "nozip.zip").write_bytes(b"non sono uno zip")
     with pytest.raises(AvtError) as exc:
-        playwright.trace_summary(project_root, "nozip.zip")
+        pw_trace.trace_summary(project_root, "nozip.zip")
     assert exc.value.code == "TRACE_INVALID" and exc.value.status == "fail"
 
 
@@ -335,17 +335,17 @@ def test_trace_corrupt_and_empty(project_root):
     data[200] ^= 0xFF  # dentro i dati del membro: CRC sbagliato
     path.write_bytes(bytes(data))
     with pytest.raises(AvtError) as exc:
-        playwright.trace_summary(project_root, "c.zip")
+        pw_trace.trace_summary(project_root, "c.zip")
     assert exc.value.code == "TRACE_INVALID"
     _zip(project_root / "e.zip", {"leggimi.txt": "x"})
     with pytest.raises(AvtError) as exc:
-        playwright.trace_summary(project_root, "e.zip")
+        pw_trace.trace_summary(project_root, "e.zip")
     assert exc.value.code == "TRACE_INVALID"
     with pytest.raises(AvtError) as exc:
-        playwright.trace_summary(project_root, "manca.zip")
+        pw_trace.trace_summary(project_root, "manca.zip")
     assert exc.value.code == "TRACE_NOT_FOUND"
     with pytest.raises(AvtError) as exc:
-        playwright.trace_summary(project_root, "../t.zip")
+        pw_trace.trace_summary(project_root, "../t.zip")
     assert exc.value.code == "INPUT_OUTSIDE_ROOT"
 
 
@@ -359,7 +359,7 @@ def test_trace_corrupt_lzma(project_root):
         data[i] ^= 0x5A
     path.write_bytes(bytes(data))
     with pytest.raises(AvtError) as exc:
-        playwright.trace_summary(project_root, "l.zip")
+        pw_trace.trace_summary(project_root, "l.zip")
     assert exc.value.code == "TRACE_INVALID" and exc.value.status == "fail"
 
 
@@ -375,11 +375,11 @@ def test_trace_central_directory_guard(project_root, monkeypatch):
     (project_root / "many.zip").write_bytes(b"\0" * 100 + _eocd(10_001, 46 * 10_001))
     monkeypatch.setattr(zipfile, "ZipFile", boom)
     with pytest.raises(AvtError) as exc:
-        playwright.trace_summary(project_root, "many.zip")
+        pw_trace.trace_summary(project_root, "many.zip")
     assert exc.value.code == "INPUT_TOO_LARGE"
     (project_root / "bigcd.zip").write_bytes(b"\0" * 100 + _eocd(10, 6 * 1024 * 1024))
     with pytest.raises(AvtError) as exc:
-        playwright.trace_summary(project_root, "bigcd.zip")
+        pw_trace.trace_summary(project_root, "bigcd.zip")
     assert exc.value.code == "INPUT_TOO_LARGE"
     # zip64: il record finale dichiara il vero numero di voci
     z64 = struct.pack("<4sQHHIIQQQQ", b"PK", 44, 45, 45, 0, 0, 20_000, 20_000,
@@ -388,17 +388,17 @@ def test_trace_central_directory_guard(project_root, monkeypatch):
     (project_root / "z64.zip").write_bytes(b"\0" * 100 + z64 + locator
                                            + _eocd(0xFFFF, 0xFFFFFFFF, 0xFFFFFFFF))
     with pytest.raises(AvtError) as exc:
-        playwright.trace_summary(project_root, "z64.zip")
+        pw_trace.trace_summary(project_root, "z64.zip")
     assert exc.value.code == "INPUT_TOO_LARGE"
     (project_root / "noeocd.zip").write_bytes(b"PK" + b"x" * 1000)
     with pytest.raises(AvtError) as exc:
-        playwright.trace_summary(project_root, "noeocd.zip")
+        pw_trace.trace_summary(project_root, "noeocd.zip")
     assert exc.value.code == "TRACE_INVALID"
     monkeypatch.undo()
     _zip(project_root / "ok.zip", {"trace.trace": TRACE_LINES})
-    extra, _ = playwright.trace_summary(project_root, "ok.zip")
+    extra, _ = pw_trace.trace_summary(project_root, "ok.zip")
     assert extra["console_errors_total"] == 2
-    assert playwright.MAX_TRACE_FILE_BYTES == 200 * 1024 * 1024
+    assert pw_trace.MAX_TRACE_FILE_BYTES == 200 * 1024 * 1024
 
 
 def _zip64_tail(data, locator_offset=None):
@@ -430,7 +430,7 @@ def test_trace_zip64_locator_offset_ignored(project_root, monkeypatch):
 
     monkeypatch.setattr(zipfile, "ZipFile", boom)
     with pytest.raises(AvtError) as exc:
-        playwright.trace_summary(project_root, "crafted.zip")
+        pw_trace.trace_summary(project_root, "crafted.zip")
     assert exc.value.code == "INPUT_TOO_LARGE"
     # locatore presente ma nessun record zip64 a EOCD - 76: come zipfile -> TRACE_INVALID
     broken = project_root / "broken.zip"
@@ -438,7 +438,7 @@ def test_trace_zip64_locator_offset_ignored(project_root, monkeypatch):
     eocd = len(data) - 22
     broken.write_bytes(data[:eocd - 76] + b"XXXX" + data[eocd - 72:])
     with pytest.raises(AvtError) as exc:
-        playwright.trace_summary(project_root, "broken.zip")
+        pw_trace.trace_summary(project_root, "broken.zip")
     assert exc.value.code == "TRACE_INVALID"
 
 
@@ -448,7 +448,7 @@ def test_trace_zip64_with_prefix_accepted(project_root):
     (project_root / "pre.zip").write_bytes(b"#" * 500 + _zip64_tail(src.read_bytes()))
     with zipfile.ZipFile(project_root / "pre.zip") as zf:
         assert zf.namelist() == ["trace.trace"]
-    extra, _ = playwright.trace_summary(project_root, "pre.zip")
+    extra, _ = pw_trace.trace_summary(project_root, "pre.zip")
     assert extra["console_errors_total"] == 2
 
 
@@ -462,7 +462,7 @@ def test_trace_failure_after_many_calls(project_root):
                    "params": {"selector": "#salva"}})
     events.append({"type": "after", "callId": "call@x", "error": {"message": "boom"}})
     _zip(project_root / "t.zip", {"trace.trace": _lines(*events)})
-    extra, _ = playwright.trace_summary(project_root, "t.zip")
+    extra, _ = pw_trace.trace_summary(project_root, "t.zip")
     assert extra["failed_step"] == {"action": "locator.click", "selector": "#salva",
                                     "error": "boom"}
 
@@ -473,16 +473,16 @@ def test_trace_summary_bugs_are_not_trace_invalid(project_root, monkeypatch):
     def broken(self, raw):
         raise ValueError("bug nel riassunto")
 
-    monkeypatch.setattr(playwright._Summary, "line", broken)
+    monkeypatch.setattr(pw_trace._Summary, "line", broken)
     with pytest.raises(ValueError):
-        playwright.trace_summary(project_root, "t.zip")
+        pw_trace.trace_summary(project_root, "t.zip")
 
 
 def test_trace_member_cap(project_root, monkeypatch):
-    monkeypatch.setattr(playwright, "MAX_MEMBERS", 3)
+    monkeypatch.setattr(pw_trace, "MAX_MEMBERS", 3)
     _zip(project_root / "m.zip", {f"{i}.txt": "x" for i in range(5)})
     with pytest.raises(AvtError) as exc:
-        playwright.trace_summary(project_root, "m.zip")
+        pw_trace.trace_summary(project_root, "m.zip")
     assert exc.value.code == "INPUT_TOO_LARGE"
 
 
@@ -534,7 +534,7 @@ def _three(root):
 
 def test_run_results(project_root, monkeypatch):
     fake = FakeRunner(monkeypatch).set("npx", returncode=1, stdout=_three(project_root))
-    status, extra, details = playwright.run(project_root, None, None)
+    status, extra, details = pw_run.run(project_root, None, None)
     assert status == "fail"
     assert extra == {"passed": 2, "failed": 1, "skipped": 0, "flaky": 0,
                      "errors_outside_tests": 0}
@@ -556,7 +556,7 @@ def test_run_pass_skip_flaky(project_root, monkeypatch):
         _spec("REQ-0012 saltato", 12, [_case("skipped", [_res("skipped")], expected="skipped")]),
     ])
     FakeRunner(monkeypatch).set("npx", returncode=0, stdout=report)
-    status, extra, details = playwright.run(project_root, None, None)
+    status, extra, details = pw_run.run(project_root, None, None)
     assert status == "pass"
     assert extra == {"passed": 1, "failed": 0, "skipped": 1, "flaky": 1,
                      "errors_outside_tests": 0}
@@ -567,44 +567,44 @@ def test_run_path_outside_root_dir(project_root, monkeypatch, tmp_path):
     report = _report(project_root, [_spec("REQ-0012 x", 12, [_case("unexpected", [
         _res("failed", "boom")])])], root_dir=str(tmp_path / "altrove"))
     FakeRunner(monkeypatch).set("npx", returncode=1, stdout=report)
-    _, _, details = playwright.run(project_root, None, None)
+    _, _, details = pw_run.run(project_root, None, None)
     assert details[0].where == "e2e/a.spec.ts:12"
 
 
 def test_run_not_installed(project_root, monkeypatch):
     FakeRunner(monkeypatch)  # npx assente
-    status, extra, details = playwright.run(project_root, None, None)
+    status, extra, details = pw_run.run(project_root, None, None)
     assert status == "not_run" and _codes(details) == ["PLAYWRIGHT_NOT_INSTALLED"]
     FakeRunner(monkeypatch).set(
         "npx", returncode=1, stderr="npm error npx canceled due to missing packages and no YES "
         "option: [\"playwright@1.48.0\"]")
-    status, _, details = playwright.run(project_root, None, None)
+    status, _, details = pw_run.run(project_root, None, None)
     assert status == "not_run" and _codes(details) == ["PLAYWRIGHT_NOT_INSTALLED"]
     browsers = _report(project_root, [_spec("REQ-0010 a", 4, [_case("unexpected", [_res(
         "failed", "browserType.launch: Executable doesn't exist at C:/ms-playwright/x")])])])
     FakeRunner(monkeypatch).set("npx", returncode=1, stdout=browsers)
-    status, _, details = playwright.run(project_root, None, None)
+    status, _, details = pw_run.run(project_root, None, None)
     assert status == "not_run" and _codes(details) == ["PLAYWRIGHT_NOT_INSTALLED"]
 
 
 def test_run_args(project_root, monkeypatch):
     fake = FakeRunner(monkeypatch).set("npx", stdout=_report(project_root, [
         _spec("REQ-0012 a", 4, [_case("expected", [_res()])])]))
-    playwright.run(project_root, "REQ-0012", "chromium")
+    pw_run.run(project_root, "REQ-0012", "chromium")
     argv = fake.calls[-1][0]
     assert argv[argv.index("--grep") + 1] == "REQ-0012"
     assert argv[argv.index("--project") + 1] == "chromium"
-    playwright.run(project_root, "a;b", None)
+    pw_run.run(project_root, "a;b", None)
     argv = fake.calls[-1][0]
     assert argv[argv.index("--grep") + 1] == "a;b" and "--project" not in argv
     calls = len(fake.calls)
     for project in ("chr omium", "a/b", "x" * 51, "", "-x", "è"):
         with pytest.raises(AvtError) as exc:
-            playwright.run(project_root, None, project)
+            pw_run.run(project_root, None, project)
         assert exc.value.code == "ARGS_INVALID"
     for grep in ("-x", "a\x00b", "", "x" * 1001):
         with pytest.raises(AvtError) as exc:
-            playwright.run(project_root, grep, None)
+            pw_run.run(project_root, grep, None)
         assert exc.value.code == "ARGS_INVALID"
     assert len(fake.calls) == calls  # nessuno strumento avviato
 
@@ -625,7 +625,7 @@ def test_flaky(project_root, monkeypatch):
     report = _repeated(project_root, {"REQ-0001 instabile": 9, "REQ-0002 stabile": 10,
                                       "REQ-0003 rotto": 0})
     fake = FakeRunner(monkeypatch).set("npx", returncode=1, stdout=report)
-    status, tests, details = playwright.flaky(project_root, ["e2e/a.spec.ts", "lista"], 10)
+    status, tests, details = pw_run.flaky(project_root, ["e2e/a.spec.ts", "lista"], 10)
     assert status == "fail"
     argv = fake.calls[0][0]
     assert argv[:5] == ["npx", "--no-install", "playwright", "test", "--reporter=json"]
@@ -641,7 +641,7 @@ def test_flaky(project_root, monkeypatch):
     assert by_title["Ordini › REQ-0002 stabile"]["pass_rate"] == 1.0
 
     FakeRunner(monkeypatch).set("npx", stdout=_repeated(project_root, {"REQ-0002 s": 10}))
-    status, tests, details = playwright.flaky(project_root, ["e2e/a.spec.ts"], 10)
+    status, tests, details = pw_run.flaky(project_root, ["e2e/a.spec.ts"], 10)
     assert status == "pass" and details == [] and tests[0]["pass_rate"] == 1.0
 
 
@@ -649,7 +649,7 @@ def test_flaky_default_repeat_and_threshold(project_root, monkeypatch):
     # 3 ripetizioni di default, soglia 0.99: 2 su 3 e instabile
     fake = FakeRunner(monkeypatch).set("npx", returncode=1, stdout=_repeated(
         project_root, {"REQ-0001 a": 2}, repeat=3))
-    status, _, details = playwright.flaky(project_root, ["a"], None)
+    status, _, details = pw_run.flaky(project_root, ["a"], None)
     argv = fake.calls[0][0]
     assert argv[argv.index("--repeat-each") + 1] == "3"
     assert status == "fail" and _codes(details) == ["FLAKY"] and "66.6%" in details[0].message
@@ -657,69 +657,69 @@ def test_flaky_default_repeat_and_threshold(project_root, monkeypatch):
 
 def test_flaky_args(project_root, monkeypatch, tmp_path):
     fake = FakeRunner(monkeypatch).set("npx", stdout=_repeated(project_root, {"a": 1}, 1))
-    for repeat in (0, -1, playwright.MAX_REPEAT + 1):
+    for repeat in (0, -1, pw_run.MAX_REPEAT + 1):
         with pytest.raises(AvtError) as exc:
-            playwright.flaky(project_root, ["a"], repeat)
+            pw_run.flaky(project_root, ["a"], repeat)
         assert exc.value.code == "ARGS_INVALID"
     for tests in ([], ["-x"], ["--grep=x"], ["a\x00b"], ["x" * 501],
-                  ["t"] * (playwright.MAX_FLAKY_TESTS + 1)):
+                  ["t"] * (pw_run.MAX_FLAKY_TESTS + 1)):
         with pytest.raises(AvtError) as exc:
-            playwright.flaky(project_root, tests, 3)
+            pw_run.flaky(project_root, tests, 3)
         assert exc.value.code == "ARGS_INVALID"
     for outside in ("../fuori.spec.ts", str(tmp_path / "x.spec.ts:12"), "a/../../x.spec.ts"):
         with pytest.raises(AvtError) as exc:
-            playwright.flaky(project_root, [outside], 3)
+            pw_run.flaky(project_root, [outside], 3)
         assert exc.value.code == "INPUT_OUTSIDE_ROOT" and exc.value.status == "fail"
     assert fake.calls == []
-    playwright.flaky(project_root, [str(project_root / "e2e" / "a.spec.ts:4")], 3)
+    pw_run.flaky(project_root, [str(project_root / "e2e" / "a.spec.ts:4")], 3)
     assert len(fake.calls) == 1
 
 
 def test_report_garbage(project_root, monkeypatch):
     FakeRunner(monkeypatch).set("npx", returncode=1, stdout="questo non e JSON")
-    status, _, details = playwright.run(project_root, None, None)
+    status, _, details = pw_run.run(project_root, None, None)
     assert status == "error" and _codes(details) == ["TOOL_ERROR"]
     for stdout in ("[1, 2]", json.dumps({"suites": "x"}), "[" * 100_000 + "]" * 100_000,
                    json.dumps({"suites": [{"specs": [{"tests": 5}]}]})):
         FakeRunner(monkeypatch).set("npx", returncode=1, stdout=stdout)
-        status, _, details = playwright.run(project_root, None, None)
+        status, _, details = pw_run.run(project_root, None, None)
         assert status == "error" and _codes(details) == ["TOOL_ERROR"], stdout[:40]
     deep: dict = {"title": "x", "specs": []}
-    for _ in range(playwright.MAX_SUITE_DEPTH + 5):
+    for _ in range(pw_run.MAX_SUITE_DEPTH + 5):
         deep = {"title": "x", "specs": [], "suites": [deep]}
     FakeRunner(monkeypatch).set("npx", returncode=1, stdout=json.dumps({"suites": [deep]}))
-    status, _, details = playwright.run(project_root, None, None)
+    status, _, details = pw_run.run(project_root, None, None)
     assert status == "error" and _codes(details) == ["TOOL_ERROR"]
     FakeRunner(monkeypatch).set("npx", returncode=1, stdout=_three(project_root),
                                 truncated=True)
-    status, _, details = playwright.run(project_root, None, None)
+    status, _, details = pw_run.run(project_root, None, None)
     assert status == "error" and _codes(details) == ["TOOL_ERROR"]
     FakeRunner(monkeypatch).set("npx", returncode=None, timed_out=True)
-    status, _, details = playwright.run(project_root, None, None)
+    status, _, details = pw_run.run(project_root, None, None)
     assert status == "error" and _codes(details) == ["TOOL_TIMEOUT"]
     FakeRunner(monkeypatch).set("npx", returncode=None, stderr="Avvio non riuscito")
-    status, _, details = playwright.run(project_root, None, None)
+    status, _, details = pw_run.run(project_root, None, None)
     assert status == "error" and _codes(details) == ["TOOL_ERROR"]
 
 
 def test_report_noise_and_global_errors(project_root, monkeypatch):
     noisy = "[WebServer] avvio...\n" + _three(project_root) + "\n[WebServer] chiuso\n"
     FakeRunner(monkeypatch).set("npx", returncode=1, stdout=noisy)
-    status, extra, _ = playwright.run(project_root, None, None)
+    status, extra, _ = pw_run.run(project_root, None, None)
     assert status == "fail" and extra["failed"] == 1
     empty = _report(project_root, [], errors=[{"message": "Error: No tests found"}])
     FakeRunner(monkeypatch).set("npx", returncode=1, stdout=empty)
-    status, _, details = playwright.run(project_root, "REQ-9999", None)
+    status, _, details = pw_run.run(project_root, "REQ-9999", None)
     assert status == "not_run" and _codes(details) == ["NO_TESTS_RUN"]
     broken = _report(project_root, [], errors=[{"message": "SyntaxError in config"}])
     FakeRunner(monkeypatch).set("npx", returncode=1, stdout=broken)
-    status, _, details = playwright.run(project_root, None, None)
+    status, _, details = pw_run.run(project_root, None, None)
     assert status == "error" and _codes(details) == ["TOOL_ERROR"]
     assert "SyntaxError" in details[0].message
     hook = _report(project_root, [_spec("REQ-0010 a", 4, [_case("expected", [_res()])])],
                    errors=[{"message": "Error in afterAll"}])
     FakeRunner(monkeypatch).set("npx", returncode=1, stdout=hook)
-    status, _, details = playwright.run(project_root, None, None)
+    status, _, details = pw_run.run(project_root, None, None)
     assert status == "fail" and _codes(details) == ["RUN_ERROR"]
 
 
@@ -728,22 +728,22 @@ def test_report_bounds(project_root, monkeypatch):
     specs = [_spec(f"{long}{i}", i + 1, [_case("unexpected", [_res("failed", "E" * 50_000)])])
              for i in range(1200)]
     FakeRunner(monkeypatch).set("npx", returncode=1, stdout=_report(project_root, specs))
-    status, extra, details = playwright.run(project_root, None, None)
+    status, extra, details = pw_run.run(project_root, None, None)
     assert status == "fail" and extra["failed"] == 1200
     assert len(details) == 1001 and details[-1].code == "DETAILS_TRUNCATED"
     assert all(len(d.message) <= 700 for d in details)
-    monkeypatch.setattr(playwright, "MAX_REPORT_NODES", 50)
-    status, _, details = playwright.run(project_root, None, None)
+    monkeypatch.setattr(pw_run, "MAX_REPORT_NODES", 50)
+    status, _, details = pw_run.run(project_root, None, None)
     assert status == "error" and _codes(details) == ["TOOL_ERROR"]
 
 
 def test_parse_report(project_root):
-    counts, tests = playwright.parse_report(_three(project_root))
+    counts, tests = pw_run.parse_report(_three(project_root))
     assert counts == {"passed": 2, "failed": 1, "skipped": 0, "flaky": 0}
     assert [t["status"] for t in tests] == ["passed", "passed", "failed"]
     assert tests[2]["file"] == "e2e/a.spec.ts" and tests[2]["line"] == 12
     with pytest.raises(AvtError) as exc:
-        playwright.parse_report("nulla")
+        pw_run.parse_report("nulla")
     assert exc.value.code == "TOOL_ERROR" and exc.value.status == "error"
 
 
@@ -800,31 +800,31 @@ def _cmd_launcher(monkeypatch, fake):
         check_argv(argv)
         return fake(argv, cwd, timeout_s, env)
 
-    monkeypatch.setattr(playwright, "_npx", lambda root: ["C:/node/npx.cmd"])
-    monkeypatch.setattr(playwright.tools, "run", run)
+    monkeypatch.setattr(pw_run, "_npx", lambda root: ["C:/node/npx.cmd"])
+    monkeypatch.setattr(pw_run.tools, "run", run)
 
 
 def test_cmd_launcher_refusal_is_error(project_root, monkeypatch):
     fake = FakeRunner().set("npx", stdout=_three(project_root))
     _cmd_launcher(monkeypatch, fake)
     with pytest.raises(AvtError) as exc:
-        playwright.run(project_root, "REQ-0012|REQ-0013", None)
+        pw_run.run(project_root, "REQ-0012|REQ-0013", None)
     assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"
     assert "cmd.exe" in exc.value.message
     with pytest.raises(AvtError) as exc:
-        playwright.flaky(project_root, ["a&b"], 3)
+        pw_run.flaky(project_root, ["a&b"], 3)
     assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"
     assert fake.calls == []
-    playwright.run(project_root, "REQ-001[23]", None)  # il ripiego documentato passa
+    pw_run.run(project_root, "REQ-001[23]", None)  # il ripiego documentato passa
     assert len(fake.calls) == 1
 
 
 def test_npm_quiet_env(project_root, monkeypatch):
     seen = []
     fake = FakeRunner().set("npx", stdout=_three(project_root))
-    monkeypatch.setattr(playwright.tools, "run",
+    monkeypatch.setattr(pw_run.tools, "run",
                         lambda argv, cwd, t, env=None: (seen.append(env), fake(argv, cwd, t))[1])
-    playwright.run(project_root, None, None)
+    pw_run.run(project_root, None, None)
     assert seen[0]["NPM_CONFIG_UPDATE_NOTIFIER"] == "false"
     assert seen[0]["PLAYWRIGHT_JSON_OUTPUT_NAME"] is None
 
@@ -834,11 +834,11 @@ def test_control_characters_refused(project_root, monkeypatch):
     for grep in ("a" + chr(10) + "b", "a" + chr(13) + "b", "a" + chr(9) + "b",
                  chr(27) + "[31m"):
         with pytest.raises(AvtError) as exc:
-            playwright.run(project_root, grep, None)
+            pw_run.run(project_root, grep, None)
         assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"
     for value in ("a" + chr(10) + "b", "x" + chr(13), "a" + chr(7)):
         with pytest.raises(AvtError) as exc:
-            playwright.flaky(project_root, [value], 3)
+            pw_run.flaky(project_root, [value], 3)
         assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"
     assert fake.calls == []
 
@@ -846,7 +846,7 @@ def test_control_characters_refused(project_root, monkeypatch):
 def test_not_installed_please_install(project_root, monkeypatch):
     FakeRunner(monkeypatch).set("npx", returncode=1, stderr=(
         "Error: Please install @playwright/test package to use Playwright Test."))
-    status, _, details = playwright.run(project_root, None, None)
+    status, _, details = pw_run.run(project_root, None, None)
     assert status == "not_run" and _codes(details) == ["PLAYWRIGHT_NOT_INSTALLED"]
 
 
@@ -854,8 +854,8 @@ def test_flaky_rate_not_rounded(project_root, monkeypatch):
     results = [_res() for _ in range(20_000)] + [_res("failed", "boom")]
     report = _report(project_root, [_spec("REQ-0001 quasi", 4, [_case("flaky", results)])])
     FakeRunner(monkeypatch).set("npx", returncode=1, stdout=report)
-    monkeypatch.setattr(playwright, "_pass_rate", lambda root: 1.0)
-    status, tests, details = playwright.flaky(project_root, ["a"], 3)
+    monkeypatch.setattr(pw_run, "_pass_rate", lambda root: 1.0)
+    status, tests, details = pw_run.flaky(project_root, ["a"], 3)
     assert status == "fail" and _codes(details) == ["FLAKY"]
     assert "99.9%" in details[0].message and "100%" in details[0].message  # soglia 100%
     assert tests[0]["passes"] == 20_000 and tests[0]["runs"] == 20_001
@@ -863,7 +863,7 @@ def test_flaky_rate_not_rounded(project_root, monkeypatch):
 
 def test_flaky_max_failures(project_root, monkeypatch):
     fake = FakeRunner(monkeypatch).set("npx", stdout=_repeated(project_root, {"a": 3}, 3))
-    playwright.flaky(project_root, ["a"], 3)
+    pw_run.flaky(project_root, ["a"], 3)
     argv = fake.calls[0][0]
     assert "--max-failures=0" in argv and argv[-1] == "a"
 
@@ -908,7 +908,7 @@ def test_lint_non_regular_and_unstatable_files_skipped(project_root, monkeypatch
     for name in ("a.spec.ts", "b.spec.ts", "c.spec.ts"):
         _write(project_root, f"e2e/{name}", body)
     _odd_lstat(monkeypatch, "b.spec.ts", "c.spec.ts")
-    extra, details = playwright.lint(project_root, "e2e")
+    extra, details = pw_lint.lint(project_root, "e2e")
     skipped = {d.where: d.message for d in details if d.code == "FILE_SKIPPED"}
     assert "regolare" in skipped["e2e/b.spec.ts"]
     assert "illeggibile" in skipped["e2e/c.spec.ts"].lower()
@@ -918,7 +918,7 @@ def test_lint_non_regular_and_unstatable_files_skipped(project_root, monkeypatch
 def test_lint_real_fifo_skipped(project_root):
     _write(project_root, "e2e/a.spec.ts", "test('REQ-0001 a', () => { expect(1); });\n")
     os.mkfifo(project_root / "e2e" / "pipe.spec.ts")
-    _, details = playwright.lint(project_root, "e2e")
+    _, details = pw_lint.lint(project_root, "e2e")
     assert "e2e/pipe.spec.ts" in [d.where for d in details if d.code == "FILE_SKIPPED"]
 
 
@@ -926,9 +926,9 @@ def test_lint_accepts_file_and_trace_refuses_directory(project_root):
     """T1 e T2: `--path` accetta un file o una cartella; una cartella non e una traccia."""
     _write(project_root, "e2e/a.spec.ts", "test('REQ-0001 a', () => { expect(1); });\n")
     for arg in ("e2e", "e2e/a.spec.ts"):
-        assert playwright.lint(project_root, arg)[0]["files"] == 1
+        assert pw_lint.lint(project_root, arg)[0]["files"] == 1
     with pytest.raises(AvtError) as exc:
-        playwright.trace_summary(project_root, "e2e")
+        pw_trace.trace_summary(project_root, "e2e")
     assert exc.value.code == "TRACE_NOT_FOUND" and exc.value.status == "fail"
 
 
@@ -953,7 +953,7 @@ def test_lint_skips_keep_memory_bound(project_root, monkeypatch):
         return real(path, *args, **kwargs)
     monkeypatch.setattr(os, "lstat", fake)
     out = CappedDetails(3)
-    assert playwright._test_files(project_root, project_root / "e2e", out) == []
+    assert pw_lint._test_files(project_root, project_root / "e2e", out) == []
     assert out.total == 10 and len(out.others) == 3 and len(out.ordered) == 4
 
 
@@ -980,6 +980,6 @@ def test_flaky_unc_filter_refused_without_filesystem_access(project_root, monkey
     watch(os, "lstat")
     watch(os.path, "samefile")
     with pytest.raises(AvtError) as exc:
-        playwright._check_filters(project_root, [value])
+        pw_run._check_filters(project_root, [value])
     assert exc.value.code == "INPUT_OUTSIDE_ROOT" and exc.value.status == "fail"
     assert touched == []

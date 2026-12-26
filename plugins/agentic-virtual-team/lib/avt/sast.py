@@ -15,7 +15,7 @@ import stat
 import tempfile
 from pathlib import Path
 
-from avt import config, diffs, guardrails, paths, practices, tools
+from avt import config, diffs, guardrails, paths, practice_rules, practices, tools
 from avt.errors import AvtError
 from avt.links import is_link, is_link_info
 from avt.result import Detail
@@ -240,7 +240,7 @@ def _catalog_rules(root: Path, details: list[Detail], room: int, budget: int
                                   f"{item['id']} in poi non si usano", item["id"]))
             break
         try:
-            path = practices.rule_path(item)
+            path = practice_rules.rule_path(item)
         except AvtError as exc:
             details.append(Detail(exc.code, "warning",
                                   f"{item['id']}: regola provata non usata: {exc.message}",
@@ -405,8 +405,9 @@ def _semgrep_result(run: tools.ToolRun, work: Path, timeout_s: float, counts: di
     if fault:
         return fault
     detail = run.stderr.strip() or run.stdout.strip() or "nessun messaggio"
-    if run.returncode in practices.RULE_EXIT_CODES:
-        return _tool_error(f"regole Semgrep non valide ({practices.RULE_EXIT_CODES[run.returncode]}"
+    if run.returncode in practice_rules.RULE_EXIT_CODES:
+        return _tool_error("regole Semgrep non valide "
+                           f"({practice_rules.RULE_EXIT_CODES[run.returncode]}"
                            f", uscita {run.returncode}): {detail}", "RULES_INVALID")
     if run.returncode not in (0, 1):
         return _tool_error(f"semgrep uscito con {run.returncode}: {detail}")
@@ -566,7 +567,7 @@ def _scan(root: Path, tool: str, files: list[str], timeout_s: float, command: li
             argv.append(".")
             # vuoto: niente esclusioni predefinite (tests/, build/...) ne del repository
             (work / ".semgrepignore").write_text("", encoding="utf-8")
-            env = practices.SEMGREP_ENV
+            env = practice_rules.SEMGREP_ENV
         else:
             # --ignore-gitleaks-allow: i commenti `gitleaks:allow` del diff non valgono (S11)
             argv = command + ["dir", ".", "--report-format", "json", "--report-path",

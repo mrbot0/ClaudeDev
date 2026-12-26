@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
-from avt import paths, practices  # noqa: E402
+from avt import paths, practice_rules  # noqa: E402
 from avt.result import Result, Status, run_cli  # noqa: E402
 
 TOOL = "practice-rule"
@@ -14,9 +14,9 @@ VERSION = "1.0.0"
 
 
 def handler(args) -> Result:
-    practices.check_bpr(args.practice)
+    practice_rules.check_bpr(args.practice)
     root = paths.project_root(args.root)
-    tested, details = practices.test_rule(root, args.practice)
+    tested, details = practice_rules.test_rule(root, args.practice)
     extra = {"practice": args.practice, "rule_tested": tested}
     if tested is None:
         return Result(TOOL, VERSION, Status.NOT_RUN,

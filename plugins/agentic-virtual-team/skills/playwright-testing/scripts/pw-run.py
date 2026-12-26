@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
-from avt import paths, playwright  # noqa: E402
+from avt import paths, pw_run  # noqa: E402
 from avt.result import Result, Status, run_cli  # noqa: E402
 from avt.text import clip  # noqa: E402
 
@@ -31,7 +31,7 @@ def _summary(status: str, counts: dict, details: list) -> str:
 
 def handler(args) -> Result:
     root = paths.project_root(args.root)
-    status, counts, details = playwright.run(root, args.grep, args.project)
+    status, counts, details = pw_run.run(root, args.grep, args.project)
     return Result(TOOL, VERSION, Status(status), _summary(status, counts, details), details,
                   extra=counts)
 
