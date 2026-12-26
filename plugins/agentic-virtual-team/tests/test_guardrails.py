@@ -338,3 +338,12 @@ def test_many_custom_structures_single_truncation():
     assert f"su {MAX_DETAILS + 5}" in truncated.message  # il totale vero delle strutture
     assert "LOW_GAIN_HIGH_COST" in codes and "TOO_MANY_ABSTRACTIONS" in codes
     assert extra["custom_structures"] == MAX_DETAILS + 5
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="os.mkfifo assente")
+def test_fifo_argument(project_root, run_script):
+    os.mkfifo(project_root / "pipe")
+    for args in ((GUARD, "check", "--diff", "pipe"), (INDUCTION, "pipe")):
+        code, out = run_script(*args)
+        assert code == 1 and out["status"] == "fail"
+        assert out["details"][0]["code"] == "INPUT_UNREADABLE"

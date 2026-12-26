@@ -919,3 +919,22 @@ def test_lint_real_fifo_skipped(project_root):
     os.mkfifo(project_root / "e2e" / "pipe.spec.ts")
     _, details = playwright.lint(project_root, "e2e")
     assert "e2e/pipe.spec.ts" in [d.where for d in details if d.code == "FILE_SKIPPED"]
+
+
+def test_lint_accepts_file_and_trace_refuses_directory(project_root):
+    """T1 e T2: `--path` accetta un file o una cartella; una cartella non e una traccia."""
+    _write(project_root, "e2e/a.spec.ts", "test('REQ-0001 a', () => { expect(1); });\n")
+    for arg in ("e2e", "e2e/a.spec.ts"):
+        assert playwright.lint(project_root, arg)[0]["files"] == 1
+    with pytest.raises(AvtError) as exc:
+        playwright.trace_summary(project_root, "e2e")
+    assert exc.value.code == "TRACE_NOT_FOUND" and exc.value.status == "fail"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="os.mkfifo assente")
+def test_fifo_argument(project_root, run_script):
+    os.mkfifo(project_root / "pipe")
+    for args in ((LINT, "--path", "pipe"), (TRACE, "--trace", "pipe")):
+        code, out = run_script(*args)
+        assert code == 1 and out["status"] == "fail"
+        assert out["details"][0]["code"] == "INPUT_UNREADABLE"

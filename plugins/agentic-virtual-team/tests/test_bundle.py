@@ -237,3 +237,20 @@ def test_limit_is_always_float(project_root):
     """M10: `limit_kb` esce sempre come numero decimale (300 -> 300.0)."""
     assert isinstance(bundle.limit(project_root, 300), float)
     assert isinstance(bundle.limit(project_root, None), float)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="os.mkfifo assente")
+def test_fifo_argument(project_root, run_script):
+    """Una FIFO al posto della cartella di build: la cartella manca."""
+    os.mkfifo(project_root / "pipe")
+    code, out = run_script(SCRIPT, "--build", "pipe")
+    assert code == 1 and out["status"] == "fail"
+    assert out["details"][0]["code"] == "BUILD_NOT_FOUND"
+
+
+def test_paths_relative_when_root_has_another_name(project_root, tmp_path):
+    """Argomento assoluto attraverso un altro nome della radice: percorsi sempre relativi."""
+    _write(project_root, "dist/app.js", b"var a = 1;\n")
+    _link_dir(project_root, tmp_path / "alias")
+    extra, details = bundle.measure(project_root, str(tmp_path / "alias" / "dist"), 300)
+    assert details == [] and [f["path"] for f in extra["files"]] == ["dist/app.js"]

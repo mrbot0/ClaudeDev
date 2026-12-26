@@ -11,7 +11,7 @@ import stat
 import zlib
 from pathlib import Path
 
-from avt import config, scheduler
+from avt import config, inputs, scheduler
 from avt.errors import AvtError
 from avt.links import is_link, is_link_info
 from avt.result import Detail
@@ -47,32 +47,6 @@ def limit(root: Path, limit_kb: float | None) -> float:
         raise AvtError("ARGS_INVALID", f"--limit-kb deve essere un numero in "
                        f"(0, {MAX_LIMIT_KB}], non {clip(limit_kb)}")
     return float(limit_kb)
-
-
-def _resolve(root: Path, arg: str) -> tuple[Path, Path]:
-    """(radice, cartella di build): dentro la radice, nessun segmento collegamento."""
-    root = Path(os.path.normpath(Path(root)))
-    candidate = Path(arg)
-    if not candidate.is_absolute():
-        candidate = root / candidate
-    candidate = Path(os.path.normpath(candidate))
-    if not candidate.is_relative_to(root):
-        resolved = candidate.resolve(strict=False)
-        root_resolved = root.resolve()
-        if not resolved.is_relative_to(root_resolved):
-            raise AvtError("INPUT_OUTSIDE_ROOT", "La cartella di build deve stare dentro la "
-                           f"radice: {clip(arg)}", status="fail")
-        candidate, root = resolved, root_resolved
-    cur = root
-    for part in candidate.relative_to(root).parts:
-        cur = cur / part
-        if is_link(cur):
-            raise AvtError("INPUT_UNREADABLE", "La cartella di build non puo essere un "
-                           f"collegamento: {clip(arg)}", status="fail")
-    if not candidate.is_dir():
-        raise AvtError("BUILD_NOT_FOUND", f"Cartella di build non trovata: {clip(arg)}",
-                       status="fail")
-    return root, candidate
 
 
 def _rel(root: Path, path: Path) -> str:
@@ -171,7 +145,8 @@ def measure(root: Path, arg: str, limit_kb: float | None) -> tuple[dict, list[De
     parametro `frontend.bundle_max_kb`). Uscita `{"total_kb", "limit_kb", "files",
     "files_total"}`; `files_total == 0` -> `NO_BUNDLE_FILES` (lo script da `not_run`)."""
     limit_value = limit(Path(root), limit_kb)
-    root, base = _resolve(Path(root), arg)
+    root, base = inputs.resolve(root, arg, kind="dir", label="Cartella di build",
+                                missing_code="BUILD_NOT_FOUND")
     details: list[Detail] = []
     sizes: list[tuple[int, str]] = []
     total_read = total = 0

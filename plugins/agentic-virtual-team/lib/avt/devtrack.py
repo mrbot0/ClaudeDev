@@ -5,14 +5,11 @@ dichiara nel file di wave. `check_report` controlla le sezioni del report (00 §
 se il registro della wave ha `base` e `commits` del task, che ogni file non dichiarato sia
 spiegato nella sezione "Scostamenti dal piano"."""
 
-import os
 import re
 from pathlib import Path
 
-from avt import ledger, tools
+from avt import inputs, ledger, tools
 from avt.errors import AvtError
-from avt.links import is_link
-from avt.requirements import MAX_INPUT_BYTES
 from avt.result import Detail
 from avt.text import cap_details, clip
 from avt.waves import find_wave, parse_wave
@@ -120,37 +117,16 @@ def _drift_full(root: Path, task: str, base: str, head: str
 # ---------------------------------------------------------------- report
 
 def _read_report(root: Path, path: Path) -> tuple[str | None, Detail | None]:
-    root = Path(os.path.normpath(Path(root)))
-    candidate = Path(path)
-    if not candidate.is_absolute():
-        candidate = root / candidate
-    candidate = Path(os.path.normpath(candidate))
-    if not candidate.is_relative_to(root):
-        resolved = candidate.resolve(strict=False)
-        root_resolved = root.resolve()
-        if not resolved.is_relative_to(root_resolved):
-            return None, Detail("INPUT_OUTSIDE_ROOT", "error",
-                                "Il report deve stare dentro la radice del progetto",
-                                clip(str(path)))
-        candidate, root = resolved, root_resolved
-    where = clip(candidate.relative_to(root).as_posix())
-    cur = root
-    for part in candidate.relative_to(root).parts:
-        cur = cur / part
-        if is_link(cur):
-            return None, Detail("INPUT_UNREADABLE", "error",
-                                "Il report non puo essere un collegamento simbolico", where)
-    if not candidate.is_file():
-        return None, Detail("REPORT_NOT_FOUND", "error", f"Report non trovato: {where}", where)
+    arg = str(path)
+    where = clip(arg)
     try:
-        size = candidate.stat().st_size
-        if size > MAX_INPUT_BYTES:
-            return None, Detail("INPUT_TOO_LARGE", "error",
-                                f"Il report supera {MAX_INPUT_BYTES} byte: non viene letto",
-                                where)
-        return candidate.read_text(encoding="utf-8-sig"), None
-    except (OSError, UnicodeDecodeError):
-        return None, Detail("INPUT_UNREADABLE", "error", f"Report illeggibile: {where}", where)
+        base, candidate = inputs.locate(root, arg, label="Report")
+        arg = candidate.relative_to(base).as_posix()  # nei messaggi come in `where`
+        where = clip(arg)
+        return inputs.read_text(base, arg, label="Report", missing_code="REPORT_NOT_FOUND",
+                                errors="strict")[1], None
+    except AvtError as exc:
+        return None, Detail(exc.code, "error", exc.message, where)
 
 
 def _normalize_title(title: str) -> str:

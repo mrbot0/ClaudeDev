@@ -4,15 +4,12 @@ Le espressioni regolari girano su una riga alla volta, tagliata a `MAX_LINE` car
 dichiarazione di classe o un'etichetta stanno nei primi caratteri, e il costo resta lineare
 anche con una riga di 5 MB."""
 
-import os
 import re
 import unicodedata
 from pathlib import Path
 
-from avt import diffs
+from avt import diffs, inputs
 from avt.errors import AvtError
-from avt.links import is_link
-from avt.requirements import MAX_INPUT_BYTES
 from avt.result import Detail
 from avt.text import MAX_DETAILS, cap_details, clip
 
@@ -54,38 +51,9 @@ STDLIB_ALTERNATIVES = {
 
 
 def read_input(root: Path, arg: str, label: str, missing_code: str) -> str:
-    """Testo di un file di input, relativo alla radice o assoluto, sempre dentro la radice
-    (sentenza S17: fuori -> `INPUT_OUTSIDE_ROOT` `fail`) e senza collegamenti in nessun tratto
-    (`INPUT_UNREADABLE`). Oltre `MAX_INPUT_BYTES` non si legge (INPUT_TOO_LARGE)."""
-    root = Path(os.path.normpath(Path(root)))
-    path = Path(arg)
-    candidate = Path(os.path.normpath(path if path.is_absolute() else root / path))
-    if not candidate.is_relative_to(root):
-        # la radice puo essere data per un percorso diverso dallo stesso posto (collegamento)
-        resolved, root_resolved = candidate.resolve(strict=False), root.resolve()
-        if not resolved.is_relative_to(root_resolved):
-            raise AvtError("INPUT_OUTSIDE_ROOT",
-                           f"{label}: il file deve stare dentro la radice del progetto: "
-                           f"{clip(arg)}", status="fail")
-        candidate, root = resolved, root_resolved
-    cur = root
-    for part in candidate.relative_to(root).parts:
-        cur = cur / part
-        if is_link(cur):
-            raise AvtError("INPUT_UNREADABLE",
-                           f"{label} non puo essere un collegamento: {clip(arg)}",
-                           status="fail")
-    if not candidate.is_file():
-        raise AvtError(missing_code, f"{label} non trovato: {clip(arg)}", status="fail")
-    try:
-        if candidate.stat().st_size > MAX_INPUT_BYTES:
-            raise AvtError("INPUT_TOO_LARGE",
-                           f"{label} supera {MAX_INPUT_BYTES} byte: non viene letto",
-                           status="fail")
-        return candidate.read_text(encoding="utf-8-sig", errors="replace")
-    except OSError as exc:
-        raise AvtError("INPUT_UNREADABLE", f"{label} illeggibile: {clip(arg)} ({exc.strerror})",
-                       status="fail") from exc
+    """Testo di un file di input, relativo alla radice o assoluto: controlli e tetto di
+    `inputs.read_text`."""
+    return inputs.read_text(root, arg, label=label, missing_code=missing_code)[1]
 
 
 def _number(params: dict, key: str, integer: bool) -> float:

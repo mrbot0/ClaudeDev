@@ -1,4 +1,5 @@
 import json
+import os
 
 import pytest
 from fakes import FakeRunner
@@ -830,3 +831,11 @@ def test_lesson_file_ascii_digits_only():
     """M10: solo cifre ASCII: cifre di altri alfabeti non fanno un nome di lezione."""
     assert practices._LESSON_FILE.fullmatch("LES-0001.md")
     assert practices._LESSON_FILE.fullmatch("LES-\u0661\u0662\u0663\u0664.md") is None
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="os.mkfifo assente")
+def test_brief_size_fifo_argument(project_root, run_script):
+    os.mkfifo(project_root / "pipe")
+    code, out = run_script(SIZE, "--file", "pipe")
+    assert code == 1 and out["status"] == "fail"
+    assert out["details"][0]["code"] == "INPUT_UNREADABLE"

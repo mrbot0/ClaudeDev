@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 
@@ -378,3 +379,31 @@ def test_report_name_not_a_task_is_drift_not_checked(project_root):
     details = devtrack.check_report(project_root, path)
     assert [(d.code, d.severity) for d in details] == [("DRIFT_NOT_CHECKED", "warning")]
     assert "TASK_ID_INVALID" in details[0].message
+
+
+def test_report_problem_where_and_encoding(project_root, tmp_path):
+    """`where` resta relativo alla radice, anche attraverso un altro nome della radice; un
+    testo non UTF-8 e INPUT_UNREADABLE."""
+    (project_root / "bad.md").write_bytes(b"\xff\xfe")
+    bases = [project_root]
+    alias = tmp_path / "alias"
+    try:
+        os.symlink(project_root, alias, target_is_directory=True)
+        bases.append(alias)
+    except OSError:
+        if os.name == "nt" and subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(alias), str(project_root)],
+                capture_output=True).returncode == 0:
+            bases.append(alias)
+    for arg, code in (("bad.md", "INPUT_UNREADABLE"), ("no.md", "REPORT_NOT_FOUND")):
+        for path in [arg] + [base / arg for base in bases]:
+            details = devtrack.check_report(project_root, path)
+            assert [(d.code, d.severity, d.where) for d in details] == [(code, "error", arg)]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="os.mkfifo assente")
+def test_report_fifo_argument(project_root, run_script):
+    os.mkfifo(project_root / "pipe")
+    code, out = run_script(REPORT, "pipe")
+    assert code == 1 and out["status"] == "fail"
+    assert [d["code"] for d in out["details"]] == ["INPUT_UNREADABLE"]

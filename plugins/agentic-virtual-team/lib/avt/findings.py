@@ -5,7 +5,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import clock, links, paths
+from . import clock, inputs, links, paths
 from .entries import (FINDING_STATUSES, SEVERITIES, EntryTooLarge, read_entry, render_entry,
                       validate_entry)
 from .errors import AvtError
@@ -218,18 +218,9 @@ def read_input(root: Path, arg: str) -> dict:
             raise AvtError("INPUT_INVALID", f"stdin illeggibile ({exc})", "fail") from None
         return parse_yaml_map(text[1:] if text.startswith("\ufeff") else text, "stdin")
     if arg.lower().endswith(".md"):
-        path = Path(arg)
-        path = path if path.is_absolute() else Path(root) / path
-        try:
-            inside = Path(os.path.abspath(path)).is_relative_to(Path(os.path.abspath(root)))
-        except (OSError, ValueError):
-            inside = False
-        if not inside:
-            raise AvtError("INPUT_OUTSIDE_ROOT",  # S17; il YAML di `add` resta l'eccezione S3
-                           f"Il percorso deve stare dentro la radice del progetto: {clip(arg)}",
-                           "fail")
-        if not path.is_file() and not links.is_link(path):
-            raise AvtError("INPUT_NOT_FOUND", f"File non trovato: {clip(arg)}", "fail")
+        # S17: dentro la radice; il YAML di `add` resta l'eccezione S3
+        _, path = inputs.resolve(root, arg, kind="file", label="File",
+                                 missing_code="INPUT_NOT_FOUND")
         try:
             return _read_stored(path)[0]
         except AvtError as exc:

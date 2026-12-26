@@ -11,7 +11,7 @@ import stat
 import tempfile
 from pathlib import Path
 
-from avt import checks, config, paths, scheduler, tools, waves
+from avt import checks, config, inputs, paths, scheduler, tools, waves
 from avt.entries import EntryTooLarge, read_entry, render_entry
 from avt.errors import AvtError
 from avt.links import is_link, is_link_info
@@ -438,18 +438,8 @@ def write_brief(root: Path, wave: str, lang: str) -> tuple[Path, list[str], list
 
 def input_path(root: Path, arg: str) -> Path:
     """Un file dentro la radice, senza collegamenti e al massimo `MAX_INPUT_BYTES`."""
-    root = Path(os.path.normpath(Path(root)))
-    path = Path(arg)
-    candidate = Path(os.path.normpath(path if path.is_absolute() else root / path))
-    if not candidate.is_relative_to(root):
-        raise AvtError("INPUT_OUTSIDE_ROOT",
-                       f"Il file deve stare dentro la radice del progetto: {clip(arg)}",
-                       status="fail")
-    if _has_link(root, candidate):
-        raise AvtError("INPUT_UNREADABLE", f"Il file non può essere un collegamento: {clip(arg)}",
-                       status="fail")
-    if not candidate.is_file():
-        raise AvtError("INPUT_NOT_FOUND", f"File non trovato: {clip(arg)}", status="fail")
+    _, candidate = inputs.resolve(root, arg, kind="file", label="File",
+                                  missing_code="INPUT_NOT_FOUND")
     if candidate.stat().st_size > MAX_INPUT_BYTES:
         raise AvtError("INPUT_TOO_LARGE", f"{clip(arg)} supera {MAX_INPUT_BYTES} byte: "
                        f"non viene letto", status="fail")

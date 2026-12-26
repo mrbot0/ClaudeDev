@@ -513,3 +513,40 @@ def test_validate_md_outside_root_is_input_outside_root(project_root, run_script
     assert code == 1 and out["status"] == "fail" and _codes(out) == ["INPUT_OUTSIDE_ROOT"]
     code, out = run_script(SCRIPT, "validate", _file(tmp_path, SAMPLE))
     assert code == 0  # S3
+
+
+def _link_dir(target, link):
+    try:
+        os.symlink(target, link, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        done = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)],
+                              capture_output=True) if os.name == "nt" else None
+        if done is None or done.returncode != 0:
+            pytest.skip("collegamenti non creabili")
+
+
+def test_findings_validate_md_linked_parent(project_root, run_script, tmp_path):
+    """Una cartella intermedia collegamento verso fuori non si attraversa."""
+    outside = tmp_path / "fuori"
+    outside.mkdir()
+    entries.write_entry(outside / "FND-0001.md",
+                        {"schema_version": 1, "id": "FND-0001", "type": "finding",
+                         "created": "2026-10-17T10:00:00+02:00", **SAMPLE}, "")
+    folder = _dir(project_root)
+    _link_dir(outside, folder / "link")
+    arg = (folder / "link" / "FND-0001.md").relative_to(project_root).as_posix()
+    code, out = run_script(SCRIPT, "validate", arg)
+    assert code == 1 and out["status"] == "fail" and _codes(out) == ["INPUT_UNREADABLE"]
+
+
+def test_findings_validate_md_directory_is_not_found(project_root, run_script):
+    (project_root / "d.md").mkdir()
+    code, out = run_script(SCRIPT, "validate", "d.md")
+    assert code == 1 and _codes(out) == ["INPUT_NOT_FOUND"]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="os.mkfifo assente")
+def test_findings_validate_fifo(project_root, run_script):
+    os.mkfifo(project_root / "pipe.md")
+    code, out = run_script(SCRIPT, "validate", "pipe.md")
+    assert code == 1 and out["status"] == "fail" and _codes(out) == ["INPUT_UNREADABLE"]

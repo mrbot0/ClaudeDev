@@ -20,7 +20,7 @@ import zlib
 from bisect import bisect_left, bisect_right
 from pathlib import Path
 
-from avt import config, paths, scheduler, tools
+from avt import config, inputs, paths, scheduler, tools
 from avt.errors import AvtError
 from avt.links import is_link, is_link_info
 from avt.requirements import MAX_INPUT_BYTES
@@ -79,35 +79,6 @@ _REQ_ID = re.compile(r"(?:REQ|NFR)-\d")
 _CLASS = re.compile(r"\.[A-Za-z_-][\w-]*")
 _XPATH_START = ("//", "(//", "xpath=", "..")
 _NO_ASSERT_KINDS = {"skip", "fixme"}
-
-
-# ---------------------------------------------------------------- percorsi
-
-def _resolve(root: Path, arg: str, label: str, missing_code: str) -> tuple[Path, Path]:
-    """(radice, percorso) di un argomento: dentro la radice (relativo o assoluto), nessun
-    segmento collegamento; altrimenti `fail`."""
-    root = Path(os.path.normpath(Path(root)))
-    candidate = Path(arg)
-    if not candidate.is_absolute():
-        candidate = root / candidate
-    candidate = Path(os.path.normpath(candidate))
-    if not candidate.is_relative_to(root):
-        resolved = candidate.resolve(strict=False)
-        root_resolved = root.resolve()
-        if not resolved.is_relative_to(root_resolved):
-            raise AvtError("INPUT_OUTSIDE_ROOT",
-                           f"{label}: il percorso deve stare dentro la radice: {clip(arg)}",
-                           status="fail")
-        candidate, root = resolved, root_resolved
-    cur = root
-    for part in candidate.relative_to(root).parts:
-        cur = cur / part
-        if is_link(cur):
-            raise AvtError("INPUT_UNREADABLE",
-                           f"{label} non puo essere un collegamento: {clip(arg)}", status="fail")
-    if not candidate.exists():
-        raise AvtError(missing_code, f"{label} non trovato: {clip(arg)}", status="fail")
-    return root, candidate
 
 
 # ---------------------------------------------------------------- rilievi con tetto
@@ -293,7 +264,8 @@ def _lint_text(text: str, where: str, out: _Details) -> int:
 
 def lint(root: Path, arg: str) -> tuple[dict, list[Detail]]:
     """Lint dei test Playwright sotto `arg` (cartella o file dentro la radice)."""
-    root, base = _resolve(root, arg, "Percorso dei test", "PATH_NOT_FOUND")
+    root, base = inputs.resolve(root, arg, kind="any", label="Percorso dei test",
+                                missing_code="PATH_NOT_FOUND")
     out = _Details()
     files = _test_files(root, base, out)
     total_bytes = tests = linted = 0
@@ -578,9 +550,8 @@ def _feed(zf: zipfile.ZipFile, info: zipfile.ZipInfo, summary: _Summary, extract
 def trace_summary(root: Path, arg: str) -> tuple[dict, list[Detail]]:
     """Riassunto di uno zip di traccia Playwright: primo passo fallito, errori di console,
     richieste fallite (K13)."""
-    root, path = _resolve(root, arg, "Traccia", "TRACE_NOT_FOUND")
-    if not path.is_file():
-        raise AvtError("TRACE_NOT_FOUND", f"Traccia non trovata: {clip(arg)}", status="fail")
+    root, path = inputs.resolve(root, arg, kind="file", label="Traccia",
+                                missing_code="TRACE_NOT_FOUND")
     if path.stat().st_size > MAX_TRACE_FILE_BYTES:
         raise AvtError("INPUT_TOO_LARGE",
                        f"La traccia supera {MAX_TRACE_FILE_BYTES} byte: non viene letta",
