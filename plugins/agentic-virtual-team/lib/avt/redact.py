@@ -23,6 +23,7 @@ _XML = re.compile(rf"(?i)(<(?:{_PASSWORD}|{_SECRET})\b[^<>\n]{{0,100}}>)[^<]*")
 _PRIVATE_KEY = re.compile(r"(-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----).*?(?=-----END|\Z)", re.S)
 _AWS_KEY = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
 _AWS_SECRET = re.compile(r"(?i)(secret_access_key\s{1,3})[^\s:=]\S*")
+_NPM_AUTH = re.compile(r"(\b_auth\s{0,3}=\s{0,3})\S+")
 # opzioni corte: solo sulle righe dei programmi che le usano per la password
 _CLIENT_LINE = re.compile(r"(?i)\b(?:mysql|mariadb|sqlcmd|bcp|osql)[^\n]*")
 _SHORT_OPTION = re.compile(r"(?<!\S)(-p(?=\S)|-P\s{0,3})\S+")
@@ -68,6 +69,6 @@ def redact(text: str) -> str:
     text = _CLIENT_LINE.sub(lambda m: _SHORT_OPTION.sub(r"\1***", m.group()), text)
     text = _TOKEN.sub(_hide_userinfo, text)
     for pattern in (_PASSWORD_VALUE, _SECRET_VALUE, _SQL_PASSWORD, _OPTION, _BEARER,
-                    _PASSWORD_IS, _XML, _AWS_SECRET):
+                    _PASSWORD_IS, _XML, _AWS_SECRET, _NPM_AUTH):
         text = pattern.sub(r"\1***", text)
     return _AWS_KEY.sub("***", text)

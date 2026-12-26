@@ -14,7 +14,7 @@ from avt.redact import redact
     "mysql -uroot -pS3gretissima db", "sqlcmd -U sa -P S3gretissima", "password is S3gretissima",
     "jdbc:oracle:thin:scott/S3gretissima@h:1521", "<password>S3gretissima</password>",
     "https://h/x?sig=S3gretissima", "https://h/x?X-Amz-Signature=S3gretissima",
-    "aws_secret_access_key S3gretissima",
+    "aws_secret_access_key S3gretissima", "//h/:_auth=S3gretissima", "_auth = S3gretissima",
 ])
 def test_secrets(text):
     assert "S3gret" not in redact(f"prima {text}\ndopo")
