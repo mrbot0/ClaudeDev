@@ -56,6 +56,7 @@ Entrambi i gruppi sono coordinati da `ProductLead` (file 01).
 | L'utente risponde "non so" a un requisito non funzionale | Propone un valore di riferimento motivato (es. "95° percentile ≤ 500 ms per pagine interne") come ipotesi, marcato da confermare. |
 | Richiesta molto piccola (`feature`) | Un solo turno con 3-5 domande e aggiornamento mirato del documento esistente. |
 | Requisiti in conflitto tra due attori | Li scrive entrambi con stato "da chiarire" e una domanda di priorità per l'utente. |
+| Più di 3 giri senza convergere | Lo segnala nel `summary`: `ProductLead` propone un prototipo o l'elenco dei punti da decidere. |
 
 **Frontmatter**
 ```yaml
@@ -103,7 +104,7 @@ skills:
 | Ambito implicito | funzione data per scontata ma non scritta | da chiarire |
 
 **Workflow**
-1. Esegue i controlli deterministici e raccoglie i risultati.
+1. Esegue i controlli deterministici e raccoglie i risultati. Gli script danno codici, non gravità: la gravità la assegna l'agente con la tassonomia.
 2. Analizza il significato: contraddizioni, casi mancanti (errori, permessi, limiti, volumi), requisiti non funzionali dimenticati per le categorie scoperte da `req-coverage.py`.
 3. Assegna tipo e gravità; per ogni difetto scrive **una** domanda chiara, con un esempio di risposta utile.
 4. Restituisce il rapporto.
@@ -376,7 +377,7 @@ skills:
 ---
 name: requirements-elicitation
 description: Interview technique and requirements document template for the Agentic Virtual Team - rounds of grouped questions, hypotheses to confirm, REQ/NFR format, acceptance criteria, priorities and versioning.
-allowed-tools: Bash(python ${CLAUDE_SKILL_DIR}/scripts/*)
+allowed-tools: Bash(python "${CLAUDE_PLUGIN_ROOT}/skills/*)
 user-invocable: false
 ---
 ```
@@ -394,9 +395,21 @@ Riferimenti: `references/template-requisiti.md`, `references/domande-per-tema.md
 Script:
 | Script | Comando | Uscita | Codici |
 |---|---|---|---|
-| `req-doc.py` | `validate <requisiti.md>` | esito con elenco dei problemi | `SECTION_MISSING`, `ID_DUPLICATE`, `ID_FORMAT`, `NO_ACCEPTANCE_CRITERIA`, `NFR_NOT_MEASURABLE`, `NFR_NO_VERIFICATION` |
-| `req-id.py` | `next REQ/NFR` | nuovo ID | — |
-| `req-diff.py` | `<vN> <vN+1>` | requisiti aggiunti, modificati, rimossi | — |
+| `req-doc.py` | `validate <requisiti.md>` | esito con elenco dei problemi; `requirements` e `nfr` (quanti) | `SECTION_MISSING`, `SECTION_ORDER`, `ID_DUPLICATE`, `ID_FORMAT`, `NO_ACCEPTANCE_CRITERIA`, `NFR_NOT_MEASURABLE`, `NFR_NO_VERIFICATION` |
+| `req-id.py` | `next REQ/NFR` | nuovo ID (`id`) | `ARGS_INVALID` (altro prefisso) |
+| `req-diff.py` | `<A> <B>` | `added`, `removed`, `modified` (ID e campi cambiati) | `REQUIREMENTS_NOT_FOUND` |
+
+Il formato del documento è nel file 00, sezione 4. Ogni script che legge il documento (anche in 4.2 e nel file 04) dà `fail` con `REQUIREMENTS_NOT_FOUND` se manca, `REQUIREMENTS_UNREADABLE` se non si legge come testo UTF-8, `INPUT_TOO_LARGE` se è troppo grande (tetti nel file 00, sezione 7).
+
+Regole di `req-doc.py validate` (ogni problema è `fail`):
+- `SECTION_ORDER` si controlla solo se le sezioni obbligatorie ci sono tutte.
+- `ID_FORMAT`: un titolo che somiglia a un ID ma non è `REQ-nnnn` o `NFR-nnnn` con quattro cifre; un requisito con titolo diverso da `###`; un `REQ` fuori da `Requisiti funzionali` o un `NFR` fuori da `Requisiti non funzionali`. Un requisito scritto male si segnala, non si ignora.
+- `NFR_NOT_MEASURABLE`: `Misura` senza un numero seguito da un'unità (`%` o una parola).
+- A un requisito `rimosso` non si chiedono criteri, misura e verifica, ma il suo ID resta definito e deve essere unico.
+
+`req-id.py next` porta il contatore oltre l'ID più alto già scritto in `requisiti.md`, quindi un ID nuovo non collide con uno scritto a mano. Se quel documento non si legge dà `error` e non assegna nulla.
+
+Ogni argomento di `req-diff.py` è un numero `N` (`versioni/vN.md`), la parola `corrente` (`requisiti.md`) o un percorso. Un requisito passato a `rimosso` conta tra i rimossi. Gli spazi multipli e le maiuscole delle etichette non contano come modifica. Con due documenti leggibili l'esito è sempre `pass`: le differenze non sono difetti.
 
 ### 4.2 `requirements-quality`
 
@@ -404,7 +417,7 @@ Script:
 ---
 name: requirements-quality
 description: Defect taxonomy, severity rules and deterministic checks for Agentic Virtual Team requirements, and how to turn each defect into one clear question for the user.
-allowed-tools: Bash(python ${CLAUDE_SKILL_DIR}/scripts/*)
+allowed-tools: Bash(python "${CLAUDE_PLUGIN_ROOT}/skills/*)
 user-invocable: false
 ---
 ```
@@ -414,10 +427,42 @@ Sezioni: tassonomia e gravità (tabella 2.2); caratteristiche di un buon requisi
 Script:
 | Script | Comando | Codici |
 |---|---|---|
-| `req-lint.py` | `<requisiti.md>` | `AMBIGUOUS_TERM` (dal lessico calibrato), `WEAK_VERB`, `NUMBER_WITHOUT_UNIT`, `TBD_FOUND` |
-| `req-coverage.py` | `<requisiti.md> [--tags pii,payments]` | `NFR_CATEGORY_MISSING` (per categoria) |
+| `req-lint.py` | `<requisiti.md>` | `TBD_FOUND`, `WEAK_VERB`, `AMBIGUOUS_TERM` (dal lessico calibrato), `NUMBER_WITHOUT_UNIT`, `PARAMETER_INVALID` |
+| `req-coverage.py` | `<requisiti.md> [--tags pii,payments]` | `NFR_CATEGORY_MISSING` (una per categoria), `ARGS_INVALID` (tag sconosciuto) |
 | `req-refs.py` | `<requisiti.md>` | `UNDEFINED_ID`, `UNDEFINED_TERM` (termine non nel glossario) |
-| `req-dup.py` | `<requisiti.md> [--threshold X]` | `NEAR_DUPLICATE` (coppie) |
+| `req-dup.py` | `<requisiti.md> [--threshold X]` | `NEAR_DUPLICATE` (coppie), `ARGS_INVALID`, `PARAMETER_INVALID` |
+
+Ogni rilievo di questi script è `fail`. I requisiti `rimosso` non si controllano, salvo gli ID che citano (`UNDEFINED_ID`).
+
+**`req-lint.py`**
+- Legge `Descrizione`, `Criteri di accettazione`, `Misura`, `Come si verifica` e il testo di `Scenari`. Non legge titoli, commenti HTML, `Priorità` (`Should` e `Could` non sono verbi deboli), `Glossario`, `Fuori ambito`, `Domande aperte`.
+- Una parola riceve un solo codice, in quest'ordine: `TBD_FOUND` (`TBD`, `TODO`, `da definire`, `???`, `XXX`), `WEAK_VERB` (`dovrebbe`, `dovrebbero`, `potrebbe`, `potrebbero`, `sarebbe`, `should`, `could`, `might`, `may`), `AMBIGUOUS_TERM` (voci di `requirements.ambiguous_lexicon`, senza l'annotazione tra parentesi). I primi due elenchi sono fissi, il terzo si calibra.
+- `NUMBER_WITHOUT_UNIT` vale in `Misura` e nelle righe con un confronto (`≤`, `<`, `entro`, `almeno`, `al massimo`, `within`…). Sono esclusi ID, date e numeri con `°` (`95°`).
+
+**`req-coverage.py`**
+- Categorie sempre richieste: `prestazioni`, `sicurezza`, `disponibilità`, `usabilità`, `manutenibilità`.
+- Categorie aggiunte dai tag:
+
+| Tag | Categorie |
+|---|---|
+| `pii` | `privacy`, `conformità` |
+| `payments` | `sicurezza`, `conformità`, `disponibilità` |
+| `security` | `sicurezza` |
+| `hot_path` | `prestazioni` |
+| `ui` | `accessibilità`, `usabilità` |
+| `porting` | `portabilità` |
+
+- Una categoria è coperta da almeno un `NFR` non `rimosso` con quella `Categoria`. L'uscita elenca `required`, `covered`, `missing`. Le due tabelle sono costanti dello script, non parametri calibrabili.
+
+**`req-refs.py`**
+- `UNDEFINED_ID`: un `REQ` o `NFR` citato nel testo e non definito nel documento; un requisito `rimosso` resta definito.
+- `UNDEFINED_TERM`: un termine di dominio, riconosciuto dal corsivo (convenzione nel file 00, sezione 4), che manca nel `Glossario`; il confronto ignora maiuscole e spazi multipli. Si cerca negli stessi campi di `req-lint.py`.
+- Blocchi di codice e codice in linea sono esclusi da entrambi i controlli.
+
+**`req-dup.py`**
+- Confronta due `REQ` (titolo, `Descrizione`, criteri) o due `NFR` (titolo, `Misura`), mai un `REQ` con un `NFR`, con la somiglianza di Jaccard tra le parole di almeno 3 lettere.
+- La soglia è `--threshold` o il parametro `requirements.duplicate_threshold`, in (0, 1]. Fuori intervallo: `ARGS_INVALID` per l'argomento, `PARAMETER_INVALID` per il parametro, entrambi `error`.
+- Elenca al massimo 100 coppie più un riepilogo; `pairs_total` è il numero vero.
 
 ### 4.3 `ux-design`
 

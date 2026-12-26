@@ -68,6 +68,7 @@ Esito: **"tutto torna"**, oppure elenco di **modifiche bloccanti** (vanno fatte)
 | Architettura descritta parzialmente | Modalità B per le parti descritte, modalità A per quelle mancanti. |
 | Progetto molto piccolo | Una sola alternativa ragionevole più "la più semplice possibile", per mostrare che la complessità non serve. |
 | Porting | Architettura di destinazione con mappa dei componenti sorgente → destinazione. |
+| Manca l'esito di un altro agente (es. `ThreatModeling` non installato) | Scrive nel rapporto che quel controllo non è stato fatto; non vale come superato. |
 
 **Frontmatter**
 ```yaml
@@ -257,7 +258,7 @@ skills:
 | **Scopo** | Mettere in discussione le decisioni importanti cercando il punto debole prima che diventi costoso. |
 | **Quando si attiva** | Prima dell'approvazione dell'architettura; su conclusioni del gruppo Business; su qualsiasi decisione con `impact: high` e `reversible: false`, su richiesta di un responsabile. |
 | **Input** | La proposta (architettura, piano, conclusioni), con requisiti e vincoli. |
-| **Output** | `obiezioni.md`: 3-5 obiezioni ordinate per gravità, ognuna con la prova che la risolverebbe. |
+| **Output** | `progetto/architettura/obiezioni.md` (salvo altro percorso nel prompt): 3-5 obiezioni ordinate per gravità, ognuna con la prova che la risolverebbe. Senza `Bash` non valida il contratto di stato: lo restituisce come JSON nel messaggio finale e le decisioni da registrare le registra il manager. |
 | **Skill** | Precaricate: `team-protocol`, `devils-advocate`. |
 | **Strumenti** | `Read`, `Grep`, `Glob`. `disallowedTools: Agent, Edit, Bash`; `Write` solo per il file delle obiezioni. |
 | **Strumenti deterministici** | nessuno proprio (lavoro di giudizio). |
@@ -296,7 +297,7 @@ skills:
 ---
 name: architecture-design
 description: How the Agentic Virtual Team architect proposes or verifies an architecture from approved requirements - quality attribute scenarios, genuine alternatives with scored comparison, C4 model, ADRs, traceability and the "everything holds" checklist.
-allowed-tools: Bash(python ${CLAUDE_SKILL_DIR}/scripts/*)
+allowed-tools: Bash(python "${CLAUDE_PLUGIN_ROOT}/skills/*)
 user-invocable: false
 ---
 ```
@@ -316,10 +317,37 @@ Riferimenti: `references/adr-template.md`, `references/scheda-alternativa.md`, `
 Script:
 | Script | Comando | Uscita | Codici |
 |---|---|---|---|
-| `trace-matrix.py` | `--requirements R --model M` | matrice, requisiti scoperti, componenti orfani | `REQ_UNCOVERED`, `COMPONENT_ORPHAN` |
-| `arch-model-validate.py` | `<modello.mmd o .dsl>` | esito dell'interpretazione e riferimenti | `PARSE_ERROR`, `ELEMENT_UNDEFINED` |
-| `adr.py` | `new --title T` · `list` · `supersede ADR-n --by ADR-m` | ADR creato o aggiornato | `ADR_NOT_FOUND`, `ADR_ACTIVE_IMMUTABLE` |
-| `options-score.py` | `--options alternative.yaml --weights pesi.yaml` | punteggio per alternativa e contributo di ogni criterio | `RATING_WITHOUT_REASON`, `WEIGHTS_NOT_NORMALIZED` |
+| `trace-matrix.py` | `--requirements R --model M` | `matrix` (requisito → componenti), `uncovered`, `orphans` | `REQ_UNCOVERED`, `COMPONENT_ORPHAN`, `UNDEFINED_ID` (avviso), più i codici di `arch-model-validate.py` |
+| `arch-model-validate.py` | `<modello.mmd o .dsl>` | `format`, numero di `elements` e `relations` | `PARSE_ERROR`, `ELEMENT_UNDEFINED`, `ELEMENT_DUPLICATE`, `MODEL_NOT_FOUND`, `MODEL_UNREADABLE` |
+| `adr.py` | `new --title T [--requirements ID,ID]` · `list` · `supersede ADR-n --by ADR-m` | ADR creato, elencati o aggiornati | `ADR_NOT_FOUND`, `ADR_ACTIVE_IMMUTABLE`, `ADR_ALREADY_SUPERSEDED`, `ADR_UNREADABLE` (avviso in `list`, `error` in `supersede`), `ARGS_INVALID` |
+| `options-score.py` | `--options alternative.yaml --weights pesi.yaml` | `scores` (punteggio e contributo di ogni criterio), `best` | `WEIGHTS_NOT_NORMALIZED`, `RATING_WITHOUT_REASON`, `RATING_INVALID`, `RATING_MISSING`, `RATING_UNWEIGHTED` (avviso), `INPUT_NOT_FOUND`, `INPUT_INVALID` |
+
+I codici comuni e i tetti sulle dimensioni sono nel file 00, sezione 7. Gli avvisi non cambiano lo stato.
+
+**Modello C4** (`arch-model-validate.py`). Il formato si riconosce dall'estensione:
+- `.mmd`, Mermaid C4: la prima istruzione è `C4Context`, `C4Container` o `C4Component`. Elementi `Person`, `System`, `Container`, `Component` con le varianti `Db`, `Queue` (non per `Person`) e `_Ext` (esterno); confini `Boundary`, `Enterprise_Boundary`, `System_Boundary`, `Container_Boundary`, di cui gli ultimi due valgono anche come elementi; relazioni `Rel…` e `BiRel…`; tag con `$tags="a,b"`.
+- `.dsl`, Structurizr: `alias = person|softwareSystem|container|component "nome" …`, relazioni `a -> b`, tag con `tags "a,b"`; il tag `external` rende esterno un elemento. I blocchi `views`, `styles`, `configuration`, `properties` e `deploymentEnvironment` si saltano.
+
+`PARSE_ERROR` copre estensione o intestazione sconosciuta, istruzione non riconosciuta, stringhe, parentesi e graffe non chiuse. `ELEMENT_UNDEFINED` è una relazione verso un alias che non esiste; `ELEMENT_DUPLICATE` un alias definito due volte.
+
+**Legame con i requisiti** (`trace-matrix.py`):
+- Un elemento realizza i requisiti di cui porta l'ID (`REQ-nnnn`, `NFR-nnnn`) in una sua stringa (etichetta, descrizione, tecnologia) o in un tag. Esempio: `Container(api, "API", "FastAPI", "Esporta gli ordini REQ-0012")`.
+- Sono **componenti** gli elementi non esterni di tipo container o component; se il modello non ne ha, i sistemi non esterni. Persone ed elementi esterni non lo sono mai.
+- `REQ_UNCOVERED`: un requisito non `rimosso`, funzionale o non funzionale, che nessun componente cita.
+- `COMPONENT_ORPHAN`: un componente che non cita requisiti e non contiene, a nessun livello, un elemento che ne cita.
+- `UNDEFINED_ID`: un componente cita un ID non definito o `rimosso`.
+- Con un `PARSE_ERROR` la matrice resta vuota: si corregge prima il modello.
+
+**ADR** (`adr.py`, formato nel file 00, sezione 3.12):
+- `new` crea l'ADR `proposed` con le quattro sezioni vuote; il titolo sta su una riga e `--requirements` accetta solo ID nel formato.
+- Dopo l'approvazione dell'utente `ArchitectureLead` lo rende `active`: nessun comando di `adr.py` lo fa. Da quel momento non si modifica.
+- `supersede` richiede che `ADR-m` sia ancora `proposed` (altrimenti `ADR_ACTIVE_IMMUTABLE`) e che `ADR-n` non sia già `superseded` (`ADR_ALREADY_SUPERSEDED`). `ADR-n` diventa `superseded` con `superseded_by`, `ADR-m` riceve `supersedes`; se la seconda scrittura fallisce la prima si annulla.
+- `list` ordina per ID; un file illeggibile, un collegamento o un nome con cifre non ASCII è un avviso e l'elenco continua.
+
+**Confronto pesato** (`options-score.py`):
+- `alternative.yaml`: `options`, lista di `{id, name, ratings}`, con `ratings` = `criterio: {value, reason}`; `value` è un intero da 1 a 5, `reason` non è vuoto. `pesi.yaml`: `weights` = `criterio: peso`; pesi non negativi con somma 1 (tolleranza 0,001). Il criterio è di norma l'ID del requisito di qualità.
+- Punteggio = somma di peso × valore, a 3 decimali, in ordine decrescente; `best` elenca tutte le alternative a pari merito.
+- Un criterio pesato senza valutazione è `RATING_MISSING`; una valutazione senza peso è `RATING_UNWEIGHTED` e non conta. Con un errore non si calcola nessun punteggio.
 
 ### 3.2 `domain-modeling`
 
@@ -338,9 +366,47 @@ Sezioni: convenzioni di default (tabella 2.3); errori; versioni e compatibilità
 Script:
 | Script | Comando | Codici |
 |---|---|---|
-| `openapi-lint.py` | `<contratto>` (adattatore Spectral o regole interne) | `LINT_ERROR`, `LINT_WARNING`, `EXAMPLE_MISSING` |
-| `api-breaking.py` | `<vecchio> <nuovo>` (adattatore oasdiff) | `BREAKING_CHANGE` (con elenco) |
-| `api-trace.py` | `--contract C --requirements R` | `ENDPOINT_WITHOUT_REQ`, `REQ_WITHOUT_ENDPOINT` (per requisiti con interfaccia) |
+| `openapi-lint.py` | `<contratto> [--engine auto\|internal\|spectral]` | `LINT_ERROR`, `LINT_WARNING` (avviso), `EXAMPLE_MISSING` |
+| `api-breaking.py` | `<vecchio> <nuovo> [--engine auto\|internal\|oasdiff]` | `BREAKING_CHANGE` (con elenco) |
+| `api-trace.py` | `--contract C --requirements R` | `ENDPOINT_WITHOUT_REQ`, `REQ_WITHOUT_ENDPOINT` (per requisiti con interfaccia API), `UNDEFINED_ID` (avviso), `TRACE_TRUNCATED` (avviso) |
+
+**Lettura dei contratti** (tutti e tre gli script): YAML o JSON con una mappa alla radice e la chiave `openapi`. File assente `CONTRACT_NOT_FOUND`; contenuto non valido `CONTRACT_INVALID`; troppi byte o troppi nodi, contando gli alias YAML espansi, `INPUT_TOO_LARGE`; AsyncAPI `CONTRACT_FORMAT_UNSUPPORTED` (`not_run`). Si seguono solo i `$ref` locali (`#/…`), mai file o indirizzi esterni.
+
+**Riconoscimento dei contratti.** Il livello 3 dei controlli (file 06) applica le regole interne a ogni contratto OpenAPI in `progetto/contratti/`. Un file `.yaml`, `.yml` o `.json` è un contratto OpenAPI se, letto, ha `openapi` tra le chiavi di primo livello: non contano il nome né la presenza della parola nel testo. Un `.json` non valido, un file illeggibile o troppo grande e un YAML non valido che contiene `openapi` contano come contratti, così l'errore si segnala invece di sparire.
+
+**Motori.** `auto` (predefinito) e `internal` usano le regole interne; Spectral e oasdiff partono solo se chiesti con `--engine`, anche quando sono installati. Il motore usato è nel campo `engine`. Per gli strumenti esterni:
+- ricevono una copia JSON del documento già validato, in una cartella temporanea, mai il file del progetto; Spectral usa solo le regole spedite con il plugin (`references/spectral-ruleset.yaml`), non quelle del repository;
+- strumento assente → `not_run` `TOOL_NOT_FOUND`; contratto con `$ref` non locali → `not_run` `EXTERNAL_REF_PRESENT`; uscita illeggibile o oltre 120 secondi → `error` `TOOL_FAILED`.
+
+**Regole interne di `openapi-lint.py`**
+| Codice | Quando |
+|---|---|
+| `LINT_ERROR` | versione diversa da 3.x; `info.title`, `info.version` o `paths` mancanti; operazione senza `responses`; `operationId` duplicato; parametro di percorso non dichiarato con `in: path` e `required: true`; `$ref` locale che non si risolve |
+| `LINT_WARNING` | operazione senza `operationId`, o senza `summary` e `description`; `$ref` esterno |
+| `EXAMPLE_MISSING` | contenuto della richiesta o di una risposta `2xx` senza esempio; vale con ogni motore |
+
+Lo stato è `fail` con almeno un `LINT_ERROR` o `EXAMPLE_MISSING`.
+
+**Regole interne di `api-breaking.py`.** Ogni modifica è un `BREAKING_CHANGE` e una voce di `changes` (`rule`, `method`, `path`, `detail`):
+| Regola | Modifica |
+|---|---|
+| `PATH_REMOVED`, `OPERATION_REMOVED` | percorso o metodo tolto (il nome dei parametri di percorso non conta: `/a/{id}` = `/a/{userId}`) |
+| `PARAM_REQUIRED_ADDED` | parametro obbligatorio nuovo, o diventato obbligatorio |
+| `REQUEST_BODY_REQUIRED` | corpo della richiesta diventato obbligatorio |
+| `REQUEST_PROPERTY_REQUIRED_ADDED` | proprietà della richiesta diventata obbligatoria |
+| `RESPONSE_REMOVED`, `RESPONSE_PROPERTY_REMOVED` | risposta `2xx`, o una sua proprietà, tolta |
+| `TYPE_CHANGED` | tipo di un parametro o di una proprietà cambiato |
+| `SCHEMA_CHANGED` | l'operazione usa uno schema condiviso che ha modifiche incompatibili |
+
+- Un cambio dentro uno schema condiviso (raggiunto con un `$ref` locale) si segnala una volta sola sullo schema; ogni operazione che lo usa riceve `SCHEMA_CHANGED`.
+- Gli schemi `allOf` si uniscono. Le regole interne **non** rilevano: `oneOf`/`anyOf`, valori di `enum`, tipi scritti come lista, tipi di contenuto o corpo della richiesta tolti, requisiti di sicurezza. Questi cambi li controlla `APIDesign` a mano, oppure oasdiff.
+- L'elenco si ferma a 1000 voci; `changes_total` è il numero vero.
+
+**Regole di `api-trace.py`**
+- Un'operazione cita i requisiti in `x-requirements` (lista di ID) oppure con l'ID in `summary` o `description`; senza ID è `ENDPOINT_WITHOUT_REQ`.
+- `REQ_WITHOUT_ENDPOINT`: un requisito non `rimosso` il cui campo `Interfaccia` (file 00, sezione 4) contiene `API` e che nessuna operazione cita. Senza il campo il requisito non si controlla.
+- `UNDEFINED_ID`: ID citato e non definito nel documento, segnalato una volta. `x-requirements` di forma sbagliata è un avviso `CONTRACT_INVALID`.
+- Oltre 1000 operazioni, errori o avvisi l'elenco si taglia e `TRACE_TRUNCATED` riporta i totali.
 
 ### 3.4 `threat-modeling`
 
@@ -364,7 +430,7 @@ Script:
 
 ### 3.6 `devils-advocate`
 
-Sezioni: domande guida (tabella 2.6); formato dell'obiezione (affermazione, perché preoccupa, gravità, prova che la risolverebbe); limiti (3-5 obiezioni, niente obiezioni generiche, niente ripetizioni di ADR risolti). Nessuno script.
+Sezioni: domande guida (elenco in 2.6); formato dell'obiezione (affermazione, perché preoccupa, gravità `bloccante`/`importante`/`minore`, prova che la risolverebbe); limiti (3-5 obiezioni, niente obiezioni generiche, niente ripetizioni di obiezioni risolte in un ADR `active`; se quelle fondate sono meno di 3 ne consegna meno e lo dichiara). Nessuno script.
 
 ---
 

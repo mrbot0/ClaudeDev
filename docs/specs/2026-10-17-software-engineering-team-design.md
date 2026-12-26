@@ -1,6 +1,7 @@
 # Design: Agentic Virtual Team — da suite di revisione a team di ingegneria del software
 
-**Data:** 2026-10-17 (revisione 2)
+**Versione:** 5.0.0
+**Data:** 2026-10-17; versione 5.0.0 del 2026-12-26, allineata al nucleo costruito
 **Documento di partenza:** `Claude Multi-Agent Code Review & Engineering Suite.markdown` (v4.1.0, 24 agenti di revisione)
 **Obiettivo di questo documento:** descrivere cosa aggiungere alla suite perché diventi un team completo che progetta, costruisce, porta e rilascia software, in modo che un costruttore possa pianificare il lavoro senza tornare dall'autore.
 
@@ -296,6 +297,12 @@ Per questo **tutti gli agenti dichiarano il modello con l'alias** (`haiku`/`sonn
 
 **Agentic Virtual Team** è distribuito come famiglia di plugin con prefisso comune [scelta di progetto]: `agentic-virtual-team` (nucleo: manager, contesto e conoscenza, prodotto, architettura, sviluppo, qualità nuovi), `agentic-virtual-team-review` (i 24 esistenti), `agentic-virtual-team-delivery`, `agentic-virtual-team-porting`, `agentic-virtual-team-specialists`. Ogni plugin contiene i propri agenti, skill e script deterministici. Se serve un agente non installato, il responsabile lo segnala all'utente.
 
+Regole di distribuzione:
+- I nomi dei plugin non iniziano con `claude-`: `claude plugin validate` li rifiuta.
+- I cinque revisori esistenti che servono al nucleo (`BestPracticeIdiomatic`, `TestingRegression`, `SecuritySAST`, `RefactoringSynthesizer`, `ModelBudgetMeta`) stanno per ora in `agentic-virtual-team`. Passano a `agentic-virtual-team-review` insieme agli altri solo se un agente può precaricare le skill di un altro plugin; finché non è verificato, restano dove sono.
+- Un passo di un flusso che richiede un agente non installato si dichiara all'utente, si salta e si registra con un ruling (`subject: salto:<fase>:<Agente>`): così il gate di fase lo considera chiuso senza fingere che sia stato eseguito.
+- `EngineeringManager` è la sessione principale: i comandi (17.5) caricano le skill che gli servono. L'avvio con `claude --agent agentic-virtual-team:engineering-manager` è un'alternativa; non lo si usa mai come subagent.
+
 ## 6. Avvio degli agenti: limiti, coda, priorità, scelta dei revisori
 
 ### 6.1 Limiti [decisione dell'utente, valori di dettaglio = scelta di progetto]
@@ -348,6 +355,8 @@ Se i revisori selezionati superano i posti liberi, partono a gruppi in ordine di
 ## 7. Workflow dei flussi
 
 Notazione: `→` = dopo, `∥` = in parallelo, **[A]** = approvazione obbligatoria dell'utente, **[N]** = notifica all'utente.
+
+I flussi qui sotto descrivono il team completo. Quelli eseguibili oggi, con i loro passi, sono in `config/profiles.yaml` (00 §10); gli agenti non ancora costruiti (15.4) si segnalano e si saltano come dice 5.6.
 
 ### 7.1 Nuovo software da zero
 
@@ -837,7 +846,9 @@ Il modello **decide e interpreta**; gli strumenti deterministici **verificano e 
 | 3 | a fine wave | tutta la suite di test, SAST, dipendenze, contratti, validatori | minuti |
 | 4 | prima del rilascio | DAST, test di carico, SBOM, firma | più lunghi |
 
-Regole: si controlla solo ciò che è cambiato; i risultati si mettono in cache per hash; i controlli indipendenti girano in parallelo; un livello più alto non ripete ciò che uno più basso ha già verificato sullo stesso codice.
+Regole: ai livelli 1 e 2 si controlla solo ciò che è cambiato; uno strumento mancante vale `not_run`, mai un successo; il livello 4 parte solo su un ambiente ammesso e mai su quello di produzione (06). Il livello 1 gira nel hook in sola verifica e segnala solo i fallimenti e gli errori.
+
+Oggi i controlli girano **in sequenza e senza cache**. La cache per hash, l'esecuzione in parallelo e l'omissione di ciò che un livello più basso ha già verificato si decidono con i tempi misurati sul progetto pilota: una cache sbagliata può far passare codice non controllato.
 
 ### 13.3 Mappa completa
 
@@ -894,7 +905,9 @@ Gli strumenti deterministici vivono come **script dentro le skill** del plugin a
 
 ### 13.5 Connessioni MCP [decisione dell'utente]
 
-I server MCP danno agli agenti accesso a sistemi esterni. Ogni plugin dichiara i propri server in `.mcp.json`. Ogni agente riceve **solo** i server che gli servono tramite il campo `mcpServers` del frontmatter, che riduce sia i rischi sia il contesto occupato. Nota: in agent teams i membri in-process ignorano `mcpServers` e caricano i server del progetto.
+I server MCP danno agli agenti accesso a sistemi esterni. Ogni plugin dichiara i propri server in `.mcp.json`, che richiede l'autorizzazione dell'utente. Gli agenti distribuiti in un plugin **ignorano** il campo `mcpServers` del frontmatter: il limite ai soli server necessari si ottiene con il campo `tools` e con le istruzioni della skill `mcp-usage`. Anche in agent teams i membri in-process ignorano `mcpServers` e caricano i server del progetto.
+
+Il nucleo non dichiara ancora server MCP: usa il ripiego da riga di comando (regola 5). I server essenziali (Chrome DevTools, Playwright, documentazione delle librerie, GitHub) arrivano con il progetto pilota (15.3). `mcp-health.py` controlla che un server sia configurato, non che risponda: la connessione la prova l'agente con una chiamata.
 
 | Server MCP (esempi) | Uso | Agenti |
 |---|---|---|
@@ -1044,12 +1057,73 @@ La definizione dettagliata delle **skill** di ogni agente (contenuto di ogni `SK
 - QSI resta per la revisione; `TeamEvaluatorAgent` aggiunge una misura di qualità del processo, da definire sul progetto pilota.
 - La sezione di installazione si estende ai 5 plugin (5.6) e al profilo locale (5.5).
 
-### 15.3 Ordine di costruzione [scelta di progetto]
+### 15.3 Ordine di costruzione [decisione dell'utente, 2026-12-26]
 
-1. **Nucleo**: `EngineeringManager` + scheduler, `ProductLead`, `ArchitectureLead`, `DevelopmentLead`, `QualityLead`; `ContextKnowledge`, `DocumentIngestion`, `DocumentSynthesis`; `RequirementsElicitation`, `RequirementsQuality`; `ArchitectureModeling`, `APIDesign`, `DevilsAdvocate`; `WavePlanner`; `BackendEngineer`, `FrontendEngineer`, `PlaywrightTest`; memoria condivisa con `LessonsLearned`, `DecisionScribe`, `ProjectReporter`, `TeamEvaluator`; i revisori esistenti necessari alla revisione del nucleo (incluso `BestPracticeIdiomatic` con il catalogo); strumenti deterministici dei livelli 1-3; file di calibrazione con valori iniziali e raccolta dei segnali; MCP essenziali (Chrome DevTools, Playwright, documentazione librerie, GitHub); profilo locale Ollama.
-2. Auto-ricalibrazione (quando il progetto pilota ha prodotto abbastanza segnali), rilascio e operazioni.
-3. Porting.
-4. Restanti agenti, MCP opzionali e specialisti condizionali.
+1. **Nucleo** (costruito): `EngineeringManager` + scheduler, `ProductLead`, `ArchitectureLead`, `DevelopmentLead`, `QualityLead`; `ContextKnowledge`, `DocumentIngestion`, `DocumentSynthesis`; `RequirementsElicitation`, `RequirementsQuality`; `ArchitectureModeling`, `APIDesign`, `DevilsAdvocate`; `WavePlanner`; `BackendEngineer`, `FrontendEngineer`, `PlaywrightTest`; memoria condivisa con `LessonsLearned`, `DecisionScribe`, `ProjectReporter`, `TeamEvaluator`; i revisori esistenti necessari alla revisione del nucleo; strumenti deterministici dei livelli 1-4; valori iniziali della calibrazione.
+2. **Tutti gli agenti mancanti** (73), gruppo per gruppo, ognuno con le sue skill e i suoi script. Ordine dei gruppi [scelta di progetto]:
+   1. sviluppo e qualità, a partire da `DependencyManager`, che il controllo di uscita della wave richiede già;
+   2. i 18 revisori esistenti rimasti;
+   3. contesto, prodotto, architettura e supervisione;
+   4. rilascio e operazioni, con `DeliveryLead`;
+   5. porting, con `PortingLead`;
+   6. specialisti condizionali;
+   7. browser, business e studio.
+3. **Progetto pilota**, con i server MCP essenziali e il profilo locale Ollama.
+4. **Auto-ricalibrazione**, quando il progetto pilota ha prodotto abbastanza segnali; server MCP opzionali.
+
+### 15.4 Stato della costruzione
+
+Agenti costruiti: **26 su 99**. "Costruito" vuol dire presente nel plugin con le sue skill; tutto il resto di questo documento è progetto.
+
+| Gruppo | Costruiti | Mancano |
+|---|---|---|
+| Manager | `EngineeringManager`, `ProductLead`, `ArchitectureLead`, `DevelopmentLead`, `QualityLead` | `DeliveryLead`, `PortingLead` |
+| Contesto e conoscenza | `ContextKnowledge`, `DocumentIngestion`, `DocumentSynthesis`, `LessonsLearned`, `DecisionScribe`, `ProjectReporter`, `TeamEvaluator` | `MailArchiveAnalyst`, `KnowledgeCurator`, `RiskRegister` |
+| Prodotto e requisiti | `RequirementsElicitation`, `RequirementsQuality` | `UXDesign`, `Prototyping`, `FeatureResearch` |
+| Architettura | `ArchitectureModeling`, `APIDesign`, `DevilsAdvocate` | `DomainModeling`, `ThreatModeling`, `TechnologyAdvisor`, `IaCArchitect` |
+| Sviluppo | `WavePlanner`, `BackendEngineer`, `FrontendEngineer` | `APIEngineer`, `MobileEngineer`, `DataEngineer`, `IntegrationEngineer`, `SecurityEngineer`, `CloudPlatformEngineer`, `DependencyManager`, `DevEnvironment` |
+| Qualità | `PlaywrightTest` | `E2EQuality`, `AcceptanceTraceability`, `DynamicSecurityTesting`, `TestData` |
+| Revisori esistenti | `BestPracticeIdiomatic`, `TestingRegression`, `SecuritySAST`, `RefactoringSynthesizer`, `ModelBudgetMeta` | gli altri 18 |
+| Rilascio e operazioni | — | tutti (10) |
+| Porting | — | tutti (4) |
+| Specialisti condizionali | — | tutti (8) |
+| Browser, business, studio, supervisione | — | tutti (2, 4, 2, 1) |
+
+- **Comandi completi:** `new-project`, `feature`, `fix`, `review`, `ingest-docs`, `status`, `resume`. **Segnaposto**, che rispondono solo che la funzione non c'è ancora: `port`, `release`, `mail`, `studio`, `business`, `browser`, `calibrate`, `local-mode`.
+- **Script:** ci sono tutti quelli citati dalle skill del nucleo. Quelli degli agenti mancanti si costruiscono con il loro agente.
+- **Lavori rimandati sul nucleo:** indirizzi IPv6 che contengono un IPv4 (NAT64, 6to4) nella guardia del livello 4; costo di lettura degli scalari YAML molto lunghi; un solo lettore YAML protetto per tutti i moduli; prova di FIFO e collegamenti simbolici su Linux e macOS prima di una pubblicazione.
+
+### 15.5 Registro delle lacune
+
+Punti che la specifica lasciava aperti, emersi durante la costruzione del nucleo.
+
+| Lacuna | Argomento | Esito | Dove |
+|---|---|---|---|
+| G1 | creazione di `.team-memory/config/` in un progetto nuovo | chiusa | 01 §3, 00 §9 |
+| G2 | profili di `feature`, `fix`, `review`, `ingest-docs` | chiusa | 00 §10 |
+| G3 | nome del plugin | chiusa | 5.6, 15.2 |
+| G4 | agenti della revisione 3 fuori dal nucleo | rimandata al punto 2 di 15.3 | 5.6, 15.4 |
+| G5 | `calibrate` e `local-mode` segnaposto | rimandata ai punti 3 e 4 di 15.3 | 15.4 |
+| G6 | server MCP essenziali | rimandata al punto 3 di 15.3 | 13.5 |
+| G7 | agenti della revisione 3 assenti dai profili dei flussi | rimandata al punto 2 di 15.3 | 00 §10 |
+| G8 | esito del gate dei requisiti (G8b) e scrittura in bacheca | chiusa | 01 §3 |
+| G9 | formati del gruppo Manager lasciati aperti | chiusa | 00 §5, §8, §10, §11; 01 §3 |
+| G10 | `MCP_AUTH_REQUIRED` | chiusa | 02 §3.4, 13.5 |
+| G11 | tipo di progetto e voci coperte dell'intake | chiusa | 02 §4.1 |
+| G12 | origine dei testi del pacchetto di contesto | chiusa | 00 §3.7, 02 §4.2 |
+| G13 | lunghezza dei messaggi e soglie dell'OCR | chiusa: costanti, non parametri | 00 §12.2 |
+| G14 | formati di posta e script degli agenti mancanti | rimandata al punto 2 di 15.3 | 02, 15.4 |
+| G15 | categorie dei requisiti non funzionali | chiusa | 03 §4.2 |
+| G16 | riconoscimento dei termini di dominio | chiusa | 00 §4, 03 §4.2 |
+| G17 | legame tra componenti e requisiti | chiusa | 04 §3.1 |
+| G18 | requisiti con interfaccia | chiusa | 00 §4, 04 §3.3 |
+| G19 | stima del codice di una wave | chiusa | 05 §5.1 |
+| G20 | soglia dei requisiti duplicati | chiusa | 00 §12.2 |
+| G21 | cache e parallelismo dei controlli | rimandata alle misure del progetto pilota | 13.2 |
+| G22 | nuove astrazioni e guadagno atteso | chiusa | 05 §4.5 |
+| G23 | regole Semgrep | chiusa: solo regole locali | 06, 00 §9 |
+| G24 | generazione e prova di una regola | chiusa | 06 |
+| G25 | configurazione dei livelli 3 e 4 | chiusa | 00 §9 |
 
 ## 16. Decisioni dell'utente
 
@@ -1061,7 +1135,7 @@ Prese il 2026-10-17 accettando le proposte di default [decisione dell'utente]:
 4. **Punti di approvazione:** requisiti, architettura e rilascio obbligatori; piano e accettazione notificati ma non bloccanti.
 5. **Tipo di software prevalente:** da definire con il progetto pilota; determina quali specialisti costruire per primi.
 6. **Primo giro di costruzione:** spec v5.0.0 + implementazione della fase 1 (nucleo), con i 24 agenti esistenti implementati solo nella misura in cui servono al nucleo.
-7. **Progetto pilota:** un'applicazione piccola ma completa (requisiti → rilascio in staging); la fase 1 è finita quando il team la porta a termine.
+7. **Progetto pilota:** un'applicazione piccola ma completa (requisiti → rilascio in staging). Si fa dopo la costruzione di tutti gli agenti (15.3), non più subito dopo il nucleo.
 
 Aggiunte successive [decisione dell'utente]: massimo 10 agenti contemporanei con il resto in sequenza; sequenze logiche (sicurezza e bug hunting dopo il codice); due modalità dell'architetto; `WavePlannerAgent` con file per wave; sistema deterministico dove serve; contesto che comunica a intervalli con tutti; `DecisionScribeAgent` con riepilogo completo in Markdown; agenti per la lettura di documenti di ogni formato; agente di contesto che fa domande, chiede tutto il materiale all'utente e cerca online solo se utile; `PlaywrightTestAgent` che scrive ed esegue test Playwright su richiesta; connessioni MCP, incluso Chrome; calibrazione dei pesi con auto-ricalibrazione efficiente; verifica delle buone pratiche sul codice; esecuzione su modello locale Ollama se richiesto; il plugin si chiama Agentic Virtual Team; `IntegrationEngineer`, `CloudPlatformEngineer`, `SecurityEngineer`, `CIPipelineEngineer`, `DependencyManager` e quattro nuovi specialisti condizionali; gli sviluppatori leggono sempre i file di sviluppo e tracciano cosa fanno e su cosa stanno lavorando; `BrowserOperatorAgent` che esplora Chrome entro limiti concordati prima, impara pagine e procedure e le ripete, anche da solo, con un proprio agente di contesto personale (`BrowserContextAgent`); ogni agente ha una gamma di modelli e il modello di ogni compito si sceglie in base alla complessità e al tipo di lavoro; `APIEngineerAgent`, `IaCArchitectAgent`, `FeatureResearchAgent` (analisi dell'as-is) e il livello di supervisione `OversightMonitorAgent` sui manager; brief delle buone pratiche passato agli sviluppatori prima della scrittura; metodo di induzione sempre applicato in sviluppo; `UXDesign` valuta e usa le migliori librerie di frontend; gruppo Business e marketing su richiesta (mercato, concorrenti e gap dell'app, agente economico, brand e marketing); Studio documenti e presentazioni (manuali e PPT di livello business o investitori, palette del brand, template rispettati senza toccare loghi e banner, flowchart, scelta del grafico in base ai dati), anche da solo; `MailArchiveAnalystAgent` che analizza cartelle di posta salvata in vari formati, ricostruisce i thread e riassume punti chiave, aperti e chiusi, anche da solo.
 
