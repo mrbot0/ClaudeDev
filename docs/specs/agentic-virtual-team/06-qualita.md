@@ -360,7 +360,7 @@ Sezioni: generazione dallo schema con seed fisso; distribuzioni realistiche; cas
 - pratiche del catalogo il cui `applies_to` contiene il linguaggio o un framework di `stack.frameworks`, ordinate per gravità e poi per ID, con esempio giusto e sbagliato. Il catalogo unisce quello del progetto e quello della memoria generale; a parità di ID vince il progetto;
 - lezioni attive con il linguaggio tra i `tags`;
 - task della wave che toccano file di quel linguaggio;
-- convenzioni del progetto (dal `codebase_fingerprinter`): non le scrive lo script, le aggiunge l'agente;
+- convenzioni del progetto (dal `codebase_fingerprinter`): non entrano nel file del brief: l'agente le riporta nel `summary` e il manager le mette nei prompt dei task;
 - lunghezza massima `practice_brief.max_lines` (default 80), per essere tenuto davvero in memoria durante la scrittura.
 
 | Script | Comando | Codici |

@@ -102,6 +102,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/slice.py" --root "${CL
 
 La fetta si compone dall'ultimo pacchetto, a blocchi interi, in quest'ordine: `Contratti`, `Decisioni approvate`, `Vincoli`, `Indice del codice` (con i file del task, quelli che li importano e quelli che essi importano, presi dall'indice completo; i file del task vengono dalla wave se `--task` è un task di wave), `Glossario`, `Sintesi del progetto`, `Domande aperte`, `Contraddizioni`. I blocchi si aggiungono finché la stima dei token (caratteri / 4, per eccesso) resta entro il tetto; dal primo che non entra in poi il resto è tagliato. Quindi si taglia nell'ordine inverso: prima contraddizioni, domande e sintesi, poi il glossario, poi il codice più vicino al task; contratti e decisioni restano per ultimi.
 
+`--task` accetta l'ID del task di wave (`Wnn-Tnn`: aggiunge i file del task e i loro vicini), di un lavoro di wave (`Wnn-<nome>`) o della fase (`requisiti`): con gli ultimi due la fetta non ha file specifici. Un'altra forma dà `ARGS_INVALID`.
+
 L'uscita ha `context_version`, `tokens`, `included`, `omitted` e `slice` (il testo): non si scrive nessun file. `memory.py read-slice` usa la stessa funzione e restituisce anche `slice` e `tokens`.
 
 `--task` deve avere la forma `Wnn-Tnn` (altrimenti `ARGS_INVALID`) e stare nella wave (`TASK_NOT_FOUND`); `--max-tokens` sotto 1 dà `MAX_TOKENS_INVALID`.

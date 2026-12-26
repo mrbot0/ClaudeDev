@@ -53,6 +53,18 @@ def load_project(root: Path) -> dict:
     return data
 
 
+def active_profile(root: Path | None) -> str:
+    """Il `profile` di project.yaml; `cloud` senza progetto o senza file."""
+    if root is None:
+        return "cloud"
+    try:
+        return str(load_project(root).get("profile") or "cloud")
+    except AvtError as exc:
+        if exc.code == "CONFIG_MISSING":
+            return "cloud"
+        raise
+
+
 TIERS = ("haiku", "sonnet", "opus")
 
 

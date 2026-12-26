@@ -30,6 +30,11 @@ def wave_of(task: str) -> str:
     return m.group(1)
 
 
+def is_task_id(task: str) -> bool:
+    """Vero per `Wnn-Tnn` e `Wnn-<nome>`."""
+    return _TASK_RE.fullmatch(task or "") is not None
+
+
 def ledger_path(root: Path, wave: str, create: bool = True) -> Path:
     return paths.area_path(root, "wave", create=create) / f"{wave}.ledger.md"
 
@@ -201,7 +206,9 @@ def finish(root: Path, task: str, status: str, commits: str | None = None,
 
 def now_view(root: Path) -> tuple[list[dict], list[Detail]]:
     data = _load_active(root)
-    minutes = float(config.load_parameters(root).get("progress.stale_after_minutes", 30))
+    # non `scheduler.profile`: scheduler importa models, che importa questo modulo
+    params = config.load_parameters(root, config.active_profile(root))
+    minutes = float(params.get("progress.stale_after_minutes", 30))
     limit = timedelta(minutes=minutes)
     current = clock.now()
     details = []

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""adr.py: crea, elenca e sostituisce gli ADR (skill architecture-design)."""
+"""adr.py: crea, elenca, attiva e sostituisce gli ADR (skill architecture-design)."""
 import argparse
 import sys
 from pathlib import Path
@@ -24,6 +24,10 @@ def handler(args) -> Result:
         adrs, details = adr.list_adrs(root)
         return Result(TOOL, VERSION, Status.PASS, f"{len(adrs)} ADR", details,
                       extra={"adrs": adrs})
+    if args.command == "activate":
+        adr.activate(root, args.adr, args.approval)
+        return Result(TOOL, VERSION, Status.PASS,
+                      f"{args.adr} attivo con l'approvazione {args.approval}", [])
     adr.supersede(root, args.old, args.by)
     return Result(TOOL, VERSION, Status.PASS, f"{args.old} sostituito da {args.by}", [])
 
@@ -36,6 +40,9 @@ def main() -> int:
     p.add_argument("--title", required=True)
     p.add_argument("--requirements")
     sub.add_parser("list")
+    p = sub.add_parser("activate")
+    p.add_argument("adr", metavar="ADR-n")
+    p.add_argument("--approval", required=True, metavar="APR-m")
     p = sub.add_parser("supersede")
     p.add_argument("old", metavar="ADR-n")
     p.add_argument("--by", required=True, metavar="ADR-m")

@@ -50,17 +50,6 @@ def normalize_signals(raw: dict) -> tuple[dict[str, float], list[str]]:
     return out, missing
 
 
-def _profile(root: Path | None) -> str:
-    if root is None:
-        return "cloud"
-    try:
-        return str(config.load_project(root).get("profile") or "cloud")
-    except AvtError as exc:
-        if exc.code == "CONFIG_MISSING":
-            return "cloud"
-        raise
-
-
 def _budget_tight(root: Path | None) -> bool:
     if root is None:
         return False
@@ -116,7 +105,7 @@ def select_model(root: Path | None, agent: str, task: str, task_type: str,
     if task_type not in models["task_types"]:
         raise AvtError("TASK_TYPE_NOT_ALLOWED",
                        f"Tipo di compito non ammesso: {task_type!r}", status="fail")
-    profile = _profile(root)
+    profile = config.active_profile(root)
     params = config.load_parameters(root, profile)
 
     # 1-2: punteggio e livello base

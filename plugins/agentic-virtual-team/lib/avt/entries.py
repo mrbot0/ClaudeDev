@@ -11,6 +11,7 @@ from avt.ids import ID_PATTERN
 from avt.locking import atomic_write_text
 from avt.paths import AREAS, GENERAL_AREAS, area_path
 from avt.result import Detail
+from avt.text import clip
 
 TYPES = {
     "decision", "ruling", "lesson", "knowledge", "practice", "source", "context",
@@ -162,6 +163,20 @@ def _need_scale(meta: dict, field: str, out: list) -> None:
         out.append(_bad(field, "intero da 1 a 5"))
 
 
+def line_problem(meta: dict) -> str | None:
+    """Che cosa non va nel campo `line` di un rilievo (None se va bene): serve un intero da 1 in
+    su; `null` vale solo per le categorie `*-design`, che non hanno una riga."""
+    line = meta.get("line")
+    if line is None:
+        category = meta.get("category")
+        if isinstance(category, str) and category.endswith("-design"):
+            return None
+        return "manca la riga (ammesso null solo per le categorie *-design)"
+    if not _is_int(line) or line < 1:
+        return f"serve un intero maggiore o uguale a 1, non {clip(line)!r}"
+    return None
+
+
 def _common(meta: dict, out: list) -> None:
     version = meta.get("schema_version")
     if not _is_int(version) or version != 1:
@@ -214,8 +229,9 @@ def _specific(meta: dict, out: list) -> None:
         _need(meta, "reviewer", out)
         _need_enum(meta, "severity", SEVERITIES, out)
         _need(meta, "file", out)
-        if not _is_int(meta.get("line")) or meta["line"] < 1:
-            out.append(_bad("line", "intero maggiore o uguale a 1"))
+        problem = line_problem(meta)
+        if problem:
+            out.append(_bad("line", problem))
         _need_evidence(meta, out)
         if not _in(meta.get("status"), FINDING_STATUSES):
             out.append(_bad("status", f"valore non ammesso {meta.get('status')!r}"))

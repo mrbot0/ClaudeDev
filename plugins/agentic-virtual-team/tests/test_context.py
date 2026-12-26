@@ -284,3 +284,38 @@ def test_draft_decision_with_non_ascii_digits_is_refused(base, run_script):
     _draft(base, 1, DRAFT_BODY + "\nVale DEC-٠٠٠٢.\n")
     code, out = _build(run_script, base, 1)
     assert code == 1 and _codes(out) == ["DECISION_NOT_ACTIVE"]
+
+
+@pytest.mark.parametrize("task", [
+    "contesto", "requisiti", "architettura", "piano", "accettazione", "rilascio-produzione",
+    "revisione", "W03-review", "W03-post-code"])
+def test_slice_accepts_phase_and_wave_work_ids(project_root, run_script, task):
+    _pack_with(project_root, {"Contratti": "c", "Decisioni approvate": "d"})
+    _, plain = _slice(run_script, project_root, "--agent", "BackendEngineer")
+    code, out = _slice(run_script, project_root, "--agent", "BackendEngineer", "--task", task)
+    assert code == 0, out
+    assert out["slice"] == plain["slice"]
+
+
+def test_read_slice_accepts_a_phase_id(project_root, run_script):
+    _pack_with(project_root, {"Contratti": "c", "Decisioni approvate": "d"})
+    code, out = run_script("skills/team-protocol/scripts/memory.py", "read-slice",
+                           "--agent", "ProductLead", "--task", "requisiti")
+    assert code == 0 and "## Contratti" in out["slice"]
+
+
+def test_slice_accepts_a_phase_of_the_project_profiles(project_root, run_script):
+    _pack_with(project_root, {"Contratti": "c", "Decisioni approvate": "d"})
+    (area_path(project_root, "config", create=True) / "profiles.yaml").write_text(
+        "flows:\n  speciale:\n    phases:\n      - id: collaudo\n"
+        "        steps: [[ContextKnowledge]]\n        gate: none\n", encoding="utf-8")
+    code, out = _slice(run_script, project_root, "--agent", "BackendEngineer", "--task", "collaudo")
+    assert code == 0, out
+
+
+@pytest.mark.parametrize("task", ["W3-T02", "W03-T2", "W03-Review", "W03-", "w03-t02",
+                                  "Requisiti", "../requisiti", "requisiti\n"])
+def test_slice_malformed_task_is_args_invalid(project_root, run_script, task):
+    _pack_with(project_root, {"Contratti": "c", "Decisioni approvate": "d"})
+    code, out = _slice(run_script, project_root, "--agent", "BackendEngineer", "--task", task)
+    assert code == 2 and "ARGS_INVALID" in _codes(out)

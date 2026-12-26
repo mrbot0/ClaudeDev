@@ -418,6 +418,9 @@ options:
   - id: B
     label: "Monolite modulare"
     consequences: "Più semplice da gestire, scala verticale fino a NFR-0004"
+  - id: reject                       # obbligatoria in ogni approvazione
+    label: "Respingi"
+    consequences: "La fase resta aperta e l'architettura si rivede"
 recommendation: B
 answer: B                            # null finché l'utente non risponde
 answered_at: 2026-10-17T20:02:00+02:00
@@ -455,6 +458,7 @@ status: active                       # proposed | active | superseded
 requirements: [REQ-0014, REQ-0020, NFR-0004]
 supersedes: []                       # ADR che questa sostituisce
 superseded_by: null                  # ADR che l'ha sostituita
+user_approved: APR-0011              # la scrive `adr.py activate`; assente finché è proposed
 ---
 
 # ADR-0003 — Titolo
@@ -465,7 +469,7 @@ superseded_by: null                  # ADR che l'ha sostituita
 ## Conseguenze
 ```
 
-`adr.py new` crea l'ADR in stato `proposed`. Un ADR non più `proposed` non si modifica: si sostituisce con `adr.py supersede <vecchio> --by <nuovo>`. Il nuovo deve essere ancora `proposed` e riceve `supersedes: [<vecchio>]`; il vecchio passa a `superseded` con `superseded_by: <nuovo>`.
+`adr.py new` crea l'ADR in stato `proposed`. `adr.py activate ADR-n --approval APR-m` lo rende `active`, solo con un'approvazione dell'utente già data. Un ADR non più `proposed` non si modifica: si sostituisce con `adr.py supersede <vecchio> --by <nuovo>`. Il nuovo deve essere ancora `proposed` e riceve `supersedes: [<vecchio>]`; il vecchio passa a `superseded` con `superseded_by: <nuovo>`.
 
 ### 3.13 Ricerca (`RS`)
 
@@ -936,8 +940,8 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 |---|---|---|---|
 | `REQUIREMENTS_NOT_FOUND` | `fail` | documento dei requisiti inesistente | script `req-*`, tracciabilità, `wave-validate.py` |
 | `REQUIREMENTS_UNREADABLE` | `fail` | documento dei requisiti illeggibile | come sopra |
-| `ADR_ALREADY_SUPERSEDED` | `fail` | l'ADR è già stato sostituito | `adr.py supersede` |
-| `ADR_UNREADABLE` | avviso in elenco, `error` in sostituzione | ADR illeggibile | `adr.py` |
+| `ADR_ALREADY_SUPERSEDED` | `fail` | l'ADR è già stato sostituito | `adr.py activate`, `adr.py supersede` |
+| `ADR_UNREADABLE` | avviso in elenco, `error` in attivazione e sostituzione | ADR illeggibile | `adr.py` |
 | `MODEL_NOT_FOUND` | `fail` | modello di architettura inesistente | `arch-model-validate.py`, `trace-matrix.py` |
 | `MODEL_UNREADABLE` | `fail` | modello di architettura illeggibile | come sopra |
 | `ELEMENT_DUPLICATE` | rilievo | alias definito più volte nel modello | `arch-model-validate.py` |

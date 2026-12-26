@@ -147,6 +147,8 @@ EOF
 
 Codici di `phase-gate.py`: `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE`, `FLOW_NOT_RECORDED`, `PHASE_UNKNOWN`, `CONDITION_RUNTIME` (avviso: passo la cui condizione va valutata da te). Un gate `not_run` o `error` non vale mai come `pass`: dichiaralo all'utente.
 
+**Approvazione positiva dell'architettura**: rilancia `ArchitectureLead` con l'ID dell'`APR` nel prompt; rende `active` gli ADR approvati e scrive i contratti condivisi prima della fase successiva.
+
 **Approvazione negativa** (`APPROVAL_NEGATIVE`, o risposta `reject`): registra `reject` con le note dell'utente (`approval.py record --answer reject --notes "<note>"`), rilancia il responsabile di fase (e gli agenti che hanno prodotto il lavoro) con le note nel prompt, fai emettere a `ProjectReporter` una nuova `APR` e presentala. Nel frattempo non avviare mai la fase successiva.
 
 ## Presentare all'utente

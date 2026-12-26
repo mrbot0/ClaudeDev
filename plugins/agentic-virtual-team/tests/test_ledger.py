@@ -211,3 +211,10 @@ def test_cli_start_finish_fields(project_root, run_script):
     assert rows[0]["fields"] == ["BackendEngineer", "sonnet", "-", "base=4f2a9c1", "files=a.py"]
     assert rows[1]["fields"] == ["DONE", "commits=4f2a9c1..8d01b2e", "tests=5/5"]
     assert _active(project_root) == []
+
+
+def test_stale_work_uses_the_active_profile(project_root, monkeypatch, local_parameter):
+    local_parameter("progress.stale_after_minutes", 5)
+    start(project_root, "W03-T02", "BackendEngineer", "sonnet", ["a.py"])
+    monkeypatch.setenv("AVT_NOW", "2026-10-17T10:10:00+02:00")
+    assert [d.code for d in now_view(project_root)[1]] == ["STALE_WORK"]

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import yaml
 
+from avt.approvals import REJECT
 from avt.entries import _split_frontmatter
 from avt.errors import AvtError
 from avt.result import Detail
@@ -83,8 +84,8 @@ def _check_approval_fields(meta: dict, where: str) -> list[Detail]:
                 missing(f"Opzione {i}: manca `{key}`")
         if oid is not None:
             ids.append(str(oid))
-    if "reject" not in ids:
-        missing("Frontmatter: manca l'opzione di rifiuto con `id: reject`")
+    if REJECT not in ids:
+        missing(f"Frontmatter: manca l'opzione di rifiuto con `id: {REJECT}`")
     rec = meta.get("recommendation")
     if rec is None or str(rec) not in ids:
         missing(f"Frontmatter: `recommendation` ({rec!r}) non è tra gli `id` delle opzioni")

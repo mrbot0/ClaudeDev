@@ -296,3 +296,59 @@ def test_list_reports_non_ascii_digits(project_root, run_script):
     assert "cifre non ASCII" in out["details"][0]["message"]
     code, out = run_script(SCRIPT, "new", "--title", "Nuovo")
     assert out["id"] == "ADR-0002"
+
+
+def _approval(root, number, answer="A", kind="approval"):
+    folder = area_path(root, "approvazioni", create=True)
+    entries.write_entry(folder / f"APR-{number:04d}.md", {
+        "schema_version": 1, "id": f"APR-{number:04d}", "type": "approval", "level": "project",
+        "author": "EngineeringManager", "created": "2026-10-17T09:00:00+02:00",
+        "status": "pending" if answer is None else "answered", "kind": kind,
+        "phase": "architettura", "question": "Approvi?", "answer": answer}, "")
+
+
+def test_activate(project_root, run_script):
+    _write(project_root, 1, requirements=["REQ-0001"])
+    _approval(project_root, 1)
+    code, out = run_script(SCRIPT, "activate", "ADR-0001", "--approval", "APR-0001")
+    assert code == 0 and out["status"] == "pass", out
+    meta, body = entries.read_entry(_adr_dir(project_root) / "ADR-0001.md")
+    assert meta["status"] == "active" and meta["user_approved"] == "APR-0001"
+    assert meta["requirements"] == ["REQ-0001"] and body.startswith("# ADR-0001 — Titolo 1")
+    assert entries.validate_entry(meta, project_root) == []
+    assert sorted(p.name for p in _adr_dir(project_root).iterdir()) == ["ADR-0001.md"]
+
+
+def test_activate_rules(project_root, run_script):
+    _write(project_root, 1)
+    _write(project_root, 2, status="active")
+    _write(project_root, 3, status="superseded", superseded_by="ADR-0002")
+    _approval(project_root, 1)
+    _approval(project_root, 2, answer=None)
+    _approval(project_root, 3, answer="reject")
+    _approval(project_root, 4, answer="ok", kind="notification")
+    before = _snapshot(project_root)
+    for adr_id, apr, exit_code, expected in [
+            ("ADR-0002", "APR-0001", 1, "ADR_ACTIVE_IMMUTABLE"),
+            ("ADR-0003", "APR-0001", 1, "ADR_ALREADY_SUPERSEDED"),
+            ("ADR-0009", "APR-0001", 1, "ADR_NOT_FOUND"),
+            ("ADR-1", "APR-0001", 2, "ARGS_INVALID"),
+            ("ADR-0001", "APR-0002", 1, "APPROVAL_PENDING"),
+            ("ADR-0001", "APR-0003", 1, "APPROVAL_NEGATIVE"),
+            ("ADR-0001", "APR-0004", 1, "APPROVAL_NOT_FOUND"),
+            ("ADR-0001", "APR-0009", 1, "APPROVAL_NOT_FOUND"),
+            ("ADR-0001", "../APR-0001", 1, "APPROVAL_NOT_FOUND")]:
+        code, out = run_script(SCRIPT, "activate", adr_id, "--approval", apr)
+        assert (code, out["details"][0]["code"]) == (exit_code, expected), (adr_id, apr)
+    assert _snapshot(project_root) == before
+
+
+def test_activated_adr_can_be_superseded(project_root, run_script):
+    _write(project_root, 1)
+    _write(project_root, 2)
+    _approval(project_root, 1)
+    assert run_script(SCRIPT, "activate", "ADR-0001", "--approval", "APR-0001")[0] == 0
+    assert run_script(SCRIPT, "supersede", "ADR-0001", "--by", "ADR-0002")[0] == 0
+    code, out = run_script(SCRIPT, "activate", "ADR-0002", "--approval", "APR-0001")
+    assert code == 0
+    assert entries.read_entry(_adr_dir(project_root) / "ADR-0002.md")[0]["supersedes"] == ["ADR-0001"]

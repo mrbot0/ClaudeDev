@@ -1497,3 +1497,171 @@ def test_load_overflowing_value_is_invalid(project_root, line):
     with pytest.raises(AvtError) as exc:
         openapi.load(project_root, "enorme.yaml")
     assert exc.value.code == "CONTRACT_INVALID"
+
+
+def test_trace_removed_requirement_warns(project_root, run_script):
+    _trace_files(project_root, {"/a": {"get": {"x-requirements": ["REQ-0010", "REQ-0015"]}}},
+                 [_req_block("REQ-0010", interface="API"),
+                  _req_block("REQ-0015", interface="API", state="rimosso")])
+    code, out = _trace(project_root, run_script)
+    assert code == 0 and out["status"] == "pass"
+    assert [(d["code"], d["severity"], d["where"]) for d in out["details"]] == [
+        ("UNDEFINED_ID", "warning", "GET /a")]
+    assert out["details"][0]["message"].startswith("REQ-0015 e rimosso")
+
+
+# ---- media type, enum e tipi in lista in api-breaking ----
+
+def _doc_with(schema, request, media="application/json", components=None):
+    content = {m: {"schema": schema} for m in ([media] if isinstance(media, str) else media)}
+    op = {"responses": {"200": {"description": "ok"}}}
+    if request:
+        op["requestBody"] = {"content": content}
+    else:
+        op["responses"]["200"]["content"] = content
+    return make_openapi({"/a": {"post": op}}, components=components)
+
+
+@pytest.mark.parametrize("request_side,rule,word", [
+    (True, "REQUEST_MEDIA_REMOVED", "richiesta"), (False, "RESPONSE_MEDIA_REMOVED", "200")])
+def test_removed_media_type(request_side, rule, word):
+    both = ["application/json", "text/csv"]
+    old = _doc_with({"type": "string"}, request_side, both)
+    changes = _bi(old, _doc_with({"type": "string"}, request_side))
+    assert _rules(changes) == [(rule, "POST", "/a")]
+    assert "text/csv" in changes[0]["detail"] and word in changes[0]["detail"]
+    assert _bi(_doc_with({"type": "string"}, request_side), old) == []
+    # lo stesso tipo scritto in un altro modo, o un intervallo che lo comprende, non e tolto
+    for same in ("Application/JSON", "application/json; charset=utf-8", "application/*", "*/*"):
+        assert _bi(_doc_with({"type": "string"}, request_side),
+                   _doc_with({"type": "string"}, request_side, same)) == [], same
+    changed = _bi(_doc_with({"type": "string"}, request_side),
+                  _doc_with({"type": "integer"}, request_side, "application/json; charset=utf-8"))
+    assert [c["rule"] for c in changed] == ["TYPE_CHANGED"]
+
+
+def test_removed_request_body_drops_its_media_types():
+    old, new = _doc_with({"type": "string"}, True), _doc_with({"type": "string"}, True)
+    del new["paths"]["/a"]["post"]["requestBody"]
+    assert _rules(_bi(old, new)) == [("REQUEST_MEDIA_REMOVED", "POST", "/a")]
+
+
+def test_external_ref_is_not_a_removed_media_type():
+    old, new = _doc_with({"type": "string"}, True), _doc_with({"type": "string"}, True)
+    new["paths"]["/a"]["post"]["requestBody"] = {"$ref": "altro.yaml#/corpo"}
+    assert _bi(old, new) == []
+    old, new = _doc_with({"type": "string"}, False), _doc_with({"type": "string"}, False)
+    new["paths"]["/a"]["post"]["responses"]["200"] = {"$ref": "altro.yaml#/risposta"}
+    assert _bi(old, new) == []
+
+
+def test_removed_enum_value_in_the_request():
+    def schema(*values):
+        return {"type": "object", "properties": {"stato": {"type": "string", "enum": list(values)}}}
+    old, new = schema("aperto", "chiuso", "sospeso"), schema("aperto", "nuovo")
+    changes = _bi(_doc_with(old, True), _doc_with(new, True))
+    assert _rules(changes) == [("REQUEST_ENUM_VALUE_REMOVED", "POST", "/a")]
+    detail = changes[0]["detail"]
+    assert "stato" in detail and "chiuso" in detail and "sospeso" in detail and "nuovo" not in detail
+    assert _bi(_doc_with(new, True), _doc_with(schema("aperto", "nuovo", "x"), True)) == []
+    assert _bi(_doc_with(old, False), _doc_with(new, False)) == []  # risposta: meno valori e compatibile
+    assert _bi(_doc_with(old, True), _doc_with(
+        {"type": "object", "properties": {"stato": {"type": "string"}}}, True)) == []
+    # valori non scalari o di tipo diverso non fanno fallire il confronto
+    odd = _bi(_doc_with({"enum": [1, True, None, {"a": 1}, [1]]}, True),
+              _doc_with({"enum": [1.0, None]}, True))
+    assert [c["rule"] for c in odd] == ["REQUEST_ENUM_VALUE_REMOVED"] and "True" in odd[0]["detail"]
+
+
+def test_removed_enum_value_in_a_shared_schema_and_in_allof():
+    def doc(values, wrap):
+        ref = {"$ref": "#/components/schemas/Stato"}
+        return _doc_with({"allOf": [ref]} if wrap else ref, True,
+                         components={"schemas": {"Stato": {"type": "string", "enum": values}}})
+    changes = _bi(doc(["a", "b"], False), doc(["a"], False))
+    assert _rules(changes) == [
+        ("REQUEST_ENUM_VALUE_REMOVED", "", "#/components/schemas/Stato"),
+        ("SCHEMA_CHANGED", "POST", "/a")]
+    changes = _bi(doc(["a", "b"], True), doc(["a"], True))
+    assert _rules(changes) == [("REQUEST_ENUM_VALUE_REMOVED", "POST", "/a")]
+
+
+def test_removed_enum_value_in_a_parameter():
+    def doc(schema):
+        return make_openapi({"/a": {"get": {
+            "parameters": [{"name": "stato", "in": "query", "schema": schema}],
+            "responses": {"200": {"description": "ok"}}}}})
+    changes = _bi(doc({"type": "string", "enum": ["a", "b"]}), doc({"type": "string", "enum": ["a"]}))
+    assert _rules(changes) == [("REQUEST_ENUM_VALUE_REMOVED", "GET", "/a")]
+    assert "stato" in changes[0]["detail"] and "b" in changes[0]["detail"]
+    lists = [doc({"type": "array", "items": {"type": "string", "enum": v}}) for v in (["a", "b"], ["a"])]
+    assert _rules(_bi(*lists)) == [("REQUEST_ENUM_VALUE_REMOVED", "GET", "/a")]
+
+
+@pytest.mark.parametrize("old,new,in_request,in_response", [
+    (["string", "null"], ["string"], True, False),
+    ("string", ["string", "null"], False, True),
+    (["string", "null"], ["null", "string"], False, False),
+    ("string", ["string"], False, False),
+    (["string"], ["integer"], True, True),
+    ("string", "integer", True, True),
+    (["string", {"a": 1}, 5], ["string"], False, False),
+])
+def test_types_written_as_a_list(old, new, in_request, in_response):
+    for request_side, breaks in ((True, in_request), (False, in_response)):
+        changes = _bi(_doc_with({"type": old}, request_side), _doc_with({"type": new}, request_side))
+        assert [c["rule"] for c in changes] == (["TYPE_CHANGED"] if breaks else [])
+    params = [make_openapi({"/a": {"get": {"parameters": [
+        {"name": "q", "in": "query", "schema": {"type": t}}], "responses": {}}}}) for t in (old, new)]
+    assert [c["rule"] for c in _bi(*params)] == (["TYPE_CHANGED"] if in_request else [])
+
+
+def test_type_list_detail_and_nullable_upgrade():
+    changes = _bi(_doc_with({"type": ["string", "null"]}, True), _doc_with({"type": "string"}, True))
+    assert "string|null -> string" in changes[0]["detail"]
+    # `nullable: true` (3.0) e `[string, "null"]` (3.1) dicono la stessa cosa
+    old, new = {"type": "string", "nullable": True}, {"type": ["string", "null"]}
+    for request_side in (True, False):
+        assert _bi(_doc_with(old, request_side), _doc_with(new, request_side)) == []
+
+
+def test_type_list_still_compares_the_common_part():
+    old = {"type": ["object", "null"], "properties": {"a": {"type": "string"}}}
+    changes = _bi(_doc_with(old, False), _doc_with({"type": "object", "properties": {}}, False))
+    assert [c["rule"] for c in changes] == ["RESPONSE_PROPERTY_REMOVED"]
+
+
+def test_large_enums_and_many_media_types_are_bounded():
+    def doc(drop):
+        values = [f"v{i}" for i in range(20000 - drop)]
+        content = {f"application/x{i}": {"schema": {"$ref": "#/components/schemas/E"}}
+                   for i in range(200 - drop)}
+        return make_openapi(
+            {f"/o{i}": {"post": {
+                "parameters": [{"name": "e", "in": "query",
+                                "schema": {"$ref": "#/components/schemas/E"}}],
+                "requestBody": {"$ref": "#/components/requestBodies/B"},
+                "responses": {"200": {"description": "ok"}}}} for i in range(300)},
+            components={"schemas": {"E": {"type": "string", "enum": values}},
+                        "requestBodies": {"B": {"content": content}}})
+    start = time.perf_counter()
+    changes, total = openapi.breaking_internal(doc(0), doc(100))
+    assert time.perf_counter() - start < 30
+    assert total == 300 * 100 + 1 + 300 and len(changes) == openapi.MAX_CHANGES
+    assert _bytes(changes) < 1024 * 1024
+
+
+def test_media_ranges_and_empty_media_entries():
+    schema = {"type": "string"}
+    # una risposta che precisa un intervallo e compatibile, una richiesta no
+    assert _bi(_doc_with(schema, False, "*/*"), _doc_with(schema, False)) == []
+    assert _bi(_doc_with(schema, False, "application/*"), _doc_with(schema, False)) == []
+    assert _rules(_bi(_doc_with(schema, False, "text/*"), _doc_with(schema, False))) == [
+        ("RESPONSE_MEDIA_REMOVED", "POST", "/a")]
+    assert _rules(_bi(_doc_with(schema, True, "*/*"), _doc_with(schema, True))) == [
+        ("REQUEST_MEDIA_REMOVED", "POST", "/a")]
+    # un media type senza contenuto (`application/json:`) c'e ancora
+    empty = _doc_with(schema, False)
+    empty["paths"]["/a"]["post"]["responses"]["200"]["content"]["application/json"] = None
+    assert _bi(_doc_with(schema, False), empty) == []
+    assert len(_bi(empty, make_openapi({"/a": {"post": {"responses": {"200": {}}}}}))) == 1

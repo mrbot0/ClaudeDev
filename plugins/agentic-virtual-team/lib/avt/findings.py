@@ -6,8 +6,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import clock, inputs, links, paths
-from .entries import (FINDING_STATUSES, SEVERITIES, EntryTooLarge, read_entry, render_entry,
-                      validate_entry)
+from .entries import (FINDING_STATUSES, SEVERITIES, EntryTooLarge, line_problem, read_entry,
+                      render_entry, validate_entry)
 from .errors import AvtError
 from .ids import ID_PATTERN, next_id
 from .locking import atomic_write_text, file_lock
@@ -103,17 +103,9 @@ def check(meta: dict, root: Path) -> list[Detail]:
     file = meta.get("file")
     if not isinstance(file, str) or not file.strip():
         out.append(_err("LOCATION_MISSING", "Campo 'file': manca il file del rilievo", "file"))
-    line = meta.get("line")
-    if line is None:
-        category = meta.get("category")
-        if not (isinstance(category, str) and category.endswith("-design")):
-            out.append(_err("LOCATION_MISSING",
-                            "Campo 'line': manca la riga (ammesso null solo per le categorie *-design)",
-                            "line"))
-    elif isinstance(line, bool) or not isinstance(line, int) or line < 1:
-        out.append(_err("LOCATION_MISSING",
-                        f"Campo 'line': serve un intero maggiore o uguale a 1, non {clip(line)!r}",
-                        "line"))
+    problem = line_problem(meta)
+    if problem:
+        out.append(_err("LOCATION_MISSING", f"Campo 'line': {problem}", "line"))
     return out
 
 

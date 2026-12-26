@@ -56,7 +56,7 @@ def _approval_details(root: Path, phase_id: str, since: datetime) -> list[Detail
     if apr.get("answer") is None:
         return [Detail("APPROVAL_PENDING", "error",
                        f"{apr['id']} è in attesa di risposta", apr["id"])]
-    if apr["answer"] == "reject":
+    if apr["answer"] == approvals.REJECT:
         return [Detail("APPROVAL_NEGATIVE", "error",
                        f"{apr['id']}: l'utente ha respinto la fase", apr["id"])]
     return []

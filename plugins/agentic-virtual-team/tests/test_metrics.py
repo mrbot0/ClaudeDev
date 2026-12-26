@@ -169,3 +169,45 @@ def test_attribute_invalid_input(project_root, run_script, content):
         (project_root / "d.json").write_text(content, encoding="utf-8")
     code, out = run_script(ATTRIBUTE, "--defects", "d.json")
     assert code == 1 and out["details"][0]["code"] == "INPUT_INVALID"
+
+
+def test_record_is_what_metrics_reads(project_root, run_script):
+    flows.init_config(project_root)
+    _task(project_root, "W03-T02", files="src/ordini/export.py")
+    path = area_path(project_root, "stato") / metrics.ESCAPES_FILE
+    d1 = {"id": "D1", "files": ["src/ordini/export.py"]}
+    code, out = run_script(ATTRIBUTE, "--defects", _defects(project_root, [d1]))
+    assert code == 0 and "recorded" not in out and not path.exists()  # senza --record non scrive
+    code, out = run_script(ATTRIBUTE, "--defects", _defects(project_root, [d1]), "--record")
+    assert code == 0 and out["recorded"] == ".team-memory/stato/difetti-attribuiti.json"
+    assert json.loads(path.read_text(encoding="utf-8")) == {"attributions": out["attributions"]}
+    data, details = metrics.compute(project_root, None, None)
+    assert details == [] and data["by_agent"]["SecuritySAST"]["escaped"] == 1
+    assert data["by_model"]["sonnet"]["escaped"] == 1
+    # un secondo giro aggiunge i difetti nuovi e aggiorna quelli gia registrati, senza contarli due volte
+    more = _defects(project_root, [d1, {"id": "D2", "files": ["src/ordini/export.py"]}])
+    code, out = run_script(ATTRIBUTE, "--defects", more, "--record")
+    code, out = run_script(ATTRIBUTE, "--defects", _defects(project_root, [d1]), "--record")
+    data, _ = metrics.compute(project_root, None, None)
+    assert data["by_agent"]["SecuritySAST"]["escaped"] == 2
+
+
+def test_record_keeps_a_corrupt_file(project_root, run_script):
+    flows.init_config(project_root)
+    path = area_path(project_root, "stato", create=True) / metrics.ESCAPES_FILE
+    path.write_text("{", encoding="utf-8")
+    defects = _defects(project_root, [{"id": "D1", "files": ["a.py"]}])
+    code, out = run_script(ATTRIBUTE, "--defects", defects, "--record")
+    assert code == 1 and out["details"][0]["code"] == "INPUT_INVALID"
+    assert path.read_text(encoding="utf-8") == "{"
+
+
+def test_recorded_escape_reaches_the_developer(project_root, run_script):
+    flows.init_config(project_root)
+    _task(project_root, "W03-T02", files="src/ordini/export.py")
+    defects = _defects(project_root, [{"id": "D1", "files": ["src/ordini/export.py"]}])
+    code, out = run_script(ATTRIBUTE, "--defects", defects, "--record")
+    assert code == 0 and out["attributions"][0]["developer"] == "BackendEngineer"
+    code, out = run_script(METRICS)
+    assert code == 0 and out["by_agent"]["BackendEngineer"]["escaped"] == 1
+    assert out["by_agent"]["SecuritySAST"]["escaped"] == 1

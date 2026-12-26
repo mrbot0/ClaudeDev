@@ -212,3 +212,9 @@ def test_cli_init_rejects_fact_and_record(project_root, run_script):
         code, out = run_script(SCRIPT, "init", *extra)
         assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
     assert not (project_root / ".team-memory" / "config").exists()
+
+
+def test_evaluate_knows_the_tools_key():
+    project = {"tools": {"mypy": "mypy"}}
+    assert flows.evaluate("tools.mypy != none", project, {}) is True
+    assert flows.evaluate("tools.mypy != none", {}, {}) is False

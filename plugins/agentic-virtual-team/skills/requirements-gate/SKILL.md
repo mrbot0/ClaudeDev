@@ -44,9 +44,10 @@ Se uno script non c'è o dà `not_run` o `error`, il gate non passa: dichiaralo 
 | Esito | Che cosa fai |
 |---|---|
 | `req-doc.py` `fail` | il documento non è valido: rimanda a `RequirementsElicitation` con i dettagli |
-| `req-lint.py` con difetti `bloccante` | rimanda a `RequirementsQuality`; la fase non si chiude |
-| `req-lint.py` con difetti non bloccanti | li elenchi all'utente nel messaggio, non fermano il gate |
-| `req-coverage.py` con requisiti scoperti | rimanda a `RequirementsQuality` |
+| `req-lint.py` `fail` | lo script segnala parole e numeri (`TBD_FOUND`, `WEAK_VERB`, `AMBIGUOUS_TERM`, `NUMBER_WITHOUT_UNIT`) ma non assegna la gravità della tassonomia: rimanda a `RequirementsQuality`, che la assegna nel rapporto dei difetti |
+| rapporto di `RequirementsQuality` con difetti `bloccante` | la fase non si chiude |
+| rapporto di `RequirementsQuality` con soli difetti `da chiarire` o `suggerimento` | li elenchi all'utente nel messaggio, non fermano il gate |
+| `req-coverage.py` con `NFR_CATEGORY_MISSING` | manca una categoria di requisiti non funzionali: rimanda a `RequirementsQuality` |
 | domanda aperta senza risposta | torna all'utente con una domanda (raggruppate) |
 | difetto "da chiarire" per risposte che contraddicono un documento fornito | il gate non passa finché l'utente non sceglie, con citazione di entrambe le fonti |
 
@@ -59,5 +60,5 @@ Quando le tre condizioni sono vere: fai preparare il messaggio (skill `user-chec
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `req-doc.py validate <documento>` | valida il documento dei requisiti (skill `requirements-elicitation`) | vedi quella skill |
-| `req-lint.py <documento>` | difetti dei requisiti, con gravità (skill `requirements-quality`) | vedi quella skill |
-| `req-coverage.py <documento>` | copertura dei requisiti (skill `requirements-quality`) | vedi quella skill |
+| `req-lint.py <documento>` | segnaposto, verbi deboli, parole ambigue e numeri senza unità, senza gravità (skill `requirements-quality`) | vedi quella skill |
+| `req-coverage.py <documento>` | categorie di requisiti non funzionali richieste e mancanti (skill `requirements-quality`) | vedi quella skill |

@@ -26,7 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="slice.py", description=__doc__)
     parser.add_argument("--root")
     parser.add_argument("--agent", required=True)
-    parser.add_argument("--task", help="ID di un task di wave (per i file vicini al task)")
+    parser.add_argument("--task", help="Wnn-Tnn (aggiunge i file vicini al task), Wnn-<nome> o ID della fase")
     parser.add_argument("--max-tokens", type=int, help="tetto di token della fetta")
     return run_cli(TOOL, VERSION, parser, handler, argv)
 

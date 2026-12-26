@@ -271,3 +271,25 @@ def test_cli_details_are_capped(project_root, run_script):
     assert code == 1 and len(out["details"]) == 1001
     assert out["details"][-1]["code"] == "DETAILS_TRUNCATED"
     assert "su 5000" in out["details"][-1]["message"] and out["summary"].startswith("5000 ")
+
+
+def test_merge_key_cascade_is_refused_quickly(project_root, run_script):
+    lines = ["a0: &a0 {k: 1}"]
+    for i in range(1, 7):
+        lines.append(f"a{i}: &a{i}\n  <<: [{', '.join([f'*a{i - 1}'] * 10)}]")
+    text = "\n".join(lines) + "\n"
+    assert len(text) < 1024
+    with pytest.raises(AvtError) as err:
+        options.parse_yaml_map(text, "opzioni")
+    assert err.value.code == "INPUT_TOO_LARGE" and err.value.status == "fail"
+    _put(project_root, "a.yaml", text)
+    _put(project_root, "p.yaml", yaml.safe_dump(WEIGHTS))
+    code, out = run_script(SCRIPT, "--options", "a.yaml", "--weights", "p.yaml")
+    assert code == 1 and out["details"][0]["code"] == "INPUT_TOO_LARGE"
+
+
+@pytest.mark.parametrize("text", ['a: !!int ""', "a: !!bool x", "a: !!timestamp x"])
+def test_value_that_does_not_match_its_tag_is_invalid(text):
+    with pytest.raises(AvtError) as err:
+        options.parse_yaml_map(text, "opzioni")
+    assert err.value.code == "INPUT_INVALID"

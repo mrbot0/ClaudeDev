@@ -7,9 +7,11 @@ from avt.paths import area_path
 
 SCRIPT = "skills/user-checkpoint/scripts/approval.py"
 
+REJECT_OPTION = "  - {id: reject, label: Non approvo, consequences: Si rivede}\n"
 APPROVAL_MSG = ("---\nquestion: Approvi l'architettura B?\noptions:\n"
                 "  - {id: A, label: Microservizi, consequences: Più costi}\n"
                 "  - {id: B, label: Monolite modulare, consequences: Più semplice}\n"
+                + REJECT_OPTION +
                 "recommendation: B\n---\nCorpo del messaggio con àccénti.\n")
 
 
@@ -71,9 +73,7 @@ def test_phase_unknown(project_root, tmp_path):
 
 
 def test_reject_does_not_approve(project_root, tmp_path):
-    text = APPROVAL_MSG.replace("recommendation: B", "recommendation: B").replace(
-        "  - {id: B,", "  - {id: reject, label: Rifiuta, consequences: Si ferma}\n  - {id: B,")
-    apr = create(project_root, "piano", "approval", _msg(tmp_path, text))
+    apr = create(project_root, "piano", "approval", _msg(tmp_path))
     record(project_root, apr, "reject")
     assert not is_approved(project_root, "piano")
 
@@ -130,3 +130,13 @@ def test_cli_pending(project_root, run_script, tmp_path):
     assert code == 0
     code, data = run_script(SCRIPT, "pending")
     assert data["pending"] == []
+
+
+def test_approval_without_reject_option_is_refused(project_root, tmp_path):
+    text = APPROVAL_MSG.replace(REJECT_OPTION, "")
+    with pytest.raises(AvtError) as e:
+        create(project_root, "piano", "approval", _msg(tmp_path, text))
+    assert e.value.code == "SCHEMA_INVALID" and e.value.status == "fail"
+    assert "reject" in e.value.message and pending(project_root) == []
+    # una notifica con opzioni non deve offrire il rifiuto
+    assert create(project_root, "piano", "notification", _msg(tmp_path, text)) == "APR-0001"

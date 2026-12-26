@@ -102,7 +102,7 @@ Lo script elenca le lezioni con `projects_seen` di lunghezza pari o superiore al
 python "${CLAUDE_PLUGIN_ROOT}/skills/lessons-learned/scripts/lesson.py" --root "${CLAUDE_PROJECT_DIR}" dedupe --threshold <X>
 ```
 
-Lo script elenca le coppie da unire (somiglianza testuale, stesso agente e stessa tecnologia; soglia `lessons.similarity_threshold`). Per ogni coppia tieni la lezione più chiara, unisci le prove e aggiungi il progetto in `projects_seen`. L'altra diventa `superseded`, con il collegamento: non si cancella.
+Lo script elenca le coppie di lezioni attive, di progetto e generali, con testo simile: confronta solo le parole di `rule` e `root_cause` (soglia `lessons.similarity_threshold`), non l'agente né la tecnologia. Controlla tu che `agents` e `tags` siano compatibili prima di unirle. Per ogni coppia da unire tieni la lezione più chiara, unisci le prove e aggiungi il progetto in `projects_seen`. L'altra diventa `superseded`, con il collegamento: non si cancella.
 
 Prima di scrivere una lezione nuova, cerca se esiste già:
 

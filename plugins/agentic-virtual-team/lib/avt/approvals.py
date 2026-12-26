@@ -12,6 +12,7 @@ from avt.paths import area_path
 
 PHASES = ("contesto", "requisiti", "architettura", "piano", "sviluppo",
           "accettazione", "rilascio", "rilascio-produzione", "business")
+REJECT = "reject"  # `id` dell'opzione di rifiuto, obbligatoria in ogni approvazione
 _PLACEHOLDER_ID = "APR-0000"
 
 
@@ -20,6 +21,7 @@ def _fail(code: str, message: str) -> AvtError:
 
 
 def _check_options(meta: dict) -> None:
+    """Opzioni complete e distinte e raccomandazione tra queste; un'`approval` ha anche `reject`."""
     options = meta.get("options")
     if not isinstance(options, list) or len(options) < 2:
         raise _fail("SCHEMA_INVALID", "Campo 'options': servono almeno 2 opzioni")
@@ -34,6 +36,9 @@ def _check_options(meta: dict) -> None:
         ids.append(str(opt["id"]))
     if len(set(ids)) != len(ids):
         raise _fail("SCHEMA_INVALID", "Campo 'options': id duplicati")
+    if meta["kind"] == "approval" and REJECT not in ids:
+        raise _fail("SCHEMA_INVALID",
+                    f"Campo 'options': manca l'opzione di rifiuto con `id: {REJECT}`")
     rec = meta.get("recommendation")
     if rec is None or str(rec) not in ids:
         raise _fail("SCHEMA_INVALID", f"Campo 'recommendation': deve essere uno tra {ids}")
@@ -66,9 +71,7 @@ def create(root: Path, phase: str, kind: str, message_file: Path,
     problems = validate_entry(meta, root)
     if problems:
         raise _fail("SCHEMA_INVALID", "; ".join(d.message for d in problems))
-    if kind == "approval":
-        _check_options(meta)
-    elif meta["options"] is not None:
+    if kind == "approval" or meta["options"] is not None:
         _check_options(meta)
     apr_id = next_id("APR", root)
     meta["id"] = apr_id
@@ -127,8 +130,20 @@ def pending(root: Path) -> list[dict]:
 def is_approved(root: Path, phase: str) -> bool:
     """Esiste un'approvazione (kind approval) della fase con risposta diversa da 'reject'."""
     return any(m.get("kind") == "approval" and m.get("phase") == phase
-               and m.get("answer") is not None and m.get("answer") != "reject"
+               and m.get("answer") is not None and m.get("answer") != REJECT
                for m in _all(root))
+
+
+def require_approved(root: Path, approval_id: str) -> None:
+    """Solleva se `approval_id` non è un'approvazione dell'utente (kind approval) con risposta
+    diversa dal rifiuto."""
+    meta, _ = _read(_path(root, approval_id))
+    if meta.get("kind") != "approval":
+        raise _fail("APPROVAL_NOT_FOUND", f"{approval_id} non è un'approvazione (kind approval)")
+    if meta.get("answer") is None:
+        raise _fail("APPROVAL_PENDING", f"{approval_id} è in attesa di risposta")
+    if meta["answer"] == REJECT:
+        raise _fail("APPROVAL_NEGATIVE", f"{approval_id}: l'utente ha respinto la richiesta")
 
 
 def latest(root: Path, phase: str, kind: str = "approval",

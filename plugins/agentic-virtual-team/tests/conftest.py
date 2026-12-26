@@ -49,3 +49,17 @@ def run_script():
         return proc.returncode, data
 
     return _run
+
+
+@pytest.fixture
+def local_parameter(project_root):
+    """Set a calibrated parameter only in the `local` section, with `local` as the active profile."""
+
+    def _set(name, value):
+        from avt.paths import area_path
+        (area_path(project_root, "config", create=True) / "project.yaml").write_text(
+            "schema_version: 1\nprofile: local\n", encoding="utf-8")
+        (area_path(project_root, "calibrazione", create=True) / "parametri.yaml").write_text(
+            f"profiles:\n  local:\n    {name}: {{value: {value}}}\n", encoding="utf-8")
+
+    return _set

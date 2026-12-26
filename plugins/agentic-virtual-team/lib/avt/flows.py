@@ -24,7 +24,7 @@ RUNTIME_FACTS = ("wave", "smoke_tests_requested", "architecture_changed",
 # Chiavi di primo livello di project.yaml (00 §9): un percorso `when` è valido se parte da una di queste.
 PROJECT_KEYS = ("schema_version", "name", "language", "profile", "stack", "checks",
                 "environments", "dast_allowlist", "mcp", "plugins", "local_models",
-                "hybrid", "user_approvals")
+                "hybrid", "user_approvals", "tools")
 
 GATES = ("approval", "notification", "wave_exit", "none")
 PHASE_KEYS = {"id", "lead", "steps", "gate", "gate_when", "per_wave"}
@@ -171,12 +171,27 @@ def _parse_phase(path: Path, where: str, raw) -> dict:
             "gate_when": gate_when, "steps": steps}
 
 
+def _profiles_path(root: Path) -> Path:
+    return paths.area_path(root, "config") / "profiles.yaml"
+
+
 def load_profiles(root: Path) -> dict:
     """Legge config/profiles.yaml e lo normalizza: {flusso: {"phases": [...]}}."""
-    path = paths.area_path(root, "config") / "profiles.yaml"
+    path = _profiles_path(root)
     if not path.is_file():
         raise AvtError("CONFIG_MISSING", f"File di configurazione mancante: {path}",
                        status="not_run")
+    return _parse_profiles(path)
+
+
+def phase_ids(root: Path) -> set[str]:
+    """ID delle fasi di tutti i flussi: profili del progetto, o il modello del plugin se mancano."""
+    path = _profiles_path(root)
+    profiles = _parse_profiles(path if path.is_file() else TEMPLATES_DIR / "profiles.yaml")
+    return {phase["id"] for flow in profiles.values() for phase in flow["phases"]}
+
+
+def _parse_profiles(path: Path) -> dict:
     data = config.load_yaml(path)
     flows_raw = data.get("flows")
     if not isinstance(flows_raw, dict):

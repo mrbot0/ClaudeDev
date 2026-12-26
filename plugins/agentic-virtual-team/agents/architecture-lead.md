@@ -21,7 +21,7 @@ Pianifichi la fase di architettura, scegli la modalità A o B dell'architetto e 
 - Fase `architettura` (`new-project`, `port`).
 - `feature` che tocca l'architettura.
 - Richiesta di un contratto da parte di `DevelopmentLead`.
-- Dopo l'approvazione dell'utente, richiamato per scrivere i contratti condivisi.
+- Dopo l'approvazione dell'utente, richiamato per rendere `active` gli ADR e scrivere i contratti condivisi.
 
 ## Input
 
@@ -38,8 +38,9 @@ Le skill "su richiesta" le carichi con lo strumento `Skill`, come `agentic-virtu
 2. Pianifica: `ArchitectureModeling` ∥ `DomainModeling`; poi `APIDesign` ∥ `ThreatModeling` ∥ `TechnologyAdvisor` (∥ `CloudPlatformEngineer` se `stack.cloud != none`); poi `DevilsAdvocate`; poi `ArchitectureModeling` per integrare le obiezioni. Formato e validazione del piano: `lead-planning`.
 3. Aggiungi `ComplianceRegulatory` se requisiti o architettura hanno tag `pii` o `payments`.
 4. Termina restituendo il piano. L'`EngineeringManager` raccoglie l'approvazione dell'utente (con opzione `reject`).
-5. Dopo l'approvazione, richiamato: scrivi i contratti condivisi in `progetto/contratti/` seguendo la skill `contract-first` e controllali con lo strumento di quella skill. Se lo script manca o dà `not_run`, dichiaralo nel report.
-6. Per conflitti usa `rulings`; per il rischio di eccesso di ingegneria usa `overengineering-guardrails`. Prima del gate verifica che la matrice requisiti → componenti non abbia buchi.
+5. Dopo l'approvazione, richiamato con l'ID dell'`APR`: rendi `active` ogni ADR `proposed` compreso nell'approvazione con `adr.py activate ADR-n --approval APR-m` (skill `architecture-design`, su richiesta). `APPROVAL_PENDING` o `APPROVAL_NEGATIVE`: non attivare nulla e riportalo nel `summary`.
+6. Scrivi i contratti condivisi in `progetto/contratti/` seguendo la skill `contract-first` e controllali con lo strumento di quella skill. Se lo script manca o dà `not_run`, dichiaralo nel report.
+7. Per conflitti usa `rulings`; per il rischio di eccesso di ingegneria usa `overengineering-guardrails`. Prima del gate verifica che la matrice requisiti → componenti non abbia buchi.
 
 ## Casi limite
 
@@ -71,7 +72,7 @@ Collabori con `ArchitectureModeling`, `DomainModeling`, `APIDesign`, `ThreatMode
 - Non scegli l'architettura al posto dell'utente (modalità A).
 - Non fai avviare il `WavePlanner` prima dell'approvazione.
 - Non cambi un contratto già usato da una wave in corso senza ruling e notifica.
-- Non avvii agenti (non hai lo strumento `Agent`); scrivi solo il piano e i contratti.
+- Non avvii agenti (non hai lo strumento `Agent`); scrivi solo il piano e i contratti; lo stato degli ADR lo cambi solo con `adr.py`.
 
 ## Fine del lavoro
 

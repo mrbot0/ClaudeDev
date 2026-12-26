@@ -2,7 +2,8 @@
 import re
 from pathlib import Path
 
-from avt import agents, clock, config, repoindex, scheduler, sources, waves
+from avt import (agents, approvals, clock, config, flows, ledger, repoindex, scheduler, sources,
+                 waves)
 from avt.entries import find_entry, read_entry, validate_entry, write_entry
 from avt.errors import AvtError
 from avt.ids import next_id
@@ -24,7 +25,7 @@ AUTHOR = "ContextKnowledge"
 _FENCE = re.compile(r"^(`{3,}|~{3,})")
 # `\d` di proposito (T8): una decisione con cifre non ASCII risulta inesistente, non ignorata
 _DECISION_REF = re.compile(r"\b(?:DEC|RUL|ADR)-\d{4,}\b")
-_TASK_ID = re.compile(r"^(W\d{2,})-T\d{2,}$", re.ASCII)
+_TASK_ID = re.compile(r"(W\d{2,})-T\d{2,}", re.ASCII)
 _BUILT_FROM_KEYS = ("sources", "decisions", "adr", "contracts")
 _CONTROL = re.compile("[" + "".join(map(chr, [*range(0x20), *range(0x7f, 0xa0), 0x2028, 0x2029])) + "]+")
 MAX_CONTRACT_BYTES = 1024 * 1024
@@ -288,11 +289,15 @@ def slice_cap(root: Path, max_tokens: int | None) -> int:
 
 
 def _task_files(root: Path, task: str | None) -> list[str]:
+    """File del task di wave; un lavoro di wave (`Wnn-<nome>`) o una fase non ne ha di propri."""
     if not task:
         return []
-    m = _TASK_ID.match(task)
+    m = _TASK_ID.fullmatch(task)
     if not m:
-        raise AvtError("ARGS_INVALID", f"--task deve essere un task di wave (Wnn-Tnn): {task!r}")
+        if ledger.is_task_id(task) or task in approvals.PHASES or task in flows.phase_ids(root):
+            return []
+        raise AvtError("ARGS_INVALID", f"--task deve essere un task di wave (Wnn-Tnn), un lavoro "
+                       f"di wave (Wnn-<nome>) o l'ID di una fase: {task!r}")
     wave = waves.parse_wave(waves.find_wave(root, m.group(1)))
     if task not in wave.tasks:
         raise AvtError("TASK_NOT_FOUND", f"Il task {task} non è nella wave {m.group(1)}",

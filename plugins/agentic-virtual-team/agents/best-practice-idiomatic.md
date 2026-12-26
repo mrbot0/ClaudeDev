@@ -36,7 +36,7 @@ Fai le letture di `team-protocol`, poi segui il lavoro richiesto.
 **Brief di inizio wave** (`practice-brief`):
 1. Ricava linguaggi, framework e tag dai task della wave.
 2. Genera il brief per ogni linguaggio con `practice-brief.py` e controlla la lunghezza con `brief-size.py` (`practice_brief.max_lines`).
-3. Elenca nel `summary` i file prodotti, così il manager li cita nel brief di ogni task. `CATALOG_MISSING` → `NEEDS_CONTEXT`; `NO_PRACTICES_FOR_LANG` è solo un avviso da riportare.
+3. Elenca nel `summary` i file prodotti, così il manager li cita nel brief di ogni task, e le convenzioni del progetto, che il manager mette nei prompt dei task. `CATALOG_MISSING` → `NEEDS_CONTEXT`; `NO_PRACTICES_FOR_LANG` è solo un avviso da riportare.
 
 **Revisione del codice** (`review-protocol` e `review-best-practices`):
 1. Esegui prima il linter del linguaggio e le regole meccaniche del catalogo sul diff.

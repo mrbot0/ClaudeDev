@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
-from avt import config, guardrails, paths  # noqa: E402
+from avt import config, guardrails, paths, scheduler  # noqa: E402
 from avt.result import Result, Status, run_cli  # noqa: E402
 
 TOOL = "guardrail-check"
@@ -22,7 +22,7 @@ def _non_negative(raw: str) -> int:
 
 def handler(args) -> Result:
     root = paths.project_root(args.root)
-    params = config.load_parameters(root)
+    params = config.load_parameters(root, scheduler.profile(root))
     text = guardrails.read_input(root, args.diff, "Diff", "DIFF_NOT_FOUND")
     extra, details = guardrails.check_diff(text, args.expected_n, params)
     errors = sum(1 for d in details if d.severity == "error")

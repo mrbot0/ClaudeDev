@@ -143,3 +143,11 @@ def test_read_entry_hostile_is_schema_invalid(tmp_path, data):
     with pytest.raises(AvtError) as exc:
         read_entry(p)
     assert exc.value.code == "SCHEMA_INVALID"
+
+
+def test_finding_without_line_only_for_design_categories():
+    assert validate_entry({**FND, "line": None, "category": "api-design"}) == []
+    for change in ({"category": "injection"}, {"category": None}, {}):
+        details = validate_entry({**FND, "line": None, **change})
+        assert [(d.code, d.where) for d in details] == [("SCHEMA_INVALID", "line")]
+    assert validate_entry({**FND, "line": 0, "category": "api-design"})[0].where == "line"

@@ -36,8 +36,8 @@ La skill `calibration` √® "su richiesta" ma non fa ancora parte del nucleo: sar√
 
 Segui la skill `team-evaluation`.
 
-1. Calcola le metriche per agente e per modello dal periodo richiesto.
-2. Attribuisci i difetti sfuggiti all'agente che avrebbe dovuto vederli.
+1. Attribuisci i difetti sfuggiti all'agente che avrebbe dovuto vederli e registrali (`attribute-escapes.py --record`).
+2. Calcola le metriche per agente e per modello dal periodo richiesto.
 3. Confronta le metriche con le soglie di anomalia configurate.
 4. Prepara le anomalie per `LessonsLearned`, tramite il manager.
 

@@ -321,7 +321,7 @@ Script:
 |---|---|---|---|
 | `trace-matrix.py` | `--requirements R --model M` | `matrix` (requisito → componenti), `uncovered`, `orphans` | `REQ_UNCOVERED`, `COMPONENT_ORPHAN`, `UNDEFINED_ID` (avviso), più i codici di `arch-model-validate.py` |
 | `arch-model-validate.py` | `<modello.mmd o .dsl>` | `format`, numero di `elements` e `relations` | `PARSE_ERROR`, `ELEMENT_UNDEFINED`, `ELEMENT_DUPLICATE`, `MODEL_NOT_FOUND`, `MODEL_UNREADABLE` |
-| `adr.py` | `new --title T [--requirements ID,ID]` · `list` · `supersede ADR-n --by ADR-m` | ADR creato, elencati o aggiornati | `ADR_NOT_FOUND`, `ADR_ACTIVE_IMMUTABLE`, `ADR_ALREADY_SUPERSEDED`, `ADR_UNREADABLE` (avviso in `list`, `error` in `supersede`), `ARGS_INVALID` |
+| `adr.py` | `new --title T [--requirements ID,ID]` · `list` · `activate ADR-n --approval APR-m` · `supersede ADR-n --by ADR-m` | ADR creato, elencati o aggiornati | `ADR_NOT_FOUND`, `APPROVAL_NOT_FOUND`, `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `ADR_ACTIVE_IMMUTABLE`, `ADR_ALREADY_SUPERSEDED`, `ADR_UNREADABLE` (avviso in `list`, `error` in `activate` e `supersede`), `ARGS_INVALID` |
 | `options-score.py` | `--options alternative.yaml --weights pesi.yaml` | `scores` (punteggio e contributo di ogni criterio), `best` | `WEIGHTS_NOT_NORMALIZED`, `RATING_WITHOUT_REASON`, `RATING_INVALID`, `RATING_MISSING`, `RATING_UNWEIGHTED` (avviso), `INPUT_NOT_FOUND`, `INPUT_INVALID` |
 
 I codici comuni e i tetti sulle dimensioni sono nel file 00, sezione 7. Gli avvisi non cambiano lo stato.
@@ -342,7 +342,7 @@ I codici comuni e i tetti sulle dimensioni sono nel file 00, sezione 7. Gli avvi
 
 **ADR** (`adr.py`, formato nel file 00, sezione 3.12):
 - `new` crea l'ADR `proposed` con le quattro sezioni vuote; il titolo sta su una riga e `--requirements` accetta solo ID nel formato.
-- Dopo l'approvazione dell'utente `ArchitectureLead` lo rende `active`: nessun comando di `adr.py` lo fa. Da quel momento non si modifica.
+- Dopo l'approvazione dell'utente `ArchitectureLead` lo rende `active` con `adr.py activate`, che accetta solo un ADR `proposed` e una `APR` di tipo `approval` con risposta diversa da `reject`, e ne scrive l'ID in `user_approved`. Lo script non controlla la fase della `APR`: `ArchitectureLead` passa quella che riguarda l'architettura. Da quel momento l'ADR non si modifica.
 - `supersede` richiede che `ADR-m` sia ancora `proposed` (altrimenti `ADR_ACTIVE_IMMUTABLE`) e che `ADR-n` non sia già `superseded` (`ADR_ALREADY_SUPERSEDED`). `ADR-n` diventa `superseded` con `superseded_by`, `ADR-m` riceve `supersedes`; se la seconda scrittura fallisce la prima si annulla.
 - `list` ordina per ID; un file illeggibile, un collegamento o un nome con cifre non ASCII è un avviso e l'elenco continua.
 
@@ -397,17 +397,19 @@ Lo stato è `fail` con almeno un `LINT_ERROR` o `EXAMPLE_MISSING`.
 | `REQUEST_BODY_REQUIRED` | corpo della richiesta diventato obbligatorio |
 | `REQUEST_PROPERTY_REQUIRED_ADDED` | proprietà della richiesta diventata obbligatoria |
 | `RESPONSE_REMOVED`, `RESPONSE_PROPERTY_REMOVED` | risposta `2xx`, o una sua proprietà, tolta |
-| `TYPE_CHANGED` | tipo di un parametro o di una proprietà cambiato |
+| `REQUEST_MEDIA_REMOVED`, `RESPONSE_MEDIA_REMOVED` | tipo di contenuto non più accettato nella richiesta, o non più offerto da una risposta `2xx`; un corpo della richiesta tolto si segnala così |
+| `REQUEST_ENUM_VALUE_REMOVED` | valore di `enum` che la richiesta o un parametro non accetta più |
+| `TYPE_CHANGED` | tipo di un parametro o di una proprietà cambiato, anche scritto come lista: nella richiesta conta un tipo tolto, nella risposta uno aggiunto; `nullable: true` vale `null` |
 | `SCHEMA_CHANGED` | l'operazione usa uno schema condiviso che ha modifiche incompatibili |
 
 - Un cambio dentro uno schema condiviso (raggiunto con un `$ref` locale) si segnala una volta sola sullo schema; ogni operazione che lo usa riceve `SCHEMA_CHANGED`.
-- Gli schemi `allOf` si uniscono. Le regole interne **non** rilevano: `oneOf`/`anyOf`, valori di `enum`, tipi scritti come lista, tipi di contenuto o corpo della richiesta tolti, requisiti di sicurezza. Questi cambi li controlla `APIDesign` a mano, oppure oasdiff.
+- Gli schemi `allOf` si uniscono. Le regole interne **non** rilevano: `oneOf`/`anyOf`, `enum` delle risposte o con valori non scalari, requisiti di sicurezza. Questi cambi li controlla `APIDesign` a mano, oppure oasdiff.
 - L'elenco si ferma a 1000 voci; `changes_total` è il numero vero.
 
 **Regole di `api-trace.py`**
 - Un'operazione cita i requisiti in `x-requirements` (lista di ID) oppure con l'ID in `summary` o `description`; senza ID è `ENDPOINT_WITHOUT_REQ`.
 - `REQ_WITHOUT_ENDPOINT`: un requisito non `rimosso` il cui campo `Interfaccia` (file 00, sezione 4) contiene `API` e che nessuna operazione cita. Senza il campo il requisito non si controlla.
-- `UNDEFINED_ID`: ID citato e non definito nel documento, segnalato una volta. `x-requirements` di forma sbagliata è un avviso `CONTRACT_INVALID`.
+- `UNDEFINED_ID`: ID citato e non definito nel documento, o `rimosso`, segnalato una volta. `x-requirements` di forma sbagliata è un avviso `CONTRACT_INVALID`.
 - Oltre 1000 operazioni, errori o avvisi l'elenco si taglia e `TRACE_TRUNCATED` riporta i totali.
 
 ### 3.4 `threat-modeling`

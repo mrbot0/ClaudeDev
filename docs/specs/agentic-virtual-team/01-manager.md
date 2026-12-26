@@ -577,7 +577,7 @@ Script `approval.py`:
 
 - `create` lo esegue `ProjectReporter`, che restituisce l'ID nel `summary`; `record` lo esegue solo l'`EngineeringManager`, quando l'utente ha risposto.
 - Un'approvazione ha domanda, almeno 2 opzioni con ID diversi e conseguenze, e una raccomandazione che è l'ID di un'opzione. In una notifica le opzioni sono facoltative.
-- Ogni approvazione contiene l'opzione `reject`. `create` non la controlla: la verifica `report-check.py` (file 02, 4.9), che va eseguito prima.
+- Ogni approvazione contiene l'opzione `reject`: se manca, `create` dà `SCHEMA_INVALID`. `report-check.py` (file 02, 4.9) la controlla già nel messaggio e va eseguito prima.
 - Una risposta registrata non si cambia: dopo un `reject` si emette una nuova `APR`.
 
 ### 3.6 `requirements-gate`

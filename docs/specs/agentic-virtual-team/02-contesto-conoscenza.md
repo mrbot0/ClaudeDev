@@ -577,12 +577,12 @@ Script:
 |---|---|---|---|
 | `repo-index.py` | `build [--paths P] [--incremental]` | `contesto/indice-codice.json`: file, impronte, simboli, import, grafo delle dipendenze | `PARSER_MISSING`, `PARSE_ERROR`, `FILE_TOO_LARGE`, `FILE_UNREADABLE`, `SYMLINK_SKIPPED` (avvisi), `PATH_OUTSIDE_ROOT`, `PATH_NOT_FOUND` |
 | `pack-build.py` | `build --version N` | pacchetto `CTX-nnnn` dalla bozza `bozza-v<N>.md` (file 00, 3.7) | `DRAFT_MISSING`, `DRAFT_INVALID`, `SECTION_MISSING`, `SOURCE_MISSING`, `DECISION_NOT_ACTIVE`, `VERSION_INVALID`, `PACK_INVALID`, `INDEX_MISSING` e `CONTRACT_TOO_LARGE` (avvisi) |
-| `slice.py` | `--agent A [--task Wnn-Tnn] [--max-tokens N]` | fetta (non salvata): `context_version`, `tokens`, `included`, `omitted`, `slice` | `SLICE_TOO_LARGE`, `CONTEXT_MISSING` (`not_run`), `TASK_NOT_FOUND`, `MAX_TOKENS_INVALID` |
+| `slice.py` | `--agent A [--task T] [--max-tokens N]` | fetta (non salvata): `context_version`, `tokens`, `included`, `omitted`, `slice` | `SLICE_TOO_LARGE`, `CONTEXT_MISSING` (`not_run`), `TASK_NOT_FOUND`, `MAX_TOKENS_INVALID` |
 | `delta.py` | `N-1 N` | `added`, `removed`, `changed_sections`, `affected_agents` | `PACK_NOT_FOUND` |
 
 **Indice.** Python si analizza con `ast`, JavaScript e TypeScript con espressioni regolari; per gli altri linguaggi l'indice ha solo l'elenco dei file (`PARSER_MISSING`), e il pacchetto lo dichiara. Un file oltre 2 MB è solo elencato. `--incremental` rianalizza i file con impronta cambiata; `--paths` senza `--incremental` sostituisce l'intero indice.
 
-**Fetta.** I blocchi entrano interi in quest'ordine: `Contratti`, `Decisioni approvate`, `Vincoli`, `Indice del codice` (con i file del task e i loro vicini di un livello), `Glossario`, `Sintesi del progetto`, `Domande aperte`, `Contraddizioni`. Al primo blocco che supera il tetto (`context.slice_max_tokens.default`, token = caratteri / 4) ci si ferma: quel blocco e i successivi vanno in `omitted`. `SLICE_TOO_LARGE`: contratti e decisioni da soli superano il tetto, quindi il task va diviso. `--task` accetta solo un task di wave `Wnn-Tnn`; per i passi di fase si omette.
+**Fetta.** I blocchi entrano interi in quest'ordine: `Contratti`, `Decisioni approvate`, `Vincoli`, `Indice del codice` (con i file del task e i loro vicini di un livello), `Glossario`, `Sintesi del progetto`, `Domande aperte`, `Contraddizioni`. Al primo blocco che supera il tetto (`context.slice_max_tokens.default`, token = caratteri / 4) ci si ferma: quel blocco e i successivi vanno in `omitted`. `SLICE_TOO_LARGE`: contratti e decisioni da soli superano il tetto, quindi il task va diviso. `--task` accetta un task di wave (`Wnn-Tnn`: aggiunge i file del task e i loro vicini), un lavoro di wave (`Wnn-<nome>`) o l'ID di una fase; con gli ultimi due la fetta non ha file specifici. Un'altra forma dà `ARGS_INVALID`.
 
 ### 4.3 `document-ingestion`
 
@@ -706,11 +706,11 @@ Script:
 | Script | Comando | Codici |
 |---|---|---|
 | `metrics.py` | `[--wave W] [--flow F]` | `NO_ESCAPE_DATA` (avviso), `MSEL_NOT_FOUND` (avviso), `FLOW_MISMATCH`, `INPUT_INVALID` |
-| `attribute-escapes.py` | `--defects F` | `UNATTRIBUTED` (avviso: difetto senza agente responsabile chiaro), `INPUT_INVALID` |
+| `attribute-escapes.py` | `--defects F [--record]` | `UNATTRIBUTED` (avviso: difetto senza agente responsabile chiaro), `INPUT_INVALID` |
 
 - `metrics.py` restituisce `by_agent`, `by_model` e `tasks`. Un rapporto senza denominatore vale `null`: non misurabile, non zero. Eccezione: `false_positive_rate` vale `0.0` se il revisore non ha rilievi.
-- `attribute-escapes.py` legge una lista JSON di difetti con i `files` toccati: attribuisce il difetto all'ultimo task che ha dichiarato quei file e ai revisori previsti dalla tabella. Non scrive nulla: l'uscita va salvata in `stato/difetti-attribuiti.json`, da cui `metrics.py` legge i difetti sfuggiti; senza il file dà `NO_ESCAPE_DATA`.
-- `TeamEvaluator` non ha `Write`: riporta l'uscita nel `summary` e il file lo salva la sessione principale.
+- `attribute-escapes.py` legge una lista JSON di difetti con i `files` toccati: attribuisce il difetto all'ultimo task che ha dichiarato quei file e ai revisori previsti dalla tabella. Con `--record` salva le attribuzioni in `stato/difetti-attribuiti.json` (quelle di un difetto già presente si sostituiscono), da cui `metrics.py` legge i difetti sfuggiti; senza il file dà `NO_ESCAPE_DATA`.
+- `TeamEvaluator` non ha `Write`: usa `--record` e riporta l'esito nel `summary`.
 
 `calibration` (non ancora disponibile nel nucleo) — sezioni: ciclo della sezione 13.6 del documento principale; cosa entra da solo e cosa va all'utente; come spiegare una proposta.
 

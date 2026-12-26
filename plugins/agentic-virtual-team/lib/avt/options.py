@@ -14,6 +14,37 @@ WEIGHT_TOLERANCE = 0.001
 _CONTAINERS = (dict, list, tuple)
 
 
+class TooManyNodes(yaml.YAMLError):
+    """Le chiavi di fusione (`<<`) copiano piu di `MAX_NODES` coppie."""
+
+
+class _Loader(yaml.SafeLoader):
+    """`SafeLoader` con un tetto alle coppie delle mappe: `<<` copia quelle della mappa riferita,
+    e una cascata di alias le moltiplica prima che `count_nodes` possa contarle."""
+
+    def __init__(self, stream):
+        super().__init__(stream)
+        self._pairs = 0
+
+    def flatten_mapping(self, node):
+        super().flatten_mapping(node)
+        self._pairs += len(node.value)
+        if self._pairs > MAX_NODES:
+            raise TooManyNodes(f"oltre {MAX_NODES} coppie nelle mappe")
+
+
+# errori di `parse` su un testo non valido: PyYAML lascia uscire anche quelli di un valore che non
+# corrisponde al suo tag (`!!int ""`, `!!bool x`, `!!timestamp x`) o e fuori scala (OverflowError)
+PARSE_ERRORS = (yaml.YAMLError, RecursionError, ValueError, LookupError, AttributeError, TypeError,
+                ArithmeticError)
+
+
+def parse(data: str | bytes):
+    """Il valore YAML (o JSON) di `data`, senza controllarne la forma: solleva `PARSE_ERRORS`. I
+    byte si decodificano dal BOM (UTF-8 o UTF-16; UTF-8 se manca)."""
+    return yaml.load(data, Loader=_Loader)  # sottoclasse di SafeLoader
+
+
 def _children(node):
     if isinstance(node, dict):
         for key, value in node.items():
@@ -87,8 +118,12 @@ def load_yaml(root: Path, arg: str) -> dict:
 def parse_yaml_map(text: str, label: str) -> dict:
     """Il testo YAML di `label` come mappa, con gli stessi controlli di `load_yaml`."""
     try:
-        data = yaml.safe_load(text)
-    except (yaml.YAMLError, RecursionError, ValueError) as exc:
+        data = parse(text)
+    except TooManyNodes as exc:
+        raise AvtError("INPUT_TOO_LARGE",
+                       f"{label}: {exc} (alias a cascata?): non viene elaborato",
+                       status="fail") from exc
+    except PARSE_ERRORS as exc:
         raise AvtError("INPUT_INVALID", f"YAML non valido in {label}: {exc}", status="fail") from exc
     if not isinstance(data, dict):
         raise AvtError("INPUT_INVALID", f"{label}: la radice deve essere una mappa", status="fail")

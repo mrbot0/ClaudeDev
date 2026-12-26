@@ -128,7 +128,7 @@ Mostra gli agenti attivi, la coda, i posti liberi e i limiti. Se `next` restitui
 | `scheduler.py done --agent A --task T --status S` | sposta in `done`, sblocca i dipendenti | `NOT_ACTIVE`, `STATE_LOCKED` |
 | `scheduler.py cancel --agent A --task T --reason S` | toglie dalla coda, registra in `cancelled` | `DEPENDENTS_BLOCKED` (avviso) |
 | `scheduler.py status` | coda, attivi, posti liberi, limiti | n/d |
-| `model-select.py select --agent A --task T --task-type K [--fix-round N --previous-model M] [--hint +1/-1 --hint-reason S]` | voce `MSEL` completa, scritta in `stato/modelli/` | `TASK_TYPE_NOT_ALLOWED`, `RANGE_VIOLATION`, `SIGNAL_UNAVAILABLE` |
-| `model-select.py explain --id MSEL-n` | spiegazione leggibile della scelta | n/d |
+| `model-select.py select --agent A --task T --task-type K [--fix-round N --previous-model M] [--hint +1/-1 --hint-reason S]` | voce `MSEL` completa, scritta in `stato/modelli/` | `TASK_TYPE_NOT_ALLOWED`, `UNKNOWN_AGENT`, `ARGS_INVALID`, `CONFIG_INVALID` |
+| `model-select.py explain --id MSEL-n` | spiegazione leggibile della scelta | `MSEL_NOT_FOUND` |
 
-`SIGNAL_UNAVAILABLE` è un avviso: il segnale mancante vale 0 e va dichiarato. L'uscita è un solo JSON; `status` `pass` (0), `fail` (1), `error` (2), `not_run` (3): solo `pass` vale come riuscito.
+Un segnale mancante non dà un codice: vale 0 e compare in `missing_signals` della voce `MSEL`; dichiaralo. Il modello scelto resta sempre nella gamma dell'agente. L'uscita è un solo JSON; `status` `pass` (0), `fail` (1), `error` (2), `not_run` (3): solo `pass` vale come riuscito.
