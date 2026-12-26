@@ -649,8 +649,8 @@ La wave si chiude solo se:
 - il file di wave è valido, ha almeno un task e ogni task ha `complete` nel registro;
 - i test sono verdi e nessun rilievo bloccante (file 00, 3.9) è aperto;
 - ogni requisito della wave e dei suoi task è citato in almeno un file di test;
-- ogni strumento di `checks.level3` di `project.yaml` ha un risultato valido (file 00, 5.6), scritto da `run-checks.py run --level 3 --wave W` (file 05) **dopo** l'ultimo `complete`. Con `checks.level3` vuoto la wave non passa;
-- dopo l'ultimo `complete` sono stati eseguiti `DependencyManager`, `SecuritySAST` e `TestingRegression` su `<W>-post-code` e `RefactoringSynthesizer` su `<W>-review`, oppure c'è un ruling di salto per la fase `sviluppo` (4.6).
+- ogni strumento di `checks.level3` di `project.yaml` ha un risultato valido (file 00, 5.6), scritto da `run-checks.py run --level 3 --wave W` (file 05) **dopo** l'ultimo `complete` dei task. Con `checks.level3` vuoto la wave non passa;
+- dopo l'ultimo `complete` dei task sono stati eseguiti `DependencyManager`, `SecuritySAST` e `TestingRegression` su `<W>-post-code` e `RefactoringSynthesizer` su `<W>-review`, oppure c'è un ruling di salto per la fase `sviluppo` (4.6).
 
 ### 3.11 `release-gate`
 

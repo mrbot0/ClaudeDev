@@ -601,7 +601,7 @@ Script:
 
 **Limiti.** Un file: 50 MB. Un documento Office: 100 MB di XML estratto; una parte XML con DTD o entità è rifiutata (`UNSAFE_XML`). Il corpo di una fonte ha tetti di colonne, celle e testo: oltre dà `TRUNCATED` e la parte troncata non conta come estratta. Archivi ZIP: 200 file, 100 MB estratti, profondità 2; sono rifiutati i membri con percorso assoluto, con `..` o che sono collegamenti (`ARCHIVE_LIMIT`).
 
-**Completezza.** Una pagina, un foglio o una slide è vuota sotto i 20 caratteri non spazi. `INCOMPLETE` se mancano unità estratte o se un'unità vuota non è tra `ocr_pages` o `vision_pages` della fonte; una fonte `unreadable` è sempre incompleta. L'OCR non è negli script: le pagine senza testo finiscono in `vision_pages` e le legge l'agente.
+**Completezza.** Una pagina, un foglio o una slide è vuota sotto i 20 caratteri non spazi. `INCOMPLETE` se le unità non estratte sono più di quelle segnate in `ocr_pages` e `vision_pages`, o se un'unità vuota non è tra `ocr_pages` o `vision_pages` della fonte; una fonte `unreadable` è sempre incompleta. L'OCR non è negli script: le pagine senza testo finiscono in `vision_pages` e le legge l'agente.
 
 ### 4.4 `document-synthesis`
 
@@ -708,7 +708,7 @@ Script:
 | `metrics.py` | `[--wave W] [--flow F]` | `NO_ESCAPE_DATA` (avviso), `MSEL_NOT_FOUND` (avviso), `FLOW_MISMATCH`, `INPUT_INVALID` |
 | `attribute-escapes.py` | `--defects F` | `UNATTRIBUTED` (avviso: difetto senza agente responsabile chiaro), `INPUT_INVALID` |
 
-- `metrics.py` restituisce `by_agent`, `by_model` e `tasks`. Un rapporto senza denominatore vale `null`: non misurabile, non zero.
+- `metrics.py` restituisce `by_agent`, `by_model` e `tasks`. Un rapporto senza denominatore vale `null`: non misurabile, non zero. Eccezione: `false_positive_rate` vale `0.0` se il revisore non ha rilievi.
 - `attribute-escapes.py` legge una lista JSON di difetti con i `files` toccati: attribuisce il difetto all'ultimo task che ha dichiarato quei file e ai revisori previsti dalla tabella. Non scrive nulla: l'uscita va salvata in `stato/difetti-attribuiti.json`, da cui `metrics.py` legge i difetti sfuggiti; senza il file dà `NO_ESCAPE_DATA`.
 - `TeamEvaluator` non ha `Write`: riporta l'uscita nel `summary` e il file lo salva la sessione principale.
 

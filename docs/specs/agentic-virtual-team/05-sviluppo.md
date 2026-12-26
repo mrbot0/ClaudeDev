@@ -281,7 +281,7 @@ Regole comuni a tutti i livelli:
 - Gli strumenti sono quelli di `checks` in `project.yaml` (00 §9): nomi noti o comandi propri `{name, command}`.
 - L'esito complessivo è il peggiore, in quest'ordine: `fail`, `error`, `not_run`, `pass`. Uno strumento mancante non è mai un `pass`.
 - Il tempo massimo è uno solo per tutta la chiamata: 25 secondi al livello 1, 300 al livello 2, 1800 ai livelli 3 e 4. La variabile `AVT_CHECK_TIMEOUT_S` lo cambia.
-- Gli strumenti girano uno dopo l'altro, nella radice del progetto, senza shell e senza cache (13.2 del documento principale).
+- Gli strumenti girano uno dopo l'altro, senza shell e senza cache (13.2 del documento principale), di norma nella radice del progetto; `zap-baseline`, `semgrep` e `gitleaks` in una cartella temporanea, il livello 1 nella cartella corrente.
 - Il livello 1 lavora in sola verifica: formatter e linter non riscrivono mai il file.
 
 I livelli 2-4, i risultati per il gate della wave e la guardia sugli ambienti sono in 06 §6.

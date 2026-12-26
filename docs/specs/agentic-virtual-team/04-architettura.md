@@ -6,6 +6,8 @@
 
 Agenti di questo file: `ArchitectureModeling`, `DomainModeling`, `APIDesign`, `ThreatModeling`, `TechnologyAdvisor`, `DevilsAdvocate`. Coordinati da `ArchitectureLead` (file 01). `CloudPlatformEngineer` partecipa alla Fase 2 ma è descritto nel file 05 (Sviluppo).
 
+Quali agenti sono già costruiti lo dice il documento principale (15.4). Gli script delle skill degli agenti non costruiti sono progetto: non esistono ancora.
+
 ---
 
 ## 1. Principi del gruppo

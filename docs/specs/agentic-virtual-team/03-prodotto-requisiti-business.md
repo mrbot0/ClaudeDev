@@ -10,6 +10,8 @@ Agenti di questo file:
 
 Entrambi i gruppi sono coordinati da `ProductLead` (file 01).
 
+Quali agenti sono già costruiti lo dice il documento principale (15.4). Gli script delle skill degli agenti non costruiti sono progetto: non esistono ancora.
+
 ---
 
 ## 1. Principi del gruppo

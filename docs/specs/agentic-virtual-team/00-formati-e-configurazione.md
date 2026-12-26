@@ -309,13 +309,13 @@ Formato delle citazioni, ovunque si citi una fonte: `[S:SRC-nnnn <ancora>]`, es.
       "format": "pdf",
       "read_at": "2026-10-17T18:05:11+02:00",
       "status": "active",
-      "completeness": {"pages_total": 42, "pages_extracted": 42, "empty_ratio": 0.02}
+      "completeness": {"pages_total": 42, "pages_extracted": 42, "empty_ratio": null}
     }
   ]
 }
 ```
 
-`empty_ratio` è `null` finché non lo calcola il controllo di completezza.
+Nel manifest `empty_ratio` resta `null`: il valore calcolato è solo nell'uscita di `completeness.py`.
 
 ### 3.7 Pacchetto di contesto (`CTX`)
 
@@ -694,7 +694,7 @@ Lo crea `review-package.py`; il nome è `<compito>-<primi 7 caratteri di head>.p
 
 ### 5.6 Esiti degli strumenti di wave (`stato/wave/<Wnn>.tools/<strumento>.json`)
 
-Un file per ogni strumento di livello 3, nel formato 7.1 con in più `level: 3`, `wave` e `run_at` (inizio dell'esecuzione). Prima di partire ogni strumento riceve un esito `not_run` con `RUN_INCOMPLETE`: un'interruzione non lascia mai un esito vecchio valido. Il gate della wave rifiuta gli esiti senza `run_at` o precedenti all'ultimo `complete` del registro.
+Un file per ogni strumento di livello 3, nel formato 7.1 con in più `level: 3`, `wave` e `run_at` (inizio dell'esecuzione). Prima di partire ogni strumento riceve un esito `not_run` con `RUN_INCOMPLETE`: un'interruzione non lascia mai un esito vecchio valido. Il gate della wave rifiuta gli esiti senza `run_at` o precedenti all'ultimo `complete` dei task della wave (`Wnn-Tnn`); quelli di `Wnn-review` e `Wnn-post-code` non contano.
 
 ---
 
@@ -859,7 +859,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `CONFIG_INVALID` | `error` | file di configurazione illeggibile o con valori non ammessi | chi legge `config/` o i parametri |
 | `CONFIG_EXISTS` | avviso | file già presente, non sovrascritto | `flow-profile.py init` |
 | `PARAMETER_INVALID` | `error` | parametro di calibrazione inutilizzabile | script che usano una soglia di 12.2 |
-| `STATE_CORRUPT` | `error` | file di stato illeggibile; non viene mai ricreato in automatico | chi legge `stato/`, manifest, intake, ricerche |
+| `STATE_CORRUPT` | `error` | file di stato illeggibile; non viene mai ricreato in automatico (eccezioni: `flusso.json` dà `CONFIG_INVALID`, `in-lavorazione.json` dà `SCHEMA_INVALID`) | chi legge `stato/`, manifest, intake, ricerche |
 | `STATE_LOCKED` | `error` | stato bloccato da un altro processo oltre l'attesa | chi scrive uno stato condiviso |
 | `PREFIX_UNKNOWN` | `error` | prefisso di ID non previsto in 1.2 | `memory.py next-id` |
 | `AREA_UNKNOWN` | `error` o `fail` | area di memoria sconosciuta o sbagliata per il tipo | `memory.py` |
@@ -967,7 +967,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `DRIFT_NOT_CHECKED` | avviso | confronto con il piano non eseguito, con il motivo | `report-check.py` di `dev-tracking` |
 | `DRIFT_BASE_MISSING` | motivo di `DRIFT_NOT_CHECKED` | manca `base=` nel registro | `plan-drift.py` |
 | `DRIFT_COMMITS_MISSING` | motivo di `DRIFT_NOT_CHECKED` | manca `commits=` nel registro | `plan-drift.py` |
-| `NO_BUNDLE_FILES` | avviso | nessun file da misurare nella cartella di build | `bundle-size.py` |
+| `NO_BUNDLE_FILES` | avviso, `not_run` | nessun file da misurare nella cartella di build | `bundle-size.py` |
 
 **Gruppo Qualità: controlli e strumenti esterni**
 
@@ -1011,7 +1011,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 
 | Codice | Severità / stato | Significato | Chi lo emette |
 |---|---|---|---|
-| `NO_TEST_FILES` | avviso | nessun file di test da controllare | `pw-lint.py` |
+| `NO_TEST_FILES` | avviso, `not_run` | nessun file di test da controllare | `pw-lint.py` |
 | `NO_TESTS_RUN` | avviso, `not_run` | nessun test eseguito | `pw-run.py`, `pw-flaky.py` |
 | `RUN_ERROR` | rilievo | errore fuori dai singoli test | `pw-run.py`, `pw-flaky.py` |
 | `TEST_FLAKY` | avviso | test superato solo dopo una ripetizione | `pw-run.py` |
@@ -1118,18 +1118,19 @@ user_approvals:                      # punti [A] (protetti: si possono solo aggi
 
 - I linguaggi sono `python`, `typescript` e `javascript`. I controlli non riscrivono mai i file.
 - Oltre agli strumenti noti è ammessa una voce propria `{name, command}`: `command` è una lista di argomenti, mai una riga di shell (`cmd` è un sinonimo; non si usano insieme).
-- Segnaposto della voce propria: `"{file}"` al livello 1, dove è obbligatorio; `"{files}"` ai livelli 2 e 3 e `"{url}"` al livello 4, facoltativi e al massimo uno per comando. Non è mai il primo elemento.
+- Segnaposto della voce propria: `"{file}"` al livello 1, dove è obbligatorio; `"{files}"` ai livelli 2 e 3 e `"{url}"` al livello 4, facoltativi, al massimo uno per comando e mai come primo elemento.
 - `name` ha al massimo 64 caratteri tra lettere, cifre, `.`, `_` e `-`; al livello 3 è univoco, perché dà il nome al file di esito (5.6).
 - `tools.<nome>` (facoltativo, al primo livello del file) sostituisce il programma di uno strumento noto, es. `mypy: [python, -m, mypy]`.
+- Al livello 1 vale una forma più semplice: solo `command` (`cmd` dà `CONFIG_INVALID`), con `"{file}"` presente almeno una volta; `name` è un testo non vuoto qualsiasi e `tools.<nome>` non si applica. I limiti su `cmd`, nome e segnaposto valgono dal livello 2.
 - `semgrep_rules` elenca file di regole dentro il progetto; con le regole provate del catalogo sono al massimo 200 file.
 - `k6_script` è un percorso nel progetto; lo script riceve l'indirizzo nella variabile `AVT_TARGET_URL`.
 - `cosign` elenca al massimo 100 terne `{artifact, signature, key}` di percorsi nel progetto.
 - Un livello senza strumenti dà `not_run` con `NO_CHECKS_CONFIGURED`.
 
 **Bersaglio del livello 4 (`--target`)**: è il nome di una voce di `environments`. È rifiutato con `TARGET_NOT_ALLOWED` se:
-- si chiama `production` o ha lo stesso host e la stessa porta della produzione, oppure l'indirizzo della produzione non è leggibile;
+- si chiama `production` o ha lo stesso host e la stessa porta della produzione (80 e 443 valgono come una sola), oppure l'indirizzo della produzione non è leggibile;
 - schema, host e porta non compaiono in `dast_allowlist`;
-- l'indirizzo non è `http` o `https`, contiene credenziali, `\` o `%`, o ha un host non ASCII (si scrive in forma `xn--`) o un IPv4 non valido.
+- l'indirizzo non è `http` o `https`, contiene credenziali, spazi o `\`, oppure ha un host con `%`, non ASCII (si scrive in forma `xn--`) o un IPv4 non valido.
 
 Il controllo confronta gli indirizzi scritti nel file, senza interrogare il DNS.
 

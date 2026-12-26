@@ -257,7 +257,7 @@ Checklist = competenze dell'agente nella spec v4.1.0 (§4). Attivazione = righe 
 | Script | Comando | Codici |
 |---|---|---|
 | `findings.py` | `add --file rilievo.yaml` · `validate <file>` · `list --task T [--status S] [--wave W]` · `set-status --id FND-n --status S [--resolution R]` | `EVIDENCE_MISSING`, `LOCATION_MISSING`, `SEVERITY_INVALID`, `FINDING_NOT_FOUND`, `FINDING_IS_DUPLICATE`, `FINDING_SKIPPED` (avviso) |
-| `dedupe-findings.py` | `--task T` oppure `--wave W` | nessun codice proprio: restituisce le coppie trovate (`pairs`, `total`) |
+| `dedupe-findings.py` | `--task T` oppure `--wave W` | `FINDING_SKIPPED` (avviso); restituisce le coppie trovate (`pairs`, `total`) |
 
 Regole dei rilievi (formato in 00 §3.9):
 - `add` legge il YAML del rilievo da un file, anche fuori dal progetto, o dallo standard input (`--file -`). ID, tipo e data li assegna lo script: un `id` nel YAML dà `ARGS_INVALID`. Un rilievo rifiutato non scrive nulla e non consuma un ID.
@@ -277,7 +277,7 @@ Regole dei duplicati: si confrontano i rilievi `open` con lo stesso file e la st
 - **Cosa controllano.** I file aggiunti o modificati del pacchetto, letti dalla copia di lavoro e copiati in una cartella temporanea. File fuori dalla radice, collegamenti, file troppo grandi e file di configurazione degli strumenti non si copiano (`FILE_SKIPPED`).
 - **Nulla da controllare.** Se il pacchetto contiene solo file cancellati o binari l'esito è `pass` con `NO_FILES`. Se invece i file sono stati saltati per un altro motivo l'esito è `not_run`: il controllo non è stato fatto.
 - **Solo regole locali.** Semgrep usa le regole di `checks.semgrep_rules` (00 §9) e quelle del catalogo delle buone pratiche già provate (3.5). Non scarica regole dal registro in rete. Senza regole locali l'esito è `not_run` `NO_RULES`.
-- **Il codice controllato non decide le regole.** Gli adattatori ignorano le soppressioni scritte nel codice (`nosemgrep`, `gitleaks:allow`), le configurazioni degli strumenti contenute nel progetto e quelle passate dall'ambiente. Un falso positivo si chiude con un rilievo `rejected` motivato, non con un commento nel codice. In `tools.semgrep` e `tools.gitleaks` si dichiara solo il programma, senza opzioni (`CONFIG_INVALID`).
+- **Il codice controllato non decide le regole.** Gli adattatori ignorano le soppressioni scritte nel codice (`nosemgrep`, `gitleaks:allow`), le configurazioni degli strumenti contenute nel progetto e quelle passate dall'ambiente. Un falso positivo si chiude con un rilievo `rejected` motivato, non con un commento nel codice. In `tools.semgrep` e `tools.gitleaks` si dichiara solo il programma, o la forma `[<interprete>, -m, <modulo>]`, senza altre opzioni (`CONFIG_INVALID`).
 - **I segreti non si mostrano.** Il valore trovato da gitleaks non compare mai nell'uscita: solo regola, file e riga.
 - **Gravità.** Semgrep: `CRITICAL` → `critical`, `ERROR` e `HIGH` → `important`, il resto `minor`. Ogni risultato di gitleaks è `critical`.
 - I risultati sono ingressi per il revisore, che li verifica e registra quelli reali con `findings.py add`.
@@ -396,10 +396,10 @@ Un file senza test collegati o un linguaggio senza strumenti configurati non è 
 | `pytest`, `vitest` | la suite intera | `NO_TESTS_COLLECTED` (`not_run`, solo `pytest`) |
 | `semgrep`, `gitleaks` | gli adattatori di 3.4 sui file di `--files` | quelli di 3.4 |
 | `osv-scanner` | vulnerabilità note delle dipendenze (usa la rete) | `NO_PACKAGE_SOURCES` (`not_run`) |
-| `openapi-lint` | le regole di `openapi-lint.py` (file 04) su ogni contratto OpenAPI in `progetto/contratti/` | |
+| `openapi-lint` | le regole di `openapi-lint.py` (file 04) su ogni contratto OpenAPI in `progetto/contratti/` | `NO_CHECKS_CONFIGURED` (`not_run`) senza contratti: il gate resta chiuso, quindi lo strumento si elenca solo se il progetto ha contratti OpenAPI |
 
-- **File della wave.** `semgrep` e `gitleaks` guardano solo `--files`, senza i file cancellati. Senza `--files` danno `not_run` `NO_FILES` e il gate resta chiuso; per una wave che ha solo cancellato file serve un salto esplicito registrato dal responsabile.
-- **Contratti.** Un contratto si riconosce dal contenuto (chiave `openapi` di primo livello), non dal nome. Un contratto con errori, o che non è YAML/JSON valido in UTF-8, dà `CHECK_FAILED`. Una voce saltata (collegamento, file che non si può aprire) dà `error`. Una cartella oltre il limite di voci o di contratti dà `CONFIG_INVALID`: un controllo incompleto non vale come superato.
+- **File della wave.** `semgrep` e `gitleaks` guardano solo `--files`, senza i file cancellati. Senza `--files` danno `not_run` `NO_FILES` e il gate resta chiuso. Una wave che ha solo cancellato file resta quindi con `REQUIRED_TOOL_NOT_RUN`: il ruling di salto (01 §4.6) vale per gli agenti, non per gli strumenti. Il responsabile lo segnala all'utente, che decide.
+- **Contratti.** Un contratto si riconosce dal contenuto (chiave `openapi` di primo livello), non dal nome. Un contratto con errori, o che non è YAML/JSON valido in UTF-8, dà `CHECK_FAILED`. Una voce saltata (collegamento, cartella illeggibile, voce che non è un file regolare) dà `error`; un file che non si può aprire conta come contratto con errori (`CHECK_FAILED`). Una cartella oltre il limite di voci o di contratti dà `CONFIG_INVALID`: un controllo incompleto non vale come superato.
 - **Risultati per il gate.** Con `--wave W` ogni strumento scrive `stato/wave/<W>.tools/<nome>.json` con l'ora di avvio (`run_at`), anche quando l'esito è `not_run` o `error`. Prima di partire ognuno riceve un segnaposto `not_run` `RUN_INCOMPLETE`: un'esecuzione interrotta non lascia un vecchio `pass`. `wave-gate.py` (file 01) rifiuta i risultati precedenti all'ultimo task completato.
 
 ### 6.3 Livello 4 (prima del rilascio)
@@ -411,7 +411,7 @@ Un file senza test collegati o un linguaggio senza strumenti configurati non è 
 | `syft` | elenco dei componenti (SBOM) | |
 | `cosign` | verifica delle firme elencate in `checks.cosign` | `NO_CHECKS_CONFIGURED` (`not_run`) senza voci |
 
-A ogni livello un guasto dello strumento (uso sbagliato, crash, bersaglio irraggiungibile, processo interrotto da un segnale) dà `TOOL_ERROR`, non `CHECK_FAILED`: è un controllo non fatto, non un difetto del codice.
+Per `pytest`, `mypy`, `osv-scanner`, `zap-baseline`, `syft` e per gli adattatori di 3.4 un guasto riconosciuto dello strumento dà `TOOL_ERROR`, non `CHECK_FAILED`: è un controllo non fatto, non un difetto del codice. Per gli altri (`tsc`, `vitest`, `k6`, `cosign`, strumenti di livello 1, comandi propri) ogni uscita diversa da 0 dà `CHECK_FAILED`: per distinguere un guasto da un difetto si legge l'uscita dello strumento.
 
 I livelli 3 e 4 possono durare più di quanto il tool `Bash` attende: si avviano in background e si legge il JSON alla fine.
 
@@ -430,4 +430,4 @@ I livelli 3 e 4 possono durare più di quanto il tool `Bash` attende: si avviano
 - gli host che finiscono con un numero ma non sono un IPv4 valido;
 - gli host non ASCII (si scrive la forma `xn--`), con `%` o con segni diversi da lettere, cifre, `.`, `-` e `_`.
 
-Gli strumenti ricevono l'URL nella forma controllata. I nomi non si risolvono nel DNS: un secondo nome della macchina di produzione non viene riconosciuto, quindi non va dichiarato tra gli ambienti né in `dast_allowlist`.
+Gli strumenti ricevono l'URL nella forma controllata. La guardia controlla solo l'URL di `--target`: un comando proprio lo riceve con `"{url}"`, lo script di k6 con `AVT_TARGET_URL`. Un indirizzo scritto a mano nel comando o nello script non viene controllato: non va usato. I nomi non si risolvono nel DNS: un secondo nome della macchina di produzione non viene riconosciuto, quindi non va dichiarato tra gli ambienti né in `dast_allowlist`.
