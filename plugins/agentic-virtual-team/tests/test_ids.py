@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from avt import (adr, archmodel, context, contracts, findings, ids, journal, ledger, openapi,
-                 playwright, requirements, sources, trace, waveplan, waves)
+                 pw_lint, requirements, sources, trace, waveplan, waves)
 from avt.errors import AvtError
 from avt.ids import GENERAL_PREFIXES, ID_PATTERN, PROJECT_PREFIXES, next_id, parse_id
 from avt.paths import general_memory
@@ -110,7 +110,7 @@ ID_REGEXES = [  # (regex, testo con cifre ASCII che la regex riconosce)
     (sources, "_PART_RE", "SRC-0001 p.12"),
     (archmodel, "REQ_ID", "NFR-0001"),
     (openapi, "_REQ_ID", "NFR-0001"),
-    (playwright, "_REQ_ID", "REQ-0001"),
+    (pw_lint, "_REQ_ID", "REQ-0001"),
 ]
 # T8: queste trovano le citazioni in un testo e accettano ogni cifra, così l'ID sbagliato arriva
 # al controllo che lo rifiuta invece di sparire
