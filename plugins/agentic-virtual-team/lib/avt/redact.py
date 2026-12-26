@@ -23,14 +23,14 @@ _XML = re.compile(rf"(?i)(<(?:{_PASSWORD}|{_SECRET})\b[^<>\n]{{0,100}}>)[^<]*")
 _PRIVATE_KEY = re.compile(r"(-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----).*?(?=-----END|\Z)", re.S)
 _AWS_KEY = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
 _AWS_SECRET = re.compile(r"(?i)(secret_access_key\s{1,3})[^\s:=]\S*")
-_NPM_AUTH = re.compile(r"(\b_auth\s{0,3}=\s{0,3})\S+")
+_NPM_AUTH = re.compile(rf"""(?i)(_auth["']?\s{{0,3}}[:=]\s{{0,3}})(?:{_QUOTED}|\S+)""")
 # opzioni corte: solo sulle righe dei programmi che le usano per la password
 _CLIENT_LINE = re.compile(r"(?i)\b(?:mysql|mariadb|sqlcmd|bcp|osql)[^\n]*")
 _SHORT_OPTION = re.compile(r"(?<!\S)(-p(?=\S)|-P\s{0,3})\S+")
 _URL_PASSWORD = re.compile(r"\A[^\s:/]{1,30}://[^\s:/@]{0,200}:(\S+)@")
 _SECRET_NAME = re.compile(
     r"(?i)pass|pwd|secret|token|credential|(?:api|access|private|account)_?key|database_url|dsn"
-    r"|conn(?:ection)?_?str")
+    r"|conn(?:ection)?_?str|__auth$")
 
 
 def _hide_userinfo(match: re.Match) -> str:

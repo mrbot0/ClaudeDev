@@ -15,6 +15,8 @@ from avt.redact import redact
     "jdbc:oracle:thin:scott/S3gretissima@h:1521", "<password>S3gretissima</password>",
     "https://h/x?sig=S3gretissima", "https://h/x?X-Amz-Signature=S3gretissima",
     "aws_secret_access_key S3gretissima", "//h/:_auth=S3gretissima", "_auth = S3gretissima",
+    "npm_config__auth=S3gretissima", "NPM_CONFIG__AUTH=S3gretissima", '"_auth": "S3gretissima"',
+    "_auth='S3gretissima con spazio'",
 ])
 def test_secrets(text):
     assert "S3gret" not in redact(f"prima {text}\ndopo")
@@ -29,6 +31,11 @@ def test_environment_values(monkeypatch):
 def test_password_of_a_url_in_the_environment(monkeypatch):
     monkeypatch.setenv("DB_INDIRIZZO", "postgres://u:valore-url-9@db/x")
     assert redact("errore valore-url-9 qui") == "errore *** qui"
+
+
+def test_npm_auth_in_the_environment(monkeypatch):
+    monkeypatch.setenv("NPM_CONFIG__AUTH", "valore-npm-9")
+    assert redact("errore valore-npm-9 qui") == "errore *** qui"
 
 
 def test_other_secret_shapes():
