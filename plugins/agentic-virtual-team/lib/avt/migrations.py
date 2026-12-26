@@ -179,8 +179,13 @@ _LINE_END, _NEWLINE = re.compile(r"[\r\n]|\Z"), re.compile(r"\n|\Z")
 _GO_REST = re.compile(r"[ \t]*\d*[ \t]*(?:--[^\n]*)?(?:\n|\Z)")
 # comandi del programma che legge il file: leggono o eseguono altro, tranne quelli innocui
 _PSQL = re.compile(r"\\(?:[a-z]\w*|!)")
-_PSQL_HARMLESS = {"\\set", "\\unset", "\\echo", "\\timing", "\\pset", "\\restrict", "\\unrestrict",
+_PSQL_HARMLESS = {"\\unset", "\\echo", "\\timing", "\\pset", "\\restrict", "\\unrestrict",
                   "\\encoding"}
+# `\set` crea testo che `:nome` rimette nell'SQL: innocuo solo per le impostazioni di psql
+_PSQL_SETTING = re.compile(
+    r"\s+(?:ON_ERROR_STOP|ON_ERROR_ROLLBACK|AUTOCOMMIT|QUIET|ECHO|ECHO_HIDDEN|VERBOSITY)"
+    r"(?:\s+(?:on|off|true|false|0|1|interactive|all|errors|queries|none|default|verbose|terse"
+    r"|sqlstate))?\s*")
 _PSQL_END = re.compile(r"[\\\n]|\Z")  # sulla stessa riga puo cominciare un altro comando
 _SQLCMD = re.compile(r"(?i):(?:r|connect)\b|:?!!")
 _MYSQL_SOURCE = re.compile(r"\\\.[ \t]+\S")
@@ -220,8 +225,9 @@ class _Lexer:
     """Istruzioni di `text` in un dialetto, una lista di elementi alla volta. `broken` e la
     posizione di un commento o di un testo mai chiuso: da li in poi non si legge."""
 
-    def __init__(self, text: str, dialect: str) -> None:
+    def __init__(self, text: str, dialect: str, conditional: bool = True) -> None:
         self.text, self.dialect = text, dialect
+        self.conditional = conditional  # i commenti `/*!` si leggono come codice
         self.broken: int | None = None
         self.client: list[int] = []  # comandi del client che portano altro SQL
         self.copy_ends = True  # c'e ancora un `\.` che chiude i dati di COPY
@@ -267,7 +273,8 @@ class _Lexer:
             end = text.find("\n", pos)
             return (end if end >= 0 else len(text)), None
         if c == "/" and text.startswith("/*", pos):
-            run = _EXEC_COMMENT.match(text, pos) if dialect == "mysql" else None
+            run = (_EXEC_COMMENT.match(text, pos) if dialect == "mysql" and self.conditional
+                   else None)
             return (run.end() if run else self._comment_end(pos)), None
         if c == "*" and dialect == "mysql" and text.startswith("*/", pos):
             return pos + 2, None  # fine di un commento eseguito
@@ -290,6 +297,19 @@ class _Lexer:
                         ("", _BODY, text[tag.end():end], tag.end()))
         return pos + 1, (c, _OTHER, c, pos)
 
+    def _after_psql(self, command: re.Match) -> int:
+        """Fine degli argomenti di un comando di psql; quelli che portano altro SQL, o che non si
+        leggono con certezza, finiscono in `client`."""
+        text = self.text
+        end = _PSQL_END.search(text, command.end()).start()
+        args = text[command.end():end]
+        balanced = args.count("'") % 2 == 0 and args.count('"') % 2 == 0
+        harmless = (command.group() in _PSQL_HARMLESS if command.group() != "\\set"
+                    else _PSQL_SETTING.fullmatch(args) is not None)
+        if not harmless or not balanced or "`" in args:
+            self.client.append(command.start())
+        return end if balanced else _NEWLINE.search(text, end).start()
+
     def statements(self):
         text, size = self.text, len(self.text)
         tokens: list[_Token] = []
@@ -299,9 +319,11 @@ class _Lexer:
             if m is None:
                 command = _CLIENT[self.dialect].match(text, pos) if text[pos] in "\\:!" else None
                 if command and (self.dialect == "postgres" or self._line_start(last, pos)):
-                    if command.group() not in _PSQL_HARMLESS:
+                    if self.dialect == "postgres":
+                        pos = self._after_psql(command)
+                    else:
                         self.client.append(pos)
-                    pos = _PSQL_END.search(text, command.end()).start()
+                        pos = _PSQL_END.search(text, command.end()).start()
                     continue
                 end, token = self._special(pos)
                 if end < 0:
@@ -476,6 +498,7 @@ class _Statement:
         self.dynamic: list[int] = []
         self.assigned = False
         self.conditional = False  # dopo IF, ELSE o WHILE
+        self.copying = False  # dopo COPY
         self.renames = self.rebuilds = self.nocheck = False
 
     # ------------------------------------------------ servizi
@@ -844,12 +867,23 @@ class _Statement:
                 if i and (tokens[i - 1][1] == _VARIABLE or keys[i - 1] == ":"
                           or (i > 1 and tokens[i - 2][1] == _VARIABLE)):
                     self.assigned = True
+            elif self.copying and key in ("FROM", "TO"):
+                self.on_copy_target(i)
             elif key in _HANDLERS and (i == 0 or keys[i - 1] != "."):
                 _HANDLERS[key](self, i)
         self.depth = 0
         self.new_operation(len(tokens))
         self.close_builds()
         self._nested()
+
+    def on_copy(self, i: int) -> None:
+        self.copying = True
+
+    def on_copy_target(self, i: int) -> None:
+        if self.keys[i + 1] == "PROGRAM":
+            self.report(i, "DYNAMIC_SQL", "COPY esegue un programma sul server, non analizzato")
+        elif i + 1 < len(self.tokens) and self.tokens[i + 1][1] in _LITERALS:
+            self.report(i, "SQL_UNCHECKED", "COPY legge o scrive un file del server, valutalo tu")
 
     def _first_word(self) -> None:
         key, kind = self.tokens[0][:2]
@@ -916,7 +950,7 @@ _HANDLERS = {
     "DROP": _Statement.on_drop, "TRUNCATE": _Statement.on_truncate,
     "ALTER": _Statement.on_alter, "MODIFY": _Statement.on_change, "CHANGE": _Statement.on_change,
     "RENAME": _Statement.on_rename, "SP_RENAME": _Statement.on_sp_rename,
-    "CREATE": _Statement.on_create, "ADD": _Statement.on_add,
+    "COPY": _Statement.on_copy, "CREATE": _Statement.on_create, "ADD": _Statement.on_add,
     "LOCK": _Statement.on_option, "ONLINE": _Statement.on_option,
     "ALGORITHM": _Statement.on_option, "REBUILD": _Statement.on_rebuild,
     "CONVERT": _Statement.on_convert, "REPLACE": _Statement.on_replace,
@@ -935,8 +969,8 @@ _HANDLERS = {
 class _Scan:
     """Lettura di un testo in un dialetto; `found`: (posizione, codice) -> messaggio."""
 
-    def __init__(self, dialect: str) -> None:
-        self.dialect = dialect
+    def __init__(self, dialect: str, conditional: bool = True) -> None:
+        self.dialect, self.conditional = dialect, conditional
         self.found: dict[tuple[int, str], str] = {}
         self.created: set[str] = set()  # tabelle create di sicuro in questo file: vuote
         self.certain = True
@@ -949,7 +983,7 @@ class _Scan:
 
     def read(self, text: str) -> tuple[int, int | None]:
         """(istruzioni lette, posizione del testo mai chiuso o `None`)."""
-        lexer = _Lexer(text, self.dialect)
+        lexer = _Lexer(text, self.dialect, self.conditional)
         count = 0
         for tokens in lexer.statements():
             count += 1
@@ -991,20 +1025,28 @@ class SqlScan:
 
 def scan_sql(text: str, dialect: str | tuple[str, ...] | None) -> SqlScan:
     """Rilievi di un file SQL, in ordine di posizione. `dialect`: uno, piu d'uno o `None` (tutti):
-    i rilievi delle letture si sommano, e chi viene solo da alcune lo dice. Il testo e
-    `SQL_UNREADABLE` se nessuna lettura arriva in fondo."""
+    i rilievi delle letture si sommano, e chi viene solo da alcune lo dice. In MySQL un commento
+    `/*!` si esegue o si salta secondo la versione del server: si legge in tutti e due i modi. Il
+    testo e `SQL_UNREADABLE` se nessun dialetto arriva in fondo."""
     dialects = DIALECTS if dialect is None else (dialect,) if isinstance(dialect, str) else dialect
     merged: dict[tuple[int, str], tuple[str, list[str]]] = {}
     statements = 0
     broken: list[int] = []
     for name in dialects:
-        scan = _Scan(name)
-        count, stopped = scan.read(text)
-        statements = max(statements, count)
-        if stopped is not None:
-            broken.append(stopped)
-        for key, message in scan.found.items():
-            merged.setdefault(key, (message, []))[1].append(name)
+        stops = []
+        for conditional in ((True, False) if name == "mysql" and _EXEC_COMMENT.search(text)
+                            else (True,)):
+            scan = _Scan(name, conditional)
+            count, stopped = scan.read(text)
+            statements = max(statements, count)
+            if stopped is not None:
+                stops.append(stopped)
+            for key, message in scan.found.items():
+                seen = merged.setdefault(key, (message, []))[1]
+                if name not in seen:
+                    seen.append(name)
+        if stops:
+            broken.append(min(stops))
     if len(broken) == len(dialects):
         merged[(max(broken), "SQL_UNREADABLE")] = (
             "commento, stringa o nome mai chiuso: da qui in poi il file non è analizzato",
@@ -1048,7 +1090,11 @@ def check_files(root: Path, files: list[str], dialect: str | None
     listed = []
     for arg in files:
         path, text = inputs.read_text(root, arg, label="File SQL", missing_code="INPUT_NOT_FOUND",
-                                      errors="strict")
+                                      errors="strict", raw_newlines=True)
+        text = text.replace("\r\n", "\n")
+        if "\r" in text:  # secondo il server chiude o no un commento: la lettura sarebbe incerta
+            raise AvtError("INPUT_UNREADABLE", "File SQL con ritorni a capo isolati (CR senza LF), "
+                           f"salvalo con LF o CRLF: {clip(arg)}", status="fail")
         if "\x00" in text:  # UTF-16 senza BOM: le parole chiave non si riconoscerebbero
             raise AvtError("INPUT_UNREADABLE", f"File SQL non e testo UTF-8: {clip(arg)}",
                            status="fail")

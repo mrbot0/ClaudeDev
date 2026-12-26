@@ -642,3 +642,43 @@ def test_safety_details_are_capped(project_root, run_script):
     assert code == 1 and len(out["details"]) == 1001
     assert out["details"][-1]["code"] == "DETAILS_TRUNCATED"
     assert "1500" in out["details"][-1]["message"]
+
+
+# ---------------------------------------------------------------- SQL nascosto al lettore
+@pytest.mark.parametrize("dialect,sql,code", [
+    # psql esegue i comandi tra apici inversi e riusa le variabili come testo SQL
+    ("postgres", "\\echo `psql -c 'DROP TABLE t'`\nSELECT 1;", "DYNAMIC_SQL"),
+    ("postgres", "\\set x DROP\nALTER TABLE t :x COLUMN c;", "DYNAMIC_SQL"),
+    ("postgres", "\\set ECHO DROP\nALTER TABLE t :ECHO COLUMN c;", "DYNAMIC_SQL"),
+    ("postgres", "\\echo 'a\nDROP TABLE t; -- '", "DESTRUCTIVE_OPERATION"),
+    # il server puo saltare o eseguire un commento condizionale: valgono tutte e due le letture
+    ("mysql", "/*!99999 ' */ DROP TABLE t; -- '", "DESTRUCTIVE_OPERATION"),
+    ("mysql", "/*M! ' */ DROP TABLE t; -- '", "DESTRUCTIVE_OPERATION"),
+    ("mysql", "/*!99999 -- */ DROP TABLE t;", "DESTRUCTIVE_OPERATION"),
+    ("mysql", "DELETE FROM t /*!99999 WHERE id = 1 */;", "DESTRUCTIVE_OPERATION"),
+    ("postgres", "COPY t FROM PROGRAM 'curl x';", "DYNAMIC_SQL"),
+    ("postgres", "COPY (SELECT 1) TO PROGRAM 'sh';", "DYNAMIC_SQL"),
+    ("postgres", "DO $$ BEGIN COPY t FROM PROGRAM 'sh'; END $$;", "DYNAMIC_SQL"),
+    ("postgres", "COPY t TO '/etc/x';", "SQL_UNCHECKED"),
+])
+def test_hidden_sql_is_reported(dialect, sql, code):
+    assert code in {f.code for f in migrations.scan_sql(sql, dialect).findings}
+
+
+@pytest.mark.parametrize("dialect,sql", [
+    ("postgres", "\\set ON_ERROR_STOP on\n\\echo 'creo la tabella'\n\\timing on\nSELECT 1;"),
+    ("mysql", "/*!40101 SET character_set_client = utf8 */;\nSELECT 'a';"),
+    ("postgres", "COPY t FROM stdin;\n1\n\\.\nSELECT copy FROM t;"),
+])
+def test_common_dump_lines_are_quiet(dialect, sql):
+    assert migrations.scan_sql(sql, dialect).findings == []
+
+
+def test_lone_carriage_return_is_refused(project_root):
+    path = project_root / "a.sql"
+    path.write_bytes(b"-- x\r'\nDROP TABLE t; -- '\n")
+    with pytest.raises(AvtError) as err:
+        migrations.check_files(project_root, ["a.sql"], "mysql")
+    assert err.value.code == "INPUT_UNREADABLE"
+    path.write_bytes(b"-- x\r\nSELECT 1;\r\n")
+    assert migrations.check_files(project_root, ["a.sql"], "mysql")[1] == []

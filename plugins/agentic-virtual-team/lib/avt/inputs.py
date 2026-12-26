@@ -97,11 +97,11 @@ def resolve(root: Path, arg: str, *, kind: str, label: str,
 
 
 def read_text(root: Path, arg: str, *, label: str, missing_code: str,
-              errors: str = "replace") -> tuple[Path, str]:
+              errors: str = "replace", raw_newlines: bool = False) -> tuple[Path, str]:
     """(percorso, testo) di un file argomento: i controlli di `resolve(kind="file")`, poi al
-    massimo `MAX_INPUT_BYTES` byte in `utf-8-sig`, con le fini riga ridotte a `\\n`. Un file
-    scambiato dopo il controllo e `INPUT_UNREADABLE`, come un testo non UTF-8 con
-    `errors="strict"`."""
+    massimo `MAX_INPUT_BYTES` byte in `utf-8-sig`, con le fini riga ridotte a `\\n`
+    (non con `raw_newlines`). Un file scambiato dopo il controllo e `INPUT_UNREADABLE`, come un
+    testo non UTF-8 con `errors="strict"`."""
     _, path, info = _check(root, arg, "file", label, missing_code)
     limit = MAX_INPUT_BYTES
     try:
@@ -128,4 +128,6 @@ def read_text(root: Path, arg: str, *, label: str, missing_code: str,
     except UnicodeDecodeError as exc:
         raise AvtError("INPUT_UNREADABLE", f"{label} non e testo UTF-8: {clip(arg)}",
                        status="fail") from exc
+    if raw_newlines:
+        return path, text
     return path, text.replace("\r\n", "\n").replace("\r", "\n")
