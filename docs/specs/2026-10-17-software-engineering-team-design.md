@@ -1091,7 +1091,7 @@ Agenti costruiti: **26 su 99**. "Costruito" vuol dire presente nel plugin con le
 
 - **Comandi completi:** `new-project`, `feature`, `fix`, `review`, `ingest-docs`, `status`, `resume`. **Segnaposto**, che rispondono solo che la funzione non c'è ancora: `port`, `release`, `mail`, `studio`, `business`, `browser`, `calibrate`, `local-mode`.
 - **Script:** ci sono tutti quelli citati dalle skill del nucleo. Quelli degli agenti mancanti si costruiscono con il loro agente.
-- **Lavori rimandati sul nucleo:** indirizzi IPv6 che contengono un IPv4 (NAT64, 6to4) nella guardia del livello 4; costo di lettura degli scalari YAML molto lunghi; un solo lettore YAML protetto per tutti i moduli; prova di FIFO e collegamenti simbolici su Linux e macOS prima di una pubblicazione.
+- **Lavori rimandati sul nucleo:** costo di lettura degli scalari YAML molto lunghi; un solo lettore YAML protetto per tutti i moduli; prova di FIFO e collegamenti simbolici su Linux e macOS prima di una pubblicazione.
 
 ### 15.5 Registro delle lacune
 

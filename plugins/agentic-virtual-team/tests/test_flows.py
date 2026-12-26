@@ -218,3 +218,6 @@ def test_evaluate_knows_the_tools_key():
     project = {"tools": {"mypy": "mypy"}}
     assert flows.evaluate("tools.mypy != none", project, {}) is True
     assert flows.evaluate("tools.mypy != none", {}, {}) is False
+    # chiave facoltativa `environment` (versioni degli strumenti)
+    project = {"environment": {"versions": {"node": "22"}}}
+    assert flows.evaluate("environment.versions.node == 22", project, {}) is True

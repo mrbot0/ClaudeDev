@@ -1,5 +1,6 @@
 """Lettura dei file di configurazione e dei parametri calibrati."""
 
+import re
 from pathlib import Path
 
 import yaml
@@ -13,6 +14,7 @@ from avt.defaults import (
 )
 from avt.errors import AvtError
 from avt.requirements import MAX_INPUT_BYTES
+from avt.text import clip
 
 
 def load_yaml(path: Path) -> dict:
@@ -51,6 +53,58 @@ def load_project(root: Path) -> dict:
     data = load_yaml(path)
     data.setdefault("profile", "cloud")
     return data
+
+
+def migration_commands(project: dict) -> dict[str, list[str]] | None:
+    """`checks.migrations` di project.yaml: `{"apply": argv, "rollback": argv}`, un comando per
+    chiave come lista di argomenti (mai una riga di shell); `None` se non e configurato."""
+    checks = project.get("checks")
+    raw = checks.get("migrations") if isinstance(checks, dict) else None
+    if raw is None or raw == {}:
+        return None
+    keys = ("apply", "rollback")
+    if not isinstance(raw, dict) or set(raw) != set(keys) or not all(
+            isinstance(raw[k], list) and raw[k]
+            and all(isinstance(a, str) and a and "\x00" not in a for a in raw[k])
+            for k in keys):
+        raise AvtError("CONFIG_INVALID",
+                       "checks.migrations deve essere {apply, rollback}: due comandi scritti come "
+                       "liste non vuote di testi, per esempio [alembic, upgrade, head].")
+    return {k: list(raw[k]) for k in keys}
+
+
+_TOOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+_MAX_VERSION_CHARS = 64
+
+
+def tool_versions(project: dict) -> dict[str, str]:
+    """`environment.versions` di project.yaml: strumento -> versione richiesta, `{}` se manca.
+    Un numero con la virgola e rifiutato: YAML legge `3.10` come 3.1. Un intero enorme anche."""
+    environment = project.get("environment")
+    if environment is None:
+        return {}
+    if not isinstance(environment, dict):
+        raise AvtError("CONFIG_INVALID", "environment deve essere una mappa.")
+    raw = environment.get("versions")
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise AvtError("CONFIG_INVALID",
+                       "environment.versions deve essere una mappa strumento -> versione.")
+    versions = {}
+    for name, value in raw.items():
+        if not isinstance(name, str) or not _TOOL_NAME.fullmatch(name):
+            raise AvtError("CONFIG_INVALID",
+                           f"environment.versions: nome di strumento non valido: {clip(name)}")
+        if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 10 ** 18:
+            value = str(value)
+        if (not isinstance(value, str) or not value.strip() or not value.isprintable()
+                or len(value) > _MAX_VERSION_CHARS):
+            raise AvtError("CONFIG_INVALID",
+                           f"environment.versions.{name}: serve la versione come testo tra "
+                           f"virgolette, per esempio \"3.12\", non {clip(value)}")
+        versions[name] = value.strip()
+    return versions
 
 
 def active_profile(root: Path | None) -> str:

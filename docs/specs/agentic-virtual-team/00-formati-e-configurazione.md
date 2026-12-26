@@ -876,6 +876,8 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `INPUT_NOT_FOUND` | `fail` | file indicato inesistente | `options-score.py`, `findings.py`, `brief-size.py` |
 | `INPUT_OUTSIDE_ROOT` | `fail` | percorso fuori dalla radice del progetto | chi legge un file indicato |
 | `INPUT_UNREADABLE` | `fail` | collegamento, file non regolare o testo non UTF-8 | chi legge un file indicato |
+| `ECOSYSTEM_UNSUPPORTED` | avviso, `not_run` | gestore di pacchetti riconosciuto ma non gestito (Maven, Gradle, NuGet, pnpm, yarn) | script delle dipendenze |
+| `DEPENDENCY_UNNAMED` | `info` o avviso | dipendenza senza nome del pacchetto (`info` per una cartella locale, avviso per un URL): non controllata | script delle dipendenze |
 | `INPUT_TOO_LARGE` | `fail` o rilievo | file oltre i tetti di 7.3 | chi legge un file indicato |
 | `INPUT_INVALID` | `fail` | contenuto che non ha la forma attesa | `options-score.py`, `findings.py`, diario, metriche |
 | `PATH_NOT_FOUND` | `fail` | file o cartella da esaminare inesistente | `ingest.py`, `repo-index.py`, `injection-scan.py` |
@@ -884,7 +886,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `FILE_TOO_LARGE` | avviso | file oltre il tetto: solo elencato o non letto | `repo-index.py`, `ingest.py` |
 | `FILE_UNREADABLE` | avviso | file illeggibile, escluso | `repo-index.py` |
 | `SYMLINK_SKIPPED` | avviso | collegamento non seguito | `repo-index.py`, `ingest.py` |
-| `WALK_TRUNCATED` | avviso | visita della cartella interrotta al tetto di voci | `run-checks.py`, livello 2 |
+| `WALK_TRUNCATED` | avviso | visita della cartella interrotta al tetto di voci | `run-checks.py`, livello 2; script delle dipendenze |
 | `DETAILS_TRUNCATED` | avviso; rilievo se sono omessi errori | dettagli oltre il tetto omessi, con il totale | tutti |
 | `GIT_MISSING` | `not_run` | `git` non installato | `review-package.py` |
 | `GIT_FAILED` | `error` | comando `git` non riuscito | `review-package.py`, `plan-drift.py` |
@@ -1086,6 +1088,11 @@ checks:                              # strumenti per livello (13.2); vuoto = sal
   k6_script: tests/carico/ordini.js                  # facoltativo: script di carico
   cosign:                                            # facoltativo: firme da verificare
     - {artifact: dist/app.tar.gz, signature: dist/app.sig, key: chiavi/cosign.pub}
+  migrations:                                        # facoltativo: prova delle migrazioni
+    apply: [alembic, upgrade, head]
+    rollback: [alembic, downgrade, "-1"]
+environment:                         # facoltativo: versioni attese da env-doctor.py
+  versions: {python: "3.12", node: 22}
 environments:
   dev: "http://localhost:8000"
   staging: "https://staging.example.test"
@@ -1129,10 +1136,12 @@ user_approvals:                      # punti [A] (protetti: si possono solo aggi
 - `semgrep_rules` elenca file di regole dentro il progetto; con le regole provate del catalogo sono al massimo 200 file.
 - `k6_script` è un percorso nel progetto; lo script riceve l'indirizzo nella variabile `AVT_TARGET_URL`.
 - `cosign` elenca al massimo 100 terne `{artifact, signature, key}` di percorsi nel progetto.
+- `migrations` ha un solo comando per `apply` e uno per `rollback`, entrambi obbligatori, come liste di argomenti. Il comando riceve il nome dell'ambiente nella variabile `AVT_TARGET`: indirizzo e credenziali del database li legge dalla propria configurazione, mai da `project.yaml`.
+- `environment.versions` associa uno strumento alla versione attesa, testo o intero. Un decimale è rifiutato, perché YAML legge `3.10` come 3.1: si scrive `"3.10"`.
 - Un livello senza strumenti dà `not_run` con `NO_CHECKS_CONFIGURED`.
 
 **Bersaglio del livello 4 (`--target`)**: è il nome di una voce di `environments`. È rifiutato con `TARGET_NOT_ALLOWED` se:
-- si chiama `production` o ha lo stesso host e la stessa porta della produzione (80 e 443 valgono come una sola), oppure l'indirizzo della produzione non è leggibile;
+- si chiama `production` o ha lo stesso host e la stessa porta della produzione (80 e 443 valgono come una sola; gli indirizzi locali valgono come un solo host; un IPv6 che contiene un IPv4 vale come quell'IPv4), oppure l'indirizzo della produzione non è leggibile;
 - schema, host e porta non compaiono in `dast_allowlist`;
 - l'indirizzo non è `http` o `https`, contiene credenziali, spazi o `\`, oppure ha un host con `%`, non ASCII (si scrive in forma `xn--`) o un IPv4 non valido.
 

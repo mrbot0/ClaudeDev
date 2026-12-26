@@ -24,7 +24,7 @@ RUNTIME_FACTS = ("wave", "smoke_tests_requested", "architecture_changed",
 # Chiavi di primo livello di project.yaml (00 §9): un percorso `when` è valido se parte da una di queste.
 PROJECT_KEYS = ("schema_version", "name", "language", "profile", "stack", "checks",
                 "environments", "dast_allowlist", "mcp", "plugins", "local_models",
-                "hybrid", "user_approvals", "tools")
+                "hybrid", "user_approvals", "tools", "environment")
 
 GATES = ("approval", "notification", "wave_exit", "none")
 PHASE_KEYS = {"id", "lead", "steps", "gate", "gate_when", "per_wave"}
