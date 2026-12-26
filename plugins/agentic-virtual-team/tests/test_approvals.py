@@ -1,0 +1,132 @@
+import pytest
+
+from avt import entries
+from avt.approvals import create, is_approved, pending, record
+from avt.errors import AvtError
+from avt.paths import area_path
+
+SCRIPT = "skills/user-checkpoint/scripts/approval.py"
+
+APPROVAL_MSG = ("---\nquestion: Approvi l'architettura B?\noptions:\n"
+                "  - {id: A, label: Microservizi, consequences: Più costi}\n"
+                "  - {id: B, label: Monolite modulare, consequences: Più semplice}\n"
+                "recommendation: B\n---\nCorpo del messaggio con àccénti.\n")
+
+
+def _msg(tmp_path, text=APPROVAL_MSG, name="m.md"):
+    f = tmp_path / name
+    f.write_text(text, encoding="utf-8")
+    return f
+
+
+def _meta(root, apr):
+    return entries.read_entry(area_path(root, "approvazioni") / f"{apr}.md")
+
+
+def test_create_and_record(project_root, tmp_path):
+    apr = create(project_root, "architettura", "approval", _msg(tmp_path))
+    assert apr == "APR-0001" and [p["id"] for p in pending(project_root)] == ["APR-0001"]
+    meta, body = _meta(project_root, apr)
+    assert meta["status"] == "pending" and meta["answer"] is None
+    assert meta["author"] == "EngineeringManager" and meta["type"] == "approval"
+    assert meta["prepared_by"] == "ProjectReporter" and meta["level"] == "project"
+    assert "àccénti" in body
+    assert entries.validate_entry(meta, project_root) == []
+    assert not is_approved(project_root, "architettura")
+    out = record(project_root, apr, "B", notes="ok")
+    assert out["answer"] == "B"
+    assert pending(project_root) == [] and is_approved(project_root, "architettura")
+    meta, _ = _meta(project_root, apr)
+    assert meta["status"] == "answered" and meta["notes"] == "ok"
+    assert meta["answered_at"] == "2026-10-17T10:00:00+02:00"
+
+
+def test_record_unknown_option(project_root, tmp_path):
+    apr = create(project_root, "architettura", "approval", _msg(tmp_path))
+    with pytest.raises(AvtError) as e:
+        record(project_root, apr, "C")
+    assert e.value.code == "OPTION_UNKNOWN" and e.value.status == "fail"
+    assert len(pending(project_root)) == 1
+
+
+def test_record_twice(project_root, tmp_path):
+    apr = create(project_root, "architettura", "approval", _msg(tmp_path))
+    record(project_root, apr, "A")
+    with pytest.raises(AvtError) as e:
+        record(project_root, apr, "B")
+    assert e.value.code == "ALREADY_ANSWERED" and e.value.status == "fail"
+    assert _meta(project_root, apr)[0]["answer"] == "A"
+
+
+def test_record_not_found(project_root):
+    with pytest.raises(AvtError) as e:
+        record(project_root, "APR-0099", "A")
+    assert e.value.code == "APPROVAL_NOT_FOUND" and e.value.status == "fail"
+
+
+def test_phase_unknown(project_root, tmp_path):
+    with pytest.raises(AvtError) as e:
+        create(project_root, "fase-x", "approval", _msg(tmp_path))
+    assert e.value.code == "PHASE_UNKNOWN" and e.value.status == "fail"
+
+
+def test_reject_does_not_approve(project_root, tmp_path):
+    text = APPROVAL_MSG.replace("recommendation: B", "recommendation: B").replace(
+        "  - {id: B,", "  - {id: reject, label: Rifiuta, consequences: Si ferma}\n  - {id: B,")
+    apr = create(project_root, "piano", "approval", _msg(tmp_path, text))
+    record(project_root, apr, "reject")
+    assert not is_approved(project_root, "piano")
+
+
+def test_notification_needs_no_options(project_root, tmp_path):
+    msg = _msg(tmp_path, "---\nquestion: Fase completata, procedo.\n---\n")
+    apr = create(project_root, "sviluppo", "notification", msg)
+    assert pending(project_root)[0]["kind"] == "notification"
+    record(project_root, apr, "ok")
+    assert pending(project_root) == []
+    assert not is_approved(project_root, "sviluppo")  # solo kind approval
+
+
+@pytest.mark.parametrize("text", [
+    "---\nrecommendation: A\n---\n",                                   # no question
+    "---\nquestion: Q\n---\n",                                         # no options
+    "---\nquestion: Q\noptions:\n  - {id: A, label: a, consequences: c}\nrecommendation: A\n---\n",
+    "---\nquestion: Q\noptions:\n  - {id: A, label: a, consequences: c}\n"
+    "  - {id: A, label: b, consequences: d}\nrecommendation: A\n---\n",  # duplicate
+    "---\nquestion: Q\noptions:\n  - {id: A, label: a, consequences: c}\n"
+    "  - {id: B, label: b}\nrecommendation: A\n---\n",                  # no consequences
+    "---\nquestion: Q\noptions:\n  - {id: A, label: a, consequences: c}\n"
+    "  - {id: B, label: b, consequences: d}\nrecommendation: Z\n---\n",  # bad recommendation
+    "senza frontmatter",
+])
+def test_invalid_message_consumes_no_id(project_root, tmp_path, text):
+    with pytest.raises(AvtError) as e:
+        create(project_root, "piano", "approval", _msg(tmp_path, text))
+    assert e.value.code == "SCHEMA_INVALID" and e.value.status == "fail"
+    assert list(area_path(project_root, "approvazioni", create=True).glob("*.md")) == []
+    assert create(project_root, "piano", "approval", _msg(tmp_path)) == "APR-0001"
+
+
+def test_pending_sorted(project_root, tmp_path, monkeypatch):
+    monkeypatch.setenv("AVT_NOW", "2026-10-17T12:00:00+02:00")
+    a = create(project_root, "piano", "approval", _msg(tmp_path))
+    monkeypatch.setenv("AVT_NOW", "2026-10-17T09:00:00+02:00")
+    b = create(project_root, "piano", "approval", _msg(tmp_path))
+    assert [p["id"] for p in pending(project_root)] == [b, a]
+    assert set(pending(project_root)[0]) == {"id", "phase", "kind", "question", "created"}
+
+
+def test_cli_pending(project_root, run_script, tmp_path):
+    msg = _msg(tmp_path)
+    code, data = run_script(SCRIPT, "create", "--phase", "architettura", "--kind", "approval",
+                            "--file", str(msg))
+    assert code == 0 and data["tool"] == "approval" and data["id"] == "APR-0001"
+    code, data = run_script(SCRIPT, "pending")
+    assert code == 0 and [p["id"] for p in data["pending"]] == ["APR-0001"]
+    code, data = run_script(SCRIPT, "record", "--id", "APR-0001", "--answer", "Z")
+    assert code == 1 and data["status"] == "fail"
+    assert data["details"][0]["code"] == "OPTION_UNKNOWN"
+    code, data = run_script(SCRIPT, "record", "--id", "APR-0001", "--answer", "B", "--notes", "ok")
+    assert code == 0
+    code, data = run_script(SCRIPT, "pending")
+    assert data["pending"] == []

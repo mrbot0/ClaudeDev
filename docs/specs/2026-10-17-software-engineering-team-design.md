@@ -1,10 +1,10 @@
-# Design: Claude Virtual Team — da suite di revisione a team di ingegneria del software
+# Design: Agentic Virtual Team — da suite di revisione a team di ingegneria del software
 
 **Data:** 2026-10-17 (revisione 2)
 **Documento di partenza:** `Claude Multi-Agent Code Review & Engineering Suite.markdown` (v4.1.0, 24 agenti di revisione)
 **Obiettivo di questo documento:** descrivere cosa aggiungere alla suite perché diventi un team completo che progetta, costruisce, porta e rilascia software, in modo che un costruttore possa pianificare il lavoro senza tornare dall'autore.
 
-**Specifiche dettagliate:** cartella `claude-virtual-team/` accanto a questo documento. Il file `00-formati-e-configurazione.md` definisce formati, contratti degli script, configurazioni con valori iniziali e selezione dei modelli; i file seguenti contengono le schede complete degli agenti (con frontmatter per Claude Code), la struttura delle skill, l'interfaccia degli script e i casi limite:
+**Specifiche dettagliate:** cartella `agentic-virtual-team/` accanto a questo documento. Il file `00-formati-e-configurazione.md` definisce formati, contratti degli script, configurazioni con valori iniziali e selezione dei modelli; i file seguenti contengono le schede complete degli agenti (con frontmatter per Claude Code), la struttura delle skill, l'interfaccia degli script e i casi limite:
 `01-manager.md` · `02-contesto-conoscenza.md` (incluso l'analista della posta) · `03-prodotto-requisiti-business.md` · `04-architettura.md` · `05-sviluppo.md` (incluse le skill comuni di sviluppo) · `06-qualita.md` (inclusi i 24 revisori esistenti) · `07-porting.md` · `08-rilascio-operazioni.md` · `09-specialisti-browser-studio.md`.
 
 Legenda: **[decisione dell'utente]** = deciso da Marco nella conversazione; **[scelta di progetto]** = scelta del progettista che l'utente può ancora cambiare. La sezione 16 raccoglie le decisioni che erano aperte.
@@ -85,9 +85,9 @@ Verificati sulla documentazione ufficiale il 2026-10-17:
 
 ## 4. Catalogo degli agenti
 
-**71 agenti nuovi + 24 esistenti = 95.** Per ogni richiesta ne parte solo una piccola parte (sezione 6).
+**75 agenti nuovi + 24 esistenti = 99.** Per ogni richiesta ne parte solo una piccola parte (sezione 6).
 
-**Modelli** [decisione dell'utente]: nessun agente ha un modello fisso. Ognuno ha una **gamma** (minimo, predefinito, massimo). Per ogni compito il modello viene scelto da uno script in base alla complessità della richiesta e al tipo di lavoro (punteggio deterministico, giri di correzione falliti, budget). La colonna "Modello" qui sotto indica il **predefinito**. Gamme, tipi di compito e punteggio sono definiti in `claude-virtual-team/00-formati-e-configurazione.md`, sezione 15. Orientamento generale: Haiku = compiti meccanici e frequenti; Sonnet = lavoro tecnico standard; Opus = ragionamento profondo o decisioni costose da sbagliare.
+**Modelli** [decisione dell'utente]: nessun agente ha un modello fisso. Ognuno ha una **gamma** (minimo, predefinito, massimo). Per ogni compito il modello viene scelto da uno script in base alla complessità della richiesta e al tipo di lavoro (punteggio deterministico, giri di correzione falliti, budget). La colonna "Modello" qui sotto indica il **predefinito**. Gamme, tipi di compito e punteggio sono definiti in `agentic-virtual-team/00-formati-e-configurazione.md`, sezione 15. Orientamento generale: Haiku = compiti meccanici e frequenti; Sonnet = lavoro tecnico standard; Opus = ragionamento profondo o decisioni costose da sbagliare.
 
 ### 4.1 Manager (7)
 
@@ -118,16 +118,17 @@ Verificati sulla documentazione ufficiale il 2026-10-17:
 | `TeamEvaluatorAgent` | Misura la qualità del lavoro di ogni agente (errori, revisioni rifiutate, rilavorazioni, costo). | Haiku |
 | `RiskRegisterAgent` | Registro dei rischi con probabilità, impatto, piano B. | Sonnet |
 
-### 4.3 Prodotto e requisiti — `ProductLeadAgent` (4)
+### 4.3 Prodotto e requisiti — `ProductLeadAgent` (5)
 
 | Agente | Compito | Modello |
 |---|---|---|
 | `RequirementsElicitationAgent` | Intervista l'utente a turni e scrive il documento dei requisiti ragionato (obiettivi, utenti, vincoli, requisiti funzionali e non funzionali, criteri di accettazione), partendo anche dal pacchetto di contesto dei documenti. | Opus |
 | `RequirementsQualityAgent` | Trova i difetti dei requisiti (ambiguità, contraddizioni, casi mancanti, requisiti non verificabili, requisiti non funzionali dimenticati); ogni difetto diventa una domanda per l'utente. | Opus |
-| `UXDesignAgent` | Flussi utente, wireframe, design system. | Sonnet |
+| `UXDesignAgent` | Flussi utente, wireframe, design system. Valuta anche le migliori librerie e plugin per il frontend (componenti, animazioni, grafici, design system) con i criteri di `TechnologyAdvisor`, e li usa per proporre interfacce sempre nuove, moderne e competitive [decisione dell'utente]. | Sonnet |
 | `PrototypingAgent` | Prototipi usa-e-getta per confermare i requisiti; mai promossi a codice di produzione senza il percorso normale. | Sonnet |
+| `FeatureResearchAgent` | Agente di ricerca: analizza l'**as-is** (codice indicizzato, interfaccia esplorata con il browser, documenti, dati d'uso se disponibili) e valuta quali funzioni sono **necessarie** e quali **sarebbe meglio inserire**, sia a livello UX sia a livello backend; ogni proposta con motivazione, valore per l'utente, sforzo stimato e priorità, presentata come candidato requisito da approvare [decisione dell'utente]. | Opus |
 
-### 4.4 Architettura — `ArchitectureLeadAgent` (6)
+### 4.4 Architettura — `ArchitectureLeadAgent` (7)
 
 | Agente | Compito | Modello |
 |---|---|---|
@@ -137,13 +138,15 @@ Verificati sulla documentazione ufficiale il 2026-10-17:
 | `ThreatModelingAgent` | Analisi delle minacce e privacy fin dalla progettazione. | Opus |
 | `TechnologyAdvisorAgent` | Tecnologie aggiornate con pro, contro, maturità; versioni e fine supporto lette dai registri ufficiali. | Sonnet |
 | `DevilsAdvocateAgent` | Mette in discussione le decisioni importanti di qualsiasi area. | Opus |
+| `IaCArchitectAgent` | Specialista dell'**infrastruttura come codice**: Terraform/OpenTofu, Pulumi, AWS CloudFormation/CDK, Azure Bicep, Google Cloud Deployment Manager, Ansible per la configurazione. In Fase 2 progetta struttura dei moduli, gestione dello stato, separazione degli ambienti, convenzioni, policy-as-code (es. OPA/Conftest, Sentinel) e flusso piano → revisione → applicazione; lavora con `CloudPlatformEngineer`; `InfrastructureProvisioningAgent` implementa secondo questo progetto [decisione dell'utente]. | Opus |
 
-### 4.5 Sviluppo — `DevelopmentLeadAgent` (10)
+### 4.5 Sviluppo — `DevelopmentLeadAgent` (11)
 
 | Agente | Compito | Modello |
 |---|---|---|
 | `WavePlannerAgent` | Trasforma l'architettura approvata in N file Markdown, uno per wave (sezione 10.2). | Opus |
 | `BackendEngineerAgent` | Servizi, logica di business, integrazioni. | Sonnet |
+| `APIEngineerAgent` | Specialista delle API: implementa gli endpoint secondo i contratti di `APIDesign` (REST, gRPC, GraphQL, eventi), con validazione degli input, modello degli errori, versioni, paginazione, idempotenza, autenticazione e limiti di frequenza, documentazione generata dal contratto e test di contratto; la logica di business resta a `BackendEngineerAgent` [decisione dell'utente]. | Sonnet |
 | `FrontendEngineerAgent` | Interfacce web e componenti. | Sonnet |
 | `MobileEngineerAgent` | App iOS, Android, multipiattaforma. | Sonnet |
 | `DataEngineerAgent` | Pipeline di dati, migrazioni di schema. | Sonnet |
@@ -223,7 +226,13 @@ Regole del gruppo:
 | `DocumentStudioAgent` | Su richiesta, in base al contesto, produce **manuali utente** e **presentazioni PPT complesse** di qualità professionale, pensate di default per un pubblico business o di investitori. Usa la palette del logo o del brand di riferimento; se l'utente fornisce un template lo usa ma rende tutto più curato **senza toccare loghi e banner obbligatori**; riassume bene i punti chiave; descrive i flussi con flowchart curati. Può lavorare **da solo**, separato dal team (sezione 7.9). | Opus (Sonnet per manuali brevi o impaginazioni semplici) |
 | `DataVisualizationAgent` | Legge i dati (Excel, CSV, tabelle nei documenti, risultati di altri agenti), capisce cosa rappresentano i numeri (tipi, unità, parti di un totale, serie temporali, distribuzioni, relazioni) e sceglie il modo migliore di rappresentarli: torta o ciambella, istogramma, barre, linee, dispersione, bolle, tabelle, Sankey, flowchart. Costruisce grafici e flowchart coerenti con la palette. Lavora per `DocumentStudio` e, su richiesta, per `BIReporting` e per il gruppo Business. | Sonnet |
 
-### 4.13 Accorpati o scartati
+### 4.13 Supervisione (1) [decisione dell'utente]
+
+| Agente | Compito | Modello |
+|---|---|---|
+| `OversightMonitorAgent` | **Livello di monitoraggio avanzato sui manager**, indipendente da loro: controlla ciò che fanno `EngineeringManager` e i responsabili (limiti dello scheduler rispettati, nessun gate o approvazione saltati, revisori scelti secondo la tabella, responsabili che non restano attivi, decisioni e ruling registrati, budget, scelte dei modelli dentro le gamme), rileva anomalie (cicli di correzione che non convergono, agenti fermi, `BLOCKED` ripetuti, rilavorazioni) e tiene una traccia di audit. Segnala all'utente; su violazioni critiche (es. azione in produzione senza approvazione) **ferma il flusso**. Riporta direttamente all'utente, non all'`EngineeringManager`. | Sonnet |
+
+### 4.14 Accorpati o scartati
 
 `TechLeadPlannerAgent` (diviso tra manager, responsabili e `WavePlannerAgent`); test di resilienza, di carico, backup → `ObservabilitySREAgent`; licenze → `SupplyChainSecurityAgent`; privacy by design → `ThreatModelingAgent`; stime → manager.
 
@@ -237,6 +246,8 @@ Livello 1  Responsabili: Product, Architecture, Development, Quality, Delivery, 
            Hub e trasversali: ContextKnowledge, DecisionScribe, LessonsLearned, ...
 Livello 2  Agenti specialisti
 Livello 3  Eventuali subagent di supporto (es. ricerca)
+
+Supervisione (fuori dalla gerarchia): OversightMonitorAgent controlla manager e responsabili e riporta direttamente all'utente.
 ```
 
 Regole [scelta di progetto]:
@@ -283,7 +294,7 @@ Per questo **tutti gli agenti dichiarano il modello con l'alias** (`haiku`/`sonn
 
 ### 5.6 Distribuzione in plugin
 
-**Claude Virtual Team** è distribuito come famiglia di plugin con prefisso comune [scelta di progetto]: `claude-virtual-team` (nucleo: manager, contesto e conoscenza, prodotto, architettura, sviluppo, qualità nuovi), `claude-virtual-team-review` (i 24 esistenti), `claude-virtual-team-delivery`, `claude-virtual-team-porting`, `claude-virtual-team-specialists`. Ogni plugin contiene i propri agenti, skill e script deterministici. Se serve un agente non installato, il responsabile lo segnala all'utente.
+**Agentic Virtual Team** è distribuito come famiglia di plugin con prefisso comune [scelta di progetto]: `agentic-virtual-team` (nucleo: manager, contesto e conoscenza, prodotto, architettura, sviluppo, qualità nuovi), `agentic-virtual-team-review` (i 24 esistenti), `agentic-virtual-team-delivery`, `agentic-virtual-team-porting`, `agentic-virtual-team-specialists`. Ogni plugin contiene i propri agenti, skill e script deterministici. Se serve un agente non installato, il responsabile lo segnala all'utente.
 
 ## 6. Avvio degli agenti: limiti, coda, priorità, scelta dei revisori
 
@@ -296,7 +307,7 @@ Per questo **tutti gli agenti dichiarano il modello con l'alias** (`haiku`/`sonn
 
 ### 6.2 La coda è deterministica
 
-Lo **scheduler** è uno script (nella skill `team-scheduler` del plugin `claude-virtual-team`) che la sessione principale interroga:
+Lo **scheduler** è uno script (nella skill `team-scheduler` del plugin `agentic-virtual-team`) che la sessione principale interroga:
 - legge lo stato del lavoro (`.team-memory/project/stato/`);
 - restituisce quali agenti avviare ora, rispettando limiti, dipendenze e priorità, e con quale modello (`model-select.py`, sezione 15 del file 00);
 - registra avvii, completamenti e motivi.
@@ -344,22 +355,22 @@ Notazione: `→` = dopo, `∥` = in parallelo, **[A]** = approvazione obbligator
 `ContextKnowledge` fa le prime domande e chiede all'utente documentazione e materiale (a turni) → `DocumentIngestion` (un'istanza per gruppo di documenti, in parallelo entro il limite) → `DocumentSynthesis` → `ContextKnowledge` pone le domande sulle lacune e contraddizioni emerse → ricerca online solo se utile (11.4) → pubblica il pacchetto di contesto v1
 
 **Fase 1 — Requisiti**
-`RequirementsElicitation` (a turni) → `RequirementsQuality` → `UXDesign` ∥ `Prototyping` → `DecisionScribe` **[A]**
+`FeatureResearch` (se esiste un sistema o un prodotto da analizzare, o su richiesta) → `RequirementsElicitation` (a turni) → `RequirementsQuality` → `UXDesign` ∥ `Prototyping` → `DecisionScribe` **[A]**
 
 **Fase 2 — Architettura**
-`ContextKnowledge` aggiorna il pacchetto → `ArchitectureModeling` ∥ `DomainModeling` → `APIDesign` ∥ `ThreatModeling` ∥ `TechnologyAdvisor` ∥ `CloudPlatformEngineer` (se il progetto è in cloud) → `DevilsAdvocate` → `ArchitectureModeling` integra le obiezioni → `DecisionScribe` **[A]**
+`ContextKnowledge` aggiorna il pacchetto → `ArchitectureModeling` ∥ `DomainModeling` → `APIDesign` ∥ `ThreatModeling` ∥ `TechnologyAdvisor` ∥ `CloudPlatformEngineer` (se il progetto è in cloud) ∥ `IaCArchitect` (se l'infrastruttura è gestita come codice) → `DevilsAdvocate` → `ArchitectureModeling` integra le obiezioni → `DecisionScribe` **[A]**
 
 **Fase 3 — Piano**
 `WavePlanner` → controllo deterministico del piano → `RiskRegister` → `DecisionScribe` **[N]**
 
 **Fase 4 — Per ogni wave**
-1. `ContextKnowledge` invia il contesto della wave agli agenti che partono
+1. `ContextKnowledge` invia il contesto della wave agli agenti che partono; `BestPracticeIdiomatic` prepara il **brief delle buone pratiche** per ogni linguaggio della wave (13.7), che gli sviluppatori leggono prima di scrivere e tengono presente durante la scrittura
 2. `DevEnvironment` ∥ `CIPipelineEngineer` (solo prima wave: ambiente e pipeline minima)
 3. Sviluppatori in parallelo (≤ 5); per ogni task: controlli deterministici veloci → revisione del task (conformità + qualità) → ciclo di correzione (≤ 5 giri)
 4. **Solo a codice della wave completato:** prima `DependencyManager` (lockfile e dipendenze allineati), poi sicurezza (`SecuritySAST` ∥ `KnowledgeSecurity` ∥ `SupplyChainSecurity`) ∥ ricerca di bug (`TestingRegression` ∥ `E2EQuality` ∥ `ResourceConcurrency` ∥ `PlaywrightTest` se la wave tocca l'interfaccia web e i test sono richiesti) ∥ altri revisori dalla tabella 6.4
 5. `RefactoringSynthesizer` → controllo di uscita della wave (sezione 10.2)
 6. `ContextKnowledge` reindicizza il codice nuovo e pubblica il delta
-7. In coda a bassa priorità: `DecisionScribe` ∥ `LessonsLearned` ∥ `TeamEvaluator`
+7. In coda a bassa priorità: `DecisionScribe` ∥ `LessonsLearned` ∥ `TeamEvaluator`; `OversightMonitor` esegue l'audit della wave
 
 **Fase 5 — Accettazione**
 `AcceptanceTraceability` → `TechnicalWriter` → `DecisionScribe` **[N]**
@@ -484,8 +495,9 @@ Le colonne "Deterministico" indicano gli strumenti obbligatori (dettagli nella s
 |---|---|---|---|
 | `RequirementsElicitationAgent` | legge il pacchetto di contesto → prepara il primo blocco di domande → (turni con l'utente) → scrive i requisiti con ID univoci e criteri di accettazione → ripete finché `RequirementsQuality` non trova difetti bloccanti | schema del documento dei requisiti, generatore di ID | documento dei requisiti |
 | `RequirementsQualityAgent` | esegue i controlli deterministici → analizza il significato (contraddizioni, casi mancanti, NFR mancanti) → classifica i difetti (bloccante / da chiarire / suggerimento) → trasforma ogni difetto in domanda | lessico delle parole ambigue, presenza dei criteri di accettazione, duplicati, riferimenti a ID inesistenti | rapporto difetti + domande |
-| `UXDesignAgent` | legge requisiti e utenti → disegna flussi e wireframe → definisce componenti e design system | calcolo dei contrasti della palette | flussi, wireframe, design system |
+| `UXDesignAgent` | legge requisiti e utenti → disegna flussi e wireframe → valuta le librerie e i plugin di frontend più adatti (componenti, animazioni, grafici, design system) per maturità, supporto, accessibilità, peso e licenza → propone soluzioni UX moderne e competitive usando quelle scelte → definisce componenti e design system | calcolo dei contrasti della palette, `registry-check.py` e `license-check.py` (riuso), `bundle-size.py` (peso delle librerie) | flussi, wireframe, design system, librerie frontend consigliate |
 | `PrototypingAgent` | costruisce un prototipo minimo dei flussi critici → lo avvia → raccoglie il feedback dell'utente in domande per i requisiti | verifica che il prototipo si avvii | prototipo + feedback |
+| `FeatureResearchAgent` | legge il contesto e l'indice del codice → esplora l'interfaccia esistente (Playwright o `BrowserOperator`, se richiesto) → inventario delle funzioni attuali UX e backend → confronto con requisiti, segnali d'uso, lezioni, analisi dei concorrenti se presente → elenco **necessarie** (mancano o sono rotte) e **consigliate** (migliorano valore o competitività), con motivazione, valore, sforzo, priorità → candidati requisiti per l'approvazione | `feature-inventory.py` (inventario di endpoint, schermate e componenti dal codice), `feature-gap.py` (confronto inventario ↔ requisiti ↔ matrice dei concorrenti), `idea-log.py` (riuso, punteggio impatto/sforzo) | rapporto as-is, elenco funzioni necessarie e consigliate |
 
 ### 9.4 Architettura
 
@@ -497,13 +509,15 @@ Le colonne "Deterministico" indicano gli strumenti obbligatori (dettagli nella s
 | `ThreatModelingAgent` | per ogni componente e flusso di dati → minacce per categoria (es. STRIDE) → contromisure → requisiti di sicurezza da aggiungere | checklist di copertura per componente | modello delle minacce |
 | `TechnologyAdvisorAgent` | per ogni scelta tecnologica → interroga i registri per versioni e fine supporto → confronta alternative (default: stabile più recente con supporto) | API dei registri, dati di fine supporto | raccomandazioni con fonti |
 | `DevilsAdvocateAgent` | legge la proposta → cerca i 3-5 punti deboli più gravi → per ognuno propone una prova o un'alternativa | — | obiezioni |
+| `IaCArchitectAgent` | dai requisiti, dall'architettura e dalle scelte cloud → strumento IaC (con motivazione) → struttura dei moduli e degli ambienti → gestione e protezione dello stato → convenzioni (nomi, etichette, versioni dei provider) → policy-as-code → flusso piano/revisione/applicazione nella pipeline | `terraform validate`/`tflint` sui moduli di esempio, `iac-structure-check.py` (struttura, versioni dei provider fissate, stato remoto), test delle policy (`conftest test`) | progetto IaC, ADR, moduli di riferimento |
 
 ### 9.5 Sviluppo
 
 | Agente | Workflow | Deterministico | Output |
 |---|---|---|---|
-| `WavePlannerAgent` | sezione 10.2 | validatore del piano (sezione 13) | `docs/waves/*.md` |
-| `BackendEngineerAgent`, `FrontendEngineerAgent`, `MobileEngineerAgent`, `DataEngineerAgent` (e, per la parte di codice, `IntegrationEngineer`, `SecurityEngineer`, `CloudPlatformEngineer`, `CIPipelineEngineer`, agenti di porting, specialisti) | **legge sempre i file di sviluppo**: indice delle wave, file della wave, brief del task, contratti e ADR collegati, registro della wave → prenota i file → scrive il test che fallisce → implementa → controlli veloci → test → commit → **traccia** ogni passo nel registro e scrive il report (file toccati, test, scostamenti dal piano con motivo, decisioni) → rilascia le prenotazioni | formattatore, linter, controllo dei tipi, compilatore, test (hook su ogni modifica); per il dato: migrazione di prova | codice, test, report del task |
+| `WavePlannerAgent` | sezione 10.2; marca i task con cicli, ricorsioni o algoritmi su collezioni per il metodo di induzione | validatore del piano (sezione 13) | `docs/waves/*.md` |
+| `APIEngineerAgent` | legge contratto, ADR e brief delle buone pratiche → prenota i file → test di contratto che falliscono → implementa endpoint, validazione, errori, versioni, idempotenza, autenticazione e limiti → genera la documentazione dal contratto → test → report | `contract-test.py`, `openapi-lint.py`, `api-breaking.py` (riuso), test del progetto | endpoint, documentazione API, test di contratto |
+| `BackendEngineerAgent`, `FrontendEngineerAgent`, `MobileEngineerAgent`, `DataEngineerAgent` (e, per la parte di codice, `IntegrationEngineer`, `SecurityEngineer`, `CloudPlatformEngineer`, `CIPipelineEngineer`, agenti di porting, specialisti) | **legge sempre i file di sviluppo**: indice delle wave, file della wave, brief del task, contratti e ADR collegati, registro della wave, **brief delle buone pratiche** del proprio linguaggio (da tenere presente per tutto il task) → prenota i file → scrive il test che fallisce → implementa applicando il **metodo di induzione** a cicli e ricorsioni (invariante, caso base, passo induttivo, terminazione, complessità; skill `induction-method`) → controlli veloci → test → commit → **traccia** ogni passo nel registro e scrive il report (file toccati, test, scostamenti dal piano con motivo, decisioni) → rilascia le prenotazioni | formattatore, linter, controllo dei tipi, compilatore, test (hook su ogni modifica); per il dato: migrazione di prova | codice, test, report del task |
 | `IntegrationEngineerAgent` | legge contratti e documentazione del sistema esterno → prenota i file → scrive adattatori con timeout, ritentativi con attesa crescente, idempotenza, gestione degli errori → test contro simulatori (mock/sandbox del fornitore) → nella wave di integrazione collega i moduli e verifica i flussi tra componenti | test di contratto, test contro sandbox, validazione degli schemi dei messaggi | adattatori, flussi integrati, test |
 | `SecurityEngineerAgent` | legge modello delle minacce e requisiti di sicurezza → sceglie librerie e standard consolidati (mai crittografia fatta in casa) → implementa con test che provano anche i casi di abuso (accesso negato, token scaduti, permessi errati) → configurazioni sicure di default | SAST sul proprio codice, ricerca di segreti, test dei casi di abuso, verifica delle configurazioni (intestazioni di sicurezza, TLS) | funzioni di sicurezza + test |
 | `CloudPlatformEngineerAgent` | (Fase 2) dai requisiti di qualità → servizi del provider con alternative e costi → permessi a privilegio minimo → (Fase 4) codice per SDK e serverless → passa le scelte a `InfrastructureProvisioning` | validatori delle policy IAM (es. IAM Access Analyzer, policy linter), stima dei costi, emulatori locali dove esistono | scelte cloud documentate, policy, codice cloud |
@@ -581,6 +595,12 @@ Workflow comune dei **24 revisori esistenti**: ricevono diff, brief e report →
 |---|---|---|---|
 | `BrowserContextAgent` | all'avvio di una sessione: carica preferenze, limiti già usati sul sito, modelli delle pagine e procedure → decide se il compito riguarda il progetto (domanda all'utente se non è chiaro) → se sì chiede la fetta a `ContextKnowledge` in sola lettura → prepara la fetta di sessione; a fine sessione: registra limiti, nuovi modelli di pagina, procedure e registro delle esecuzioni, unendo i doppioni | validazione del formato di limiti, modelli e procedure; versioni dei modelli di pagina; deduplicazione | fetta di sessione, memoria dell'operatore aggiornata |
 | `BrowserOperatorAgent` | riceve la fetta di sessione → concorda i limiti con l'utente → esplora con il ciclo osserva → decide → controlla i limiti → agisce → verifica → registra → (se richiesto) impara la pagina o la procedura → svolge l'azione richiesta o ripete la procedura → rapporto finale con azioni, prove e problemi | `limits-guard.py` prima di ogni azione; verifica delle condizioni attese; registro delle azioni | risultato del compito, modelli e procedure proposti, registro |
+
+### 9.13 Supervisione
+
+| Agente | Workflow | Deterministico | Output |
+|---|---|---|---|
+| `OversightMonitorAgent` | a ogni chiusura di fase e di wave, e su eventi critici (avvio in produzione, budget oltre soglia, `BLOCKED` ripetuto) → `oversight-audit.py` confronta le azioni registrate dei manager con le regole → valuta le anomalie → rapporto di audit → avviso all'utente; per violazioni critiche imposta lo stato "fermo" che lo scheduler rispetta finché l'utente non decide | `oversight-audit.py` (regole: limiti, gate, approvazioni, tabella dei revisori, gamme dei modelli, responsabili brevi, ruling registrati, budget), `anomaly-check.py` (cicli che non convergono, agenti fermi, rilavorazioni), `flow-halt.py` | rapporto di audit, avvisi, eventuale fermo del flusso |
 
 ## 10. Architettura dopo i requisiti e pianificazione in wave
 
@@ -960,6 +980,7 @@ La verifica che le buone pratiche siano applicate al codice spetta a `BestPracti
   - regole nate dalle lezioni apprese.
 - **Da lezione a regola**: quando una pratica è verificabile in modo meccanico, `BestPracticeIdiomaticAgent` la trasforma in una regola di lint o Semgrep personalizzata. Prima di attivarla la prova su esempi giusti e sbagliati. Da quel momento la verifica è deterministica e gira già al livello 1-2.
 - **Verifica a due strati**: le regole meccaniche girano come strumenti; le pratiche che richiedono giudizio (es. "gli errori di dominio non vengono nascosti") le valuta il modello.
+- **Brief delle buone pratiche prima della scrittura** [decisione dell'utente]: a inizio di ogni wave, per ogni linguaggio e framework dei task, `BestPracticeIdiomaticAgent` produce `stato/wave/<W>-buone-pratiche-<linguaggio>.md`: le pratiche pertinenti del catalogo (con esempi giusti e sbagliati), le lezioni collegate e le convenzioni del progetto, in forma breve. Il brief è citato nel brief di ogni task; gli sviluppatori lo leggono prima di iniziare e lo tengono presente per tutto il task (fa parte della lettura obbligatoria di `dev-tracking`). Le pratiche meccaniche sono anche regole di livello 1, quindi la violazione emerge subito durante la scrittura.
 - **Rapporto di conformità** a fine wave: per ogni pratica pertinente indica applicata, violata (con file e riga) o non applicabile, più la percentuale complessiva. Il rapporto entra nel QSI nella categoria "Idiomatic Code & Integrations".
 
 ## 14. Memoria condivisa e comunicazione tra agenti
@@ -1018,7 +1039,7 @@ La definizione dettagliata delle **skill** di ogni agente (contenuto di ogni `SK
 
 ### 15.2 Impatto sulla spec esistente
 
-- Il plugin si chiama **Claude Virtual Team** [decisione dell'utente]; la spec diventa v5.0.0 con questo titolo.
+- Il plugin si chiama **Agentic Virtual Team** [decisione dell'utente]; la spec diventa v5.0.0 con questo titolo.
 - Il DAG attuale diventa il flusso 7.6; i 24 agenti diventano il pool di revisione.
 - QSI resta per la revisione; `TeamEvaluatorAgent` aggiunge una misura di qualità del processo, da definire sul progetto pilota.
 - La sezione di installazione si estende ai 5 plugin (5.6) e al profilo locale (5.5).
@@ -1042,7 +1063,7 @@ Prese il 2026-10-17 accettando le proposte di default [decisione dell'utente]:
 6. **Primo giro di costruzione:** spec v5.0.0 + implementazione della fase 1 (nucleo), con i 24 agenti esistenti implementati solo nella misura in cui servono al nucleo.
 7. **Progetto pilota:** un'applicazione piccola ma completa (requisiti → rilascio in staging); la fase 1 è finita quando il team la porta a termine.
 
-Aggiunte successive [decisione dell'utente]: massimo 10 agenti contemporanei con il resto in sequenza; sequenze logiche (sicurezza e bug hunting dopo il codice); due modalità dell'architetto; `WavePlannerAgent` con file per wave; sistema deterministico dove serve; contesto che comunica a intervalli con tutti; `DecisionScribeAgent` con riepilogo completo in Markdown; agenti per la lettura di documenti di ogni formato; agente di contesto che fa domande, chiede tutto il materiale all'utente e cerca online solo se utile; `PlaywrightTestAgent` che scrive ed esegue test Playwright su richiesta; connessioni MCP, incluso Chrome; calibrazione dei pesi con auto-ricalibrazione efficiente; verifica delle buone pratiche sul codice; esecuzione su modello locale Ollama se richiesto; il plugin si chiama Claude Virtual Team; `IntegrationEngineer`, `CloudPlatformEngineer`, `SecurityEngineer`, `CIPipelineEngineer`, `DependencyManager` e quattro nuovi specialisti condizionali; gli sviluppatori leggono sempre i file di sviluppo e tracciano cosa fanno e su cosa stanno lavorando; `BrowserOperatorAgent` che esplora Chrome entro limiti concordati prima, impara pagine e procedure e le ripete, anche da solo, con un proprio agente di contesto personale (`BrowserContextAgent`); ogni agente ha una gamma di modelli e il modello di ogni compito si sceglie in base alla complessità e al tipo di lavoro; gruppo Business e marketing su richiesta (mercato, concorrenti e gap dell'app, agente economico, brand e marketing); Studio documenti e presentazioni (manuali e PPT di livello business o investitori, palette del brand, template rispettati senza toccare loghi e banner, flowchart, scelta del grafico in base ai dati), anche da solo; `MailArchiveAnalystAgent` che analizza cartelle di posta salvata in vari formati, ricostruisce i thread e riassume punti chiave, aperti e chiusi, anche da solo.
+Aggiunte successive [decisione dell'utente]: massimo 10 agenti contemporanei con il resto in sequenza; sequenze logiche (sicurezza e bug hunting dopo il codice); due modalità dell'architetto; `WavePlannerAgent` con file per wave; sistema deterministico dove serve; contesto che comunica a intervalli con tutti; `DecisionScribeAgent` con riepilogo completo in Markdown; agenti per la lettura di documenti di ogni formato; agente di contesto che fa domande, chiede tutto il materiale all'utente e cerca online solo se utile; `PlaywrightTestAgent` che scrive ed esegue test Playwright su richiesta; connessioni MCP, incluso Chrome; calibrazione dei pesi con auto-ricalibrazione efficiente; verifica delle buone pratiche sul codice; esecuzione su modello locale Ollama se richiesto; il plugin si chiama Agentic Virtual Team; `IntegrationEngineer`, `CloudPlatformEngineer`, `SecurityEngineer`, `CIPipelineEngineer`, `DependencyManager` e quattro nuovi specialisti condizionali; gli sviluppatori leggono sempre i file di sviluppo e tracciano cosa fanno e su cosa stanno lavorando; `BrowserOperatorAgent` che esplora Chrome entro limiti concordati prima, impara pagine e procedure e le ripete, anche da solo, con un proprio agente di contesto personale (`BrowserContextAgent`); ogni agente ha una gamma di modelli e il modello di ogni compito si sceglie in base alla complessità e al tipo di lavoro; `APIEngineerAgent`, `IaCArchitectAgent`, `FeatureResearchAgent` (analisi dell'as-is) e il livello di supervisione `OversightMonitorAgent` sui manager; brief delle buone pratiche passato agli sviluppatori prima della scrittura; metodo di induzione sempre applicato in sviluppo; `UXDesign` valuta e usa le migliori librerie di frontend; gruppo Business e marketing su richiesta (mercato, concorrenti e gap dell'app, agente economico, brand e marketing); Studio documenti e presentazioni (manuali e PPT di livello business o investitori, palette del brand, template rispettati senza toccare loghi e banner, flowchart, scelta del grafico in base ai dati), anche da solo; `MailArchiveAnalystAgent` che analizza cartelle di posta salvata in vari formati, ricostruisce i thread e riassume punti chiave, aperti e chiusi, anche da solo.
 
 ## 17. Skill (definite gruppo per gruppo)
 
@@ -1052,14 +1073,14 @@ Aggiunte successive [decisione dell'utente]: massimo 10 agenti contemporanei con
 - Il campo `skills` del frontmatter di un agente **precarica il contenuto completo** delle skill elencate all'avvio (fino a 32). Le altre skill restano richiamabili con lo strumento `Skill` durante il lavoro.
 - I file di riferimento si caricano solo quando servono; gli **script vengono eseguiti, non letti**, quindi non consumano contesto. `${CLAUDE_SKILL_DIR}` indica la cartella della skill; `allowed-tools` permette di eseguire i suoi script senza richieste di permesso.
 - Consigliato: `SKILL.md` sotto le 500 righe, materiale lungo nei file di riferimento.
-- Nei plugin le skill sono richiamate come `/claude-virtual-team:<nome-skill>`.
+- Nei plugin le skill sono richiamate come `/agentic-virtual-team:<nome-skill>`.
 
 ### 17.2 Regole di progetto per le skill [scelta di progetto]
 
 1. **Tre tipi di skill**
    - **Protocollo** (precaricata): regole che l'agente deve seguire sempre. Molto corta (obiettivo < 150 righe), il resto nei riferimenti.
    - **Metodo** (su richiesta): procedure usate solo in certi momenti; l'agente le richiama quando servono.
-   - **Comando** (richiamata dall'utente): avvia un flusso, es. `/claude-virtual-team:new-project`. Quelle con effetti esterni (rilascio) hanno `disable-model-invocation: true`, così il modello non le avvia da solo.
+   - **Comando** (richiamata dall'utente): avvia un flusso, es. `/agentic-virtual-team:new-project`. Quelle con effetti esterni (rilascio) hanno `disable-model-invocation: true`, così il modello non le avvia da solo.
 2. **Determinismo negli script.** Ogni controllo o calcolo oggettivo è uno script nella cartella `scripts/` della skill, in **Python senza dipendenze esterne dove possibile** (funziona uguale su Windows, macOS e Linux). La skill dice quando chiamarlo e come leggere il risultato; lo script restituisce JSON con esito e dettagli, e codice di uscita 0 = passa, 1 = non passa, 2 = errore dello strumento.
 3. **Strumenti esterni** (linter, scanner, runner di test): richiamati tramite uno script adattatore che normalizza l'output nello stesso JSON. Se lo strumento manca, l'esito è "non eseguito", mai "passa".
 4. **Una skill, una responsabilità.** Se due agenti fanno la stessa procedura, condividono la skill; una skill specifica esiste solo se la procedura è davvero di un solo agente.
@@ -1096,7 +1117,7 @@ Aggiunte successive [decisione dell'utente]: massimo 10 agenti contemporanei con
 
 ### 17.5 Comandi per l'utente
 
-Richiamati come `/claude-virtual-team:<nome>`; ognuno avvia il flusso corrispondente della sezione 7 tramite `EngineeringManagerAgent`.
+Richiamati come `/agentic-virtual-team:<nome>`; ognuno avvia il flusso corrispondente della sezione 7 tramite `EngineeringManagerAgent`.
 
 | Comando | Flusso | Note |
 |---|---|---|
@@ -1333,7 +1354,7 @@ Ogni specialista precarica la propria skill + `team-protocol`; chi scrive codice
 
 **Skill precaricate per agente** (oltre a `team-protocol`): ogni agente → `business-research-rules` + la propria skill + `untrusted-content`; su richiesta `web-research-policy`, `mcp-usage` (es. server di ricerca web).
 
-**Distribuzione**: plugin separato `claude-virtual-team-business`, installato solo da chi vuole queste analisi.
+**Distribuzione**: plugin separato `agentic-virtual-team-business`, installato solo da chi vuole queste analisi.
 
 
 ### 17.17 Studio documenti e presentazioni
@@ -1353,4 +1374,18 @@ Ogni specialista precarica la propria skill + `team-protocol`; chi scrive codice
 
 **Server MCP opzionali**: strumenti di design (es. Canva, Figma) solo se l'utente li ha collegati e lo chiede; altrimenti tutto viene prodotto in locale.
 
-**Distribuzione**: plugin separato `claude-virtual-team-studio`, utilizzabile anche senza il resto del team.
+**Distribuzione**: plugin separato `agentic-virtual-team-studio`, utilizzabile anche senza il resto del team.
+
+### 17.18 Aggiunte della revisione 3
+
+| Skill | Tipo | Usata da | Scopo e contenuto | Script deterministici |
+|---|---|---|---|---|
+| `induction-method` | protocollo, precaricata | **tutti gli sviluppatori** e gli agenti di porting | Il metodo di induzione della spec (§3) applicato **durante la scrittura**: per ogni ciclo o ricorsione dichiarare l'invariante, verificare caso base e passo induttivo, la terminazione e la complessità; preferire la soluzione semplice se N è piccolo (regole anti-over-engineering); scrivere i test che corrispondono al caso base e ai casi limite dell'invariante. Per i task marcati dal `WavePlanner`, il report riporta invariante e complessità. | `induction-notes-check.py`: i task marcati hanno nel report invariante, caso base, passo e complessità; `guardrail-check.py` (riuso) |
+| `practice-brief` | metodo | `BestPracticeIdiomatic` | Come comporre il brief delle buone pratiche per linguaggio e framework (13.7): solo pratiche pertinenti ai task della wave, esempi brevi, lezioni collegate, convenzioni del progetto; lunghezza massima. | `practice-brief.py --wave W --lang L`: seleziona dal catalogo le pratiche per linguaggio, framework e tag dei task e produce il brief; `brief-size.py`: lunghezza entro il limite |
+| `api-engineering` | protocollo, precaricata | `APIEngineer` | Implementare dal contratto: validazione degli input, mappatura degli errori (RFC 9457), versioni, paginazione, idempotenza, autenticazione e autorizzazione, limiti di frequenza, documentazione generata; test di contratto prima del codice. Riferimenti per framework (FastAPI, Express/NestJS, Spring, ASP.NET, Go). | `contract-test.py`, `openapi-lint.py`, `api-breaking.py` (riuso); `api-impl-check.py`: ogni operazione del contratto ha un'implementazione e un test |
+| `iac-architecture` | protocollo, precaricata | `IaCArchitect` (riusata da `InfrastructureProvisioning`) | Scelta dello strumento IaC; struttura dei moduli; stato remoto, bloccato e cifrato; ambienti separati; versioni dei provider fissate; etichette; policy-as-code; flusso piano → revisione → applicazione; riferimenti per strumento (`terraform-opentofu.md`, `pulumi.md`, `cloudformation-cdk.md`, `bicep.md`, `ansible.md`). | `iac-structure-check.py`, `terraform validate`/`tflint` (adattatori), `conftest test` (adattatore) |
+| `feature-research` | protocollo, precaricata | `FeatureResearch` | Inventario dell'as-is (UX e backend); criteri per "necessaria" (requisito non coperto, funzione rotta, rischio, obbligo normativo) e "consigliata" (valore per l'utente, competitività, semplificazione); prove per ogni proposta; formato candidato requisito. | `feature-inventory.py`, `feature-gap.py`, `idea-log.py` (riuso) |
+| `frontend-libraries` | metodo | `UXDesign` (anche `FrontendEngineer`, `TechnologyAdvisor`) | Valutazione delle librerie e dei plugin di frontend (componenti, animazioni, grafici, icone, design system): maturità, manutenzione, accessibilità, peso nel bundle, licenza, compatibilità con il framework; come proporre UX moderne e competitive senza appesantire l'applicazione. | `registry-check.py`, `license-check.py`, `bundle-size.py` (riuso) |
+| `oversight` | protocollo, precaricata | `OversightMonitor` | Regole controllate sui manager; gravità delle violazioni (critica → fermo del flusso; importante → avviso; minore → rapporto); formato del rapporto di audit; quando avvisare l'utente. | `oversight-audit.py`, `anomaly-check.py`, `flow-halt.py` (imposta e rimuove il fermo in `stato/`, letto dallo scheduler) |
+
+Aggiornamenti alle skill esistenti: `dev-tracking` aggiunge il brief delle buone pratiche alla lettura obbligatoria; `ux-design` usa `frontend-libraries`; `review-best-practices` produce anche il brief con `practice-brief`; gli sviluppatori (incluso `APIEngineer`) precaricano `induction-method`; lo scheduler non avvia agenti quando `flow-halt.py` ha impostato il fermo.

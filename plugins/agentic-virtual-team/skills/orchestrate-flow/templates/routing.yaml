@@ -1,0 +1,34 @@
+schema_version: 1
+rules:
+  - match: {any_code: true}
+    reviewers: [BestPracticeIdiomatic, TestingRegression, SecuritySAST]
+  - match: {content_patterns: ["for ", "while ", "recurs"]}
+    reviewers: [InductionAlgorithmic]
+  - match: {content_patterns: ["async ", "await ", "Thread", "Lock", "goroutine", "synchronized"]}
+    reviewers: [ResourceConcurrency]
+  - match: {globs: ["**/*.sql", "**/migrations/**", "**/models.py", "**/*.prisma"]}
+    reviewers: [DatabaseOptimizer]
+  - match: {globs: ["**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.css", "**/*.scss"]}
+    reviewers: [AccessibilityUX, Localization]
+    optional_reviewers: [PlaywrightTest]                 # solo se i test browser sono richiesti
+  - match: {globs: ["**/package.json", "**/package-lock.json", "**/pyproject.toml", "**/uv.lock", "**/poetry.lock", "**/requirements*.txt", "**/pom.xml", "**/build.gradle*", "**/*.csproj", "**/Cargo.toml", "**/Cargo.lock", "**/go.mod", "**/go.sum"]}
+    before: [DependencyManager]
+    reviewers: [KnowledgeSecurity, IntegrationDependencies]
+  - match: {content_patterns: ["requests.", "httpx.", "fetch(", "axios", "grpc"]}
+    reviewers: [IntegrationDependencies]
+  - match: {content_patterns: ["json.", "protobuf", "avro", "encode(", "decode(", "struct.pack"]}
+    reviewers: [DataEncodingFormat]
+  - match: {content_patterns: ["ctypes", "cffi", "wasm", "JNI", "import \"C\""]}
+    reviewers: [LanguageInteroperability]
+  - match: {globs: [".github/workflows/**", ".gitlab-ci.yml", "azure-pipelines.yml", "**/Dockerfile", "**/*.tf", "**/k8s/**", "**/helm/**"]}
+    reviewers: [CICDRelease]
+  - match: {tags: [pii, payments]}                       # tag assegnati in architettura ai componenti
+    reviewers: [ComplianceRegulatory]
+  - match: {tags: [hot_path], requirements_category: [prestazioni]}
+    reviewers: [PerformanceProfiling]
+  - match: {new_modules: true}
+    reviewers: [ArchitectureDesignPattern]
+  - match: {public_api_changed: true}
+    reviewers: [DocAPIContract]
+  - match: {deprecated_apis: true}
+    reviewers: [LegacyModernization]

@@ -1,0 +1,14 @@
+{
+  "name": "agentic-virtual-team-local",
+  "description": "Local marketplace for the Agentic Virtual Team plugin",
+  "owner": {
+    "name": "Marco Passaretti"
+  },
+  "plugins": [
+    {
+      "name": "agentic-virtual-team",
+      "source": "./plugins/agentic-virtual-team",
+      "description": "Agentic Virtual Team - multi-agent software engineering team (core)"
+    }
+  ]
+}

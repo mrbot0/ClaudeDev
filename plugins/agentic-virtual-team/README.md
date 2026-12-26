@@ -1,0 +1,308 @@
+# Agentic Virtual Team (fasi 1A, 1B, 1C-1, 1C-2, 1C-3 e 1C-4)
+
+## Scopo
+
+Plugin `agentic-virtual-team` (sigla AVT). Fase 1A: fondamenta, cioè una libreria Python (`lib/avt`) e sette script a riga di comando che gestiscono memoria condivisa, prenotazione dei file, avanzamento, registro delle ondate, scheduler, scelta del modello e approvazioni dell'utente. Fase 1B: 26 agenti, 44 skill, 15 comandi e un hook di livello 1. Fase 1C-1: nove script del manager (profilo dei flussi, gate di fase, validazione dei piani di assegnazione, controllo dei contratti, brief e pacchetto di revisione dei task, instradamento dei revisori, gate di uscita della wave, budget). Fase 1C-2: 22 script di contesto e conoscenza (lettura e controllo dei documenti, registro delle ricerche, intake, indice del codice, pacchetti di contesto con fette e delta, diario delle decisioni, lezioni, metriche del team). Fase 1C-3: 17 script di prodotto, architettura e pianificazione delle wave (documento dei requisiti, modello C4, ADR, contratti OpenAPI, grafo e dimensione delle wave). Fase 1C-4: 16 script di sviluppo e qualità (rilievi e duplicati, scostamenti dal piano, controllo dei report e delle note di induzione, controllo di eccesso di ingegneria, brief e prova delle regole delle buone pratiche, adattatori Semgrep e gitleaks, quattro script Playwright, peso del bundle) e i livelli 2-4 di `run-checks.py`. Gli script non usano input interattivo e scrivono solo nei comandi di scrittura espliciti; non usano la rete, salvo `osv-scanner` al livello 3 di `run-checks.py` (database delle vulnerabilità, sentenza S4) e gli strumenti del livello 4 (`zap-baseline` e `k6` verso un ambiente di `dast_allowlist`, mai `production`; `cosign` se la verifica lo richiede).
+
+Ogni script stampa su stdout **un solo** JSON con `tool`, `version`, `status`, `summary`, `details`, `duration_ms`. `status` è `pass` | `fail` | `error` | `not_run` con codici di uscita 0 | 1 | 2 | 3. Senza argomenti, o senza radice del progetto, lo script risponde con codice 2 e `ARGS_INVALID` / `ROOT_MISSING`.
+
+## Struttura
+
+```
+.claude-plugin/plugin.json   manifest del plugin
+agents/                      26 agenti
+hooks/hooks.json             hook di livello 1 (PostToolUse)
+tests/pending-scripts.yaml   script citati dalle skill e non ancora realizzati (oggi vuoto)
+lib/avt/                     libreria condivisa (orario, ID, lock, percorsi, risultati, ...)
+skills/<skill>/scripts/      script a riga di comando
+tests/                       test pytest (pythonpath = lib, da pytest.ini nella radice del repository)
+requirements.txt             PyYAML>=6.0
+```
+
+## Test
+
+```
+pip install -r requirements.txt pytest
+python -m pytest
+```
+
+## Script
+
+Tutti accettano `--root <cartella>` (in alternativa a `AVT_PROJECT_ROOT`). Percorsi relativi a `plugins/agentic-virtual-team/`.
+
+| Script | Esempio |
+|---|---|
+| `skills/team-protocol/scripts/memory.py` | `python memory.py next-id DEC` |
+| `skills/coordination-board/scripts/claims.py` | `python claims.py claim --files src/a.py --task T-1 --agent BackendEngineer` |
+| `skills/dev-tracking/scripts/progress.py` | `python progress.py now` |
+| `skills/wave-execution/scripts/ledger.py` | `python ledger.py resume --wave W01` |
+| `skills/team-scheduler/scripts/scheduler.py` | `python scheduler.py status` |
+| `skills/team-scheduler/scripts/model-select.py` | `python model-select.py explain --id MSEL-0001` |
+| `skills/user-checkpoint/scripts/approval.py` | `python approval.py pending` |
+| `skills/orchestrate-flow/scripts/flow-profile.py` | `python flow-profile.py init` / `python flow-profile.py new-project --fact wave=first --record` |
+| `skills/orchestrate-flow/scripts/phase-gate.py` | `python phase-gate.py sviluppo --wave W01` |
+| `skills/lead-planning/scripts/validate-assignment.py` | `python validate-assignment.py validate piano.yaml --lead DevelopmentLead` |
+| `skills/contract-first/scripts/contracts-check.py` | `python contracts-check.py check --waves docs/waves/` |
+| `skills/wave-execution/scripts/task-brief.py` | `python task-brief.py wave-01.md W01-T01` |
+| `skills/wave-execution/scripts/review-package.py` | `python review-package.py --base <sha> --head <sha> --task W01-T01` |
+| `skills/reviewer-routing/scripts/route-reviewers.py` | `python route-reviewers.py route --diff pacchetto.md` |
+| `skills/wave-exit-gate/scripts/wave-gate.py` | `python wave-gate.py check --wave W01` |
+| `skills/budget-control/scripts/budget.py` | `python budget.py add --agent A --task T --tokens N` |
+
+### Script di contesto e conoscenza (fase 1C-2)
+
+I 22 script seguenti si lanciano con `--root` prima del sottocomando, nella forma esatta riportata. Scrivono file solo `research-log.py open|close`, `intake.py record` e `checklist --set`, `ingest.py`, `repo-index.py build`, `pack-build.py build`, `lesson.py add` e `decisions.py collect`.
+
+| Script | Esempio | Che cosa fa |
+|---|---|---|
+| `skills/web-research-policy/scripts/research-log.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/web-research-policy/scripts/research-log.py" --root "${CLAUDE_PROJECT_DIR}" open --question "<domanda>" --reason "<motivo>" --decision-ref DEC-0001` | apre una ricerca web (`RS-nnnn`); `fail` se la risposta è già nelle fonti |
+| `skills/web-research-policy/scripts/research-log.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/web-research-policy/scripts/research-log.py" --root "${CLAUDE_PROJECT_DIR}" close --id RS-0001 --sources <url1,url2> --answer-file risposta.md` | chiude la ricerca con fonti e risposta |
+| `skills/untrusted-content/scripts/injection-scan.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/untrusted-content/scripts/injection-scan.py" --root "${CLAUDE_PROJECT_DIR}" scan <file o cartella>` | cerca frasi sospette, caratteri nascosti e dati personali |
+| `skills/mcp-usage/scripts/mcp-health.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/mcp-usage/scripts/mcp-health.py" --root "${CLAUDE_PROJECT_DIR}" check --servers <s1,s2>` | verifica la configurazione dei server MCP, senza collegarsi |
+| `skills/context-intake/scripts/intake.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-intake/scripts/intake.py" --root "${CLAUDE_PROJECT_DIR}" checklist web --set` | voci di intake per tipo di progetto; con `--set` registra il tipo |
+| `skills/context-intake/scripts/intake.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-intake/scripts/intake.py" --root "${CLAUDE_PROJECT_DIR}" missing` | voci della lista senza risposta registrata |
+| `skills/context-intake/scripts/intake.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-intake/scripts/intake.py" --root "${CLAUDE_PROJECT_DIR}" asked --topic <argomento>` | domande già poste all'utente |
+| `skills/context-intake/scripts/intake.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-intake/scripts/intake.py" --root "${CLAUDE_PROJECT_DIR}" record --question "<domanda>" --answer "<risposta>" --item web-1` | registra una risposta dell'utente |
+| `skills/document-ingestion/scripts/ingest.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/document-ingestion/scripts/ingest.py" --root "${CLAUDE_PROJECT_DIR}" <file o cartella> --group-size 5` | converte i documenti in fonti `SRC` (ancore comprese) |
+| `skills/document-ingestion/scripts/hash.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/document-ingestion/scripts/hash.py" --root "${CLAUDE_PROJECT_DIR}" <file1> <file2>` | impronta SHA-256 dei file |
+| `skills/document-ingestion/scripts/completeness.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/document-ingestion/scripts/completeness.py" --root "${CLAUDE_PROJECT_DIR}" --source SRC-0001` | verifica che la fonte sia stata estratta per intero |
+| `skills/document-synthesis/scripts/cite-check.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/document-synthesis/scripts/cite-check.py" --root "${CLAUDE_PROJECT_DIR}" <pacchetto>` | ogni affermazione ha una citazione valida |
+| `skills/document-synthesis/scripts/numbers-check.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/document-synthesis/scripts/numbers-check.py" --root "${CLAUDE_PROJECT_DIR}" <pacchetto>` | i numeri citati compaiono nell'ancora indicata |
+| `skills/document-synthesis/scripts/contradiction-candidates.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/document-synthesis/scripts/contradiction-candidates.py" --root "${CLAUDE_PROJECT_DIR}" --sources SRC-0001,SRC-0002` | valori diversi per la stessa chiave in fonti diverse |
+| `skills/context-pack/scripts/repo-index.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/repo-index.py" --root "${CLAUDE_PROJECT_DIR}" build --paths src --incremental` | indice del codice in `contesto/indice-codice.json` |
+| `skills/context-pack/scripts/pack-build.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/pack-build.py" --root "${CLAUDE_PROJECT_DIR}" build --version 1` | assembla il pacchetto `CTX` dalla bozza `bozza-v1.md` |
+| `skills/context-pack/scripts/slice.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/slice.py" --root "${CLAUDE_PROJECT_DIR}" --agent BackendEngineer --task W01-T01 --max-tokens 4000` | fetta del pacchetto per un agente |
+| `skills/context-pack/scripts/delta.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/delta.py" --root "${CLAUDE_PROJECT_DIR}" 1 2` | differenze tra due versioni del pacchetto |
+| `skills/decision-journal/scripts/decisions.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/decision-journal/scripts/decisions.py" --root "${CLAUDE_PROJECT_DIR}" collect --since 2026-10-01` | raccoglie decisioni, regole, approvazioni, ADR, lezioni e rischi dalla data |
+| `skills/decision-journal/scripts/relevance.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/decision-journal/scripts/relevance.py" --root "${CLAUDE_PROJECT_DIR}" --input stato/decisioni-raccolte.json` | filtra le voci rilevanti per il diario |
+| `skills/decision-journal/scripts/summary-check.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/decision-journal/scripts/summary-check.py" --root "${CLAUDE_PROJECT_DIR}" <file>` | controlla sezioni, link e ID del riepilogo |
+| `skills/decision-journal/scripts/decision-conflicts.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/decision-journal/scripts/decision-conflicts.py" --root "${CLAUDE_PROJECT_DIR}"` | trova decisioni attive in conflitto |
+| `skills/lessons-learned/scripts/lesson.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/lessons-learned/scripts/lesson.py" --root "${CLAUDE_PROJECT_DIR}" add --file lezione.yaml` | aggiunge una lezione (`LES`, o `GLES` proposta se generale) |
+| `skills/lessons-learned/scripts/lesson.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/lessons-learned/scripts/lesson.py" --root "${CLAUDE_PROJECT_DIR}" query --agent BackendEngineer --tech python` | lezioni utili a un agente |
+| `skills/lessons-learned/scripts/lesson.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/lessons-learned/scripts/lesson.py" --root "${CLAUDE_PROJECT_DIR}" dedupe` | coppie di lezioni simili |
+| `skills/lessons-learned/scripts/lesson.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/lessons-learned/scripts/lesson.py" --root "${CLAUDE_PROJECT_DIR}" promote-candidates` | lezioni candidate alla memoria generale |
+| `skills/project-reporting/scripts/report-check.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/project-reporting/scripts/report-check.py" --root "${CLAUDE_PROJECT_DIR}" check messaggio.md --kind approval` | controlla un messaggio all'utente (`approval`, `notification`, `status`) |
+| `skills/team-evaluation/scripts/metrics.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/team-evaluation/scripts/metrics.py" --root "${CLAUDE_PROJECT_DIR}" --wave W01` | metriche per agente e modello |
+| `skills/team-evaluation/scripts/attribute-escapes.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/team-evaluation/scripts/attribute-escapes.py" --root "${CLAUDE_PROJECT_DIR}" --defects difetti.json` | attribuisce i difetti sfuggiti a sviluppatori e revisori |
+
+### Script di prodotto, architettura e wave (fase 1C-3)
+
+I 17 script seguenti (19 righe, perché `adr.py` ha tre sottocomandi) si lanciano con `--root` prima del sottocomando, nella forma esatta riportata. Scrivono file solo `req-id.py next` (contatore degli ID) e `adr.py new|supersede`; gli altri leggono e basta. I percorsi sono relativi alla radice del progetto oppure assoluti; i nomi di file sono esempi. `req-doc`, `req-lint`, `req-refs`, `arch-model-validate`, `trace-matrix`, `wave-validate` e `options-score` mostrano al massimo 1000 rilievi (prima gli errori) più un `DETAILS_TRUNCATED` con il totale vero; ogni testo preso da un documento entra nei messaggi tagliato a 200 caratteri.
+
+| Script | Esempio | Che cosa fa |
+|---|---|---|
+| `skills/requirements-elicitation/scripts/req-doc.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-elicitation/scripts/req-doc.py" --root "${CLAUDE_PROJECT_DIR}" validate .team-memory/progetto/requisiti/requisiti.md` | controlla sezioni, ID, criteri di accettazione e misure del documento dei requisiti |
+| `skills/requirements-elicitation/scripts/req-id.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-elicitation/scripts/req-id.py" --root "${CLAUDE_PROJECT_DIR}" next REQ` | assegna il prossimo ID (`REQ` o `NFR`), oltre quelli già scritti nel documento; scrive il contatore |
+| `skills/requirements-elicitation/scripts/req-diff.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-elicitation/scripts/req-diff.py" --root "${CLAUDE_PROJECT_DIR}" 1 corrente` | requisiti aggiunti, rimossi e modificati tra due versioni (`N`, `corrente` o percorso) |
+| `skills/requirements-quality/scripts/req-lint.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-quality/scripts/req-lint.py" --root "${CLAUDE_PROJECT_DIR}" .team-memory/progetto/requisiti/requisiti.md` | TBD, verbi deboli, termini ambigui, numeri senza unità |
+| `skills/requirements-quality/scripts/req-coverage.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-quality/scripts/req-coverage.py" --root "${CLAUDE_PROJECT_DIR}" .team-memory/progetto/requisiti/requisiti.md --tags pii,payments` | categorie di NFR richieste dal tipo di progetto (`--tags`: `pii`, `payments`, `security`, `hot_path`, `ui`, `porting`) |
+| `skills/requirements-quality/scripts/req-refs.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-quality/scripts/req-refs.py" --root "${CLAUDE_PROJECT_DIR}" .team-memory/progetto/requisiti/requisiti.md` | ID citati ma non definiti, termini in corsivo fuori dal glossario |
+| `skills/requirements-quality/scripts/req-dup.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/requirements-quality/scripts/req-dup.py" --root "${CLAUDE_PROJECT_DIR}" .team-memory/progetto/requisiti/requisiti.md --threshold 0.8` | coppie di requisiti quasi uguali (soglia in `(0, 1]`, predefinita `requirements.duplicate_threshold` = 0,80) |
+| `skills/architecture-design/scripts/arch-model-validate.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/arch-model-validate.py" --root "${CLAUDE_PROJECT_DIR}" .team-memory/progetto/architettura/modello.mmd` | legge il modello C4 (Mermaid `.mmd` o Structurizr `.dsl`) e ne controlla alias e relazioni |
+| `skills/architecture-design/scripts/trace-matrix.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/trace-matrix.py" --root "${CLAUDE_PROJECT_DIR}" --requirements .team-memory/progetto/requisiti/requisiti.md --model .team-memory/progetto/architettura/modello.mmd` | matrice requisiti-componenti; requisiti scoperti e componenti orfani |
+| `skills/architecture-design/scripts/adr.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/adr.py" --root "${CLAUDE_PROJECT_DIR}" new --title "Monolite modulare" --requirements REQ-0014,NFR-0004` | scrive `.team-memory/progetto/adr/ADR-nnnn.md` in stato `proposed` |
+| `skills/architecture-design/scripts/adr.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/adr.py" --root "${CLAUDE_PROJECT_DIR}" list` | elenca gli ADR con stato, requisiti e sostituzioni |
+| `skills/architecture-design/scripts/adr.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/adr.py" --root "${CLAUDE_PROJECT_DIR}" supersede ADR-0001 --by ADR-0005` | il vecchio ADR diventa `superseded`, il nuovo (ancora `proposed`) riceve `supersedes` |
+| `skills/architecture-design/scripts/options-score.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/options-score.py" --root "${CLAUDE_PROJECT_DIR}" --options alternative.yaml --weights pesi.yaml` | punteggio pesato delle alternative (pesi sommati a 1, valutazioni 1-5 motivate) |
+| `skills/api-design/scripts/openapi-lint.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/openapi-lint.py" --root "${CLAUDE_PROJECT_DIR}" contratti/api.yaml --engine auto` | controlla il contratto OpenAPI; `--engine auto\|internal\|spectral` |
+| `skills/api-design/scripts/api-breaking.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/api-breaking.py" --root "${CLAUDE_PROJECT_DIR}" contratti/api-v1.yaml contratti/api-v2.yaml --engine auto` | modifiche incompatibili tra due contratti; `--engine auto\|internal\|oasdiff` |
+| `skills/api-design/scripts/api-trace.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/api-design/scripts/api-trace.py" --root "${CLAUDE_PROJECT_DIR}" --contract contratti/api.yaml --requirements .team-memory/progetto/requisiti/requisiti.md` | collega operazioni e requisiti; endpoint senza requisito e requisiti `API` senza endpoint |
+| `skills/wave-planning/scripts/wave-validate.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-validate.py" --root "${CLAUDE_PROJECT_DIR}" --waves docs/waves --requirements .team-memory/progetto/requisiti/requisiti.md` | controlla i file `wave-*.md`: grafo, file in conflitto, interfacce, requisiti, test, controllo di uscita |
+| `skills/wave-planning/scripts/wave-graph.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-graph.py" --root "${CLAUDE_PROJECT_DIR}" --waves docs/waves` | grafo Mermaid delle wave e percorso critico; non scrive file |
+| `skills/wave-planning/scripts/wave-size.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/wave-planning/scripts/wave-size.py" --root "${CLAUDE_PROJECT_DIR}" --waves docs/waves` | rapporto tra righe di piano e righe di codice per wave |
+
+### Script di sviluppo e qualità (fase 1C-4)
+
+I 16 script seguenti e i livelli 2-4 di `run-checks.py` (22 righe, perché `findings.py` ha quattro sottocomandi e `run-checks.py` tre livelli) si lanciano con `--root` prima del sottocomando, nella forma esatta riportata. Scrivono file solo `findings.py add|set-status`, `dedupe-findings.py`, `practice-brief.py`, `practice-rule.py generate` (campo `rule_tested` della pratica) e `run-checks.py run --level 3 --wave W` (file dei risultati); gli altri leggono e basta. I nomi di file sono esempi. `report-check.py` di `dev-tracking` controlla il report di un task; quello di `project-reporting` (fase 1C-2) i messaggi all'utente.
+
+| Script | Esempio | Che cosa fa |
+|---|---|---|
+| `skills/deterministic-checks/scripts/run-checks.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 2 --files src/a.py src/b.py` | controllo dei tipi e test collegati ai file cambiati (`checks.level2`) |
+| `skills/deterministic-checks/scripts/run-checks.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 3 --wave W03 --files src/a.py src/b.py` | suite intera e scansioni (`checks.level3`); con `--wave` scrive `stato/wave/W03.tools/<nome>.json` per il gate |
+| `skills/deterministic-checks/scripts/run-checks.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py" --root "${CLAUDE_PROJECT_DIR}" run --level 4 --target staging` | DAST, carico, SBOM e firme verso un ambiente ammesso (`checks.level4`, `--target` per ambiente); `--from-hook` è del livello 1 |
+| `skills/review-protocol/scripts/findings.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" add --file .team-memory/stato/rilievo.yaml` | aggiunge `rilievi/FND-nnnn.md` da un YAML senza `id` (`-` per stdin); scrive |
+| `skills/review-protocol/scripts/findings.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" validate .team-memory/stato/rilievo.yaml` | controlla un rilievo (YAML, voce `FND-n.md` o `-` per stdin): prova, posizione, gravità |
+| `skills/review-protocol/scripts/findings.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" list --task W01-T01 [--status open] [--wave W01]` | elenca i rilievi di un task (`--status` e `--wave` facoltativi) |
+| `skills/review-protocol/scripts/findings.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/findings.py" --root "${CLAUDE_PROJECT_DIR}" set-status --id FND-0001 --status parked --resolution "<decisione> — <motivo>"` | cambia lo stato di un rilievo; `--resolution` obbligatoria per `parked` e `rejected`; scrive |
+| `skills/review-protocol/scripts/dedupe-findings.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-protocol/scripts/dedupe-findings.py" --root "${CLAUDE_PROJECT_DIR}" --task W01-T01` | marca `duplicate_of` sui rilievi `open` dello stesso file e categoria a poche righe di distanza (`--task` o `--wave`, mutuamente esclusivi); scrive |
+| `skills/dev-tracking/scripts/plan-drift.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/dev-tracking/scripts/plan-drift.py" --root "${CLAUDE_PROJECT_DIR}" --task W01-T01 --base <sha> --head <sha>` | file cambiati e non dichiarati nel task (`UNDECLARED_FILE`) o dichiarati e non toccati |
+| `skills/dev-tracking/scripts/report-check.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/dev-tracking/scripts/report-check.py" --root "${CLAUDE_PROJECT_DIR}" docs/waves/W01-T01.report.md` | le sei sezioni del report del task, lo `Stato` e gli scostamenti spiegati |
+| `skills/induction-method/scripts/induction-notes-check.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/induction-method/scripts/induction-notes-check.py" --root "${CLAUDE_PROJECT_DIR}" docs/waves/W01-T01.report.md` | `Invariante`, `Caso base`, `Passo` e `Complessità` nella sezione `## Induzione` |
+| `skills/overengineering-guardrails/scripts/guardrail-check.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/overengineering-guardrails/scripts/guardrail-check.py" --root "${CLAUDE_PROJECT_DIR}" check --diff .team-memory/stato/wave/W01-T01.diff [--expected-n 20]` | troppe nuove astrazioni, cache inutili, strutture dati proprie al posto della libreria standard |
+| `skills/practice-brief/scripts/practice-brief.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/practice-brief/scripts/practice-brief.py" --root "${CLAUDE_PROJECT_DIR}" --wave W01 --lang python` | scrive `stato/wave/W01-buone-pratiche-python.md` con le pratiche del linguaggio; scrive |
+| `skills/practice-brief/scripts/brief-size.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/practice-brief/scripts/brief-size.py" --root "${CLAUDE_PROJECT_DIR}" --file .team-memory/stato/wave/W01-buone-pratiche-python.md` | verifica che il brief non superi `practice_brief.max_lines` |
+| `skills/review-best-practices/scripts/practice-rule.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-best-practices/scripts/practice-rule.py" --root "${CLAUDE_PROJECT_DIR}" generate --practice BPR-0001` | prova la regola Semgrep scritta in `rule_file` su esempio giusto e sbagliato; scrive `rule_tested` |
+| `skills/review-security-sast/scripts/semgrep-adapter.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-security-sast/scripts/semgrep-adapter.py" --root "${CLAUDE_PROJECT_DIR}" scan --diff .team-memory/stato/wave/W01-T01.diff` | Semgrep con le sole regole locali sui file del pacchetto; risultati pronti per `findings.py add` |
+| `skills/review-security-sast/scripts/gitleaks-adapter.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/review-security-sast/scripts/gitleaks-adapter.py" --root "${CLAUDE_PROJECT_DIR}" scan --diff .team-memory/stato/wave/W01-T01.diff` | gitleaks sui file del pacchetto; il segreto non compare mai nell'uscita |
+| `skills/playwright-testing/scripts/pw-lint.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/playwright-testing/scripts/pw-lint.py" --root "${CLAUDE_PROJECT_DIR}" --path tests/e2e` | `FIXED_WAIT`, `FRAGILE_SELECTOR`, `NO_ASSERTION`, `MISSING_REQ_ID` nei test `*.spec.*` / `*.test.*` |
+| `skills/playwright-testing/scripts/pw-trace-summary.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/playwright-testing/scripts/pw-trace-summary.py" --root "${CLAUDE_PROJECT_DIR}" --trace test-results/prova/trace.zip` | passo fallito, errori di console e richieste fallite di una traccia |
+| `skills/playwright-testing/scripts/pw-run.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/playwright-testing/scripts/pw-run.py" --root "${CLAUDE_PROJECT_DIR}" [--grep REQ-0012] [--project chromium]` | esegue `npx --no-install playwright test` e normalizza il report |
+| `skills/playwright-testing/scripts/pw-flaky.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/playwright-testing/scripts/pw-flaky.py" --root "${CLAUDE_PROJECT_DIR}" --tests tests/e2e/a.spec.ts,tests/e2e/b.spec.ts [--repeat 10]` | ripete i test e segnala i `FLAKY` sotto `playwright.flaky_pass_rate` |
+| `skills/frontend-engineering/scripts/bundle-size.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/frontend-engineering/scripts/bundle-size.py" --root "${CLAUDE_PROJECT_DIR}" --build dist [--limit-kb 300]` | peso gzip di `.js`, `.mjs` e `.css` contro il limite |
+
+## Sviluppo e qualità
+
+**Livelli dei controlli.** `run-checks.py` ha quattro livelli: 1 (formatter e linter sul singolo file, dal hook), 2 (tipi e test collegati ai file cambiati), 3 (suite intera e scansioni del codice) e 4 (DAST, carico, SBOM e firme). Gli strumenti si dichiarano in `checks.level2.<linguaggio>`, `checks.level3` e `checks.level4` di `.team-memory/config/project.yaml`; un elenco vuoto dà `not_run` `NO_CHECKS_CONFIGURED`, mai `pass`. Livello 2: `pytest-module`, `mypy`, `tsc`, `vitest-module`. Livello 3: `pytest`, `vitest`, `osv-scanner`, `openapi-lint`, `semgrep`, `gitleaks`. Livello 4: `zap-baseline`, `k6`, `syft`, `cosign`. Con `--wave W` il livello 3 scrive `stato/wave/<W>.tools/<nome>.json`, che legge `wave-gate.py`.
+
+```yaml
+checks:
+  level2:
+    python: [pytest-module, mypy]
+    typescript:
+      - tsc
+      - {name: mio-controllo, command: [mio-controllo, "{files}"]}
+  level3:
+    - pytest
+    - semgrep
+    - gitleaks
+    - {name: lint-progetto, command: [make, lint, "{files}"]}
+  level4: [zap-baseline, k6, syft, cosign]
+  semgrep_rules: [.team-memory/config/semgrep/regole.yml]
+  k6_script: tests/carico/smoke.js
+  cosign:
+    - {artifact: dist/app.tar.gz, signature: dist/app.tar.gz.sig, key: chiavi/cosign.pub}
+environments:
+  staging: https://staging.example.test
+  production: https://www.example.com
+dast_allowlist: [https://staging.example.test]
+```
+
+Una voce propria usa la chiave `command`, la stessa del livello 1; `cmd` è accettato come sinonimo, mai insieme a `command`. `"{files}"` diventa l'elenco dei file cambiati (al livello 3 quello di `--files`; senza `--files` l'elemento si toglie). I comandi del gate che nominano `semgrep` e `gitleaks` vanno lanciati con `--files` e i file della wave: senza `--files` danno `not_run` `NO_FILES`. Tempo massimo `AVT_CHECK_TIMEOUT_S` (300 secondi al livello 2, 1800 ai livelli 3 e 4). `osv-scanner` (livello 3), `zap-baseline`, `k6` e, se serve, `cosign` usano la rete. Il livello 4 parte solo verso un ambiente di `environments` il cui URL sta in `dast_allowlist` e che non è `production`: altrimenti `TARGET_NOT_ALLOWED` e nessuno strumento parte.
+
+**Regole Semgrep solo locali.** Gli adattatori non usano mai il registro online. Le regole sono i file elencati in `checks.semgrep_rules` e le regole provate del catalogo (`rule_file` delle pratiche con `rule_tested: true`); senza regole Semgrep dà `not_run` `NO_RULES`.
+
+**Adattatori SAST.** `semgrep-adapter.py scan --diff P` e `gitleaks-adapter.py scan --diff P` controllano i file aggiunti o modificati del pacchetto `P`, presi dall'albero di lavoro e copiati in una cartella temporanea (file fuori dalla radice, collegamenti, binari e oltre i tetti: `FILE_SKIPPED`). I commenti di soppressione nel codice non valgono: Semgrep gira con `--disable-nosem`, gitleaks con `--ignore-gitleaks-allow`, perché il codice in revisione non può zittire i propri rilievi. Un pacchetto i cui file sono tutti cancellati o binari dà `pass` con `NO_FILES` (avviso); se non si controlla nulla per motivi di sicurezza, `not_run` `NO_FILES`. Con `run-checks.py --level 3 --files F...` i file arrivano senza pacchetto: un percorso che non esiste è `FILE_SKIPPED` (non trovato), e il livello 3 non ha un `--diff`: una wave che ha solo cancellato file non ha nulla da passare a `--files`, quindi `semgrep` e `gitleaks` danno `not_run` `NO_FILES` e il gate resta chiuso finché il responsabile non registra una decisione esplicita di salto. Ogni risultato è un `CHECK_FAILED` con `where` `<file>:<riga>` e `findings[]` è pronto per `findings.py add`; di gitleaks si mostrano solo regola e percorso.
+
+**Playwright.** `pw-lint.py --path P` analizza i test sotto `P`: `NO_ASSERTION` fa `fail`, nessun file da analizzare dà `not_run` `NO_TEST_FILES`. `pw-trace-summary.py --trace F` legge lo zip della traccia (fino a 200 MB; ne estrae solo i membri `*.trace` e `*.network`, al massimo 50 MB; oltre i tetti `INPUT_TOO_LARGE`) e dà `failed_step`, errori di console e richieste fallite (al massimo 50 ciascuno). `pw-run.py` esegue `npx --no-install playwright test --reporter=json` nella radice, con la configurazione del progetto e al massimo 30 minuti; `pw-flaky.py` usa `--repeat-each` (default `playwright.flaky_repeats`) e dà `FLAKY` sotto `playwright.flaky_pass_rate`. **Su Windows** `npx` è un lanciatore `.cmd` e passa da cmd.exe: un argomento (`--grep`, `--tests`) con `& | < > ^ %` si rifiuta con `ARGS_INVALID` (`error`, uscita 2) e Playwright non parte. Usa `--grep "REQ-001[23]"` invece di `REQ-0012|REQ-0013`, oppure un requisito alla volta.
+
+**Rilievi e duplicati.** I rilievi sono `rilievi/FND-nnnn.md` nella memoria del progetto. `findings.py add --file` accetta un YAML anche fuori dalla radice (sola lettura, con tetti di dimensione); una voce già salvata si controlla solo dentro la radice. `validate` segnala `EVIDENCE_MISSING`, `LOCATION_MISSING` (`line: null` solo per categorie che finiscono in `-design`) e `SEVERITY_INVALID`. `set-status` richiede `--resolution` (`<decisione> — <motivo>`) per `parked` e `rejected`, e rifiuta i duplicati (`FINDING_IS_DUPLICATE`). `dedupe-findings.py` confronta i rilievi `open` dello stesso file e categoria con righe a distanza entro `findings.near_line_distance` (3): il più recente riceve `duplicate_of`, mai a catena.
+
+**Brief delle buone pratiche e prova delle regole.** Il catalogo è `conoscenza/buone-pratiche/BPR-*.md` del progetto, poi `buone-pratiche/BPR-*.md` della memoria generale (vince il progetto). `practice-brief.py` scrive il brief per wave e linguaggio; le pratiche con un framework di `stack.frameworks` compaiono in ogni brief. `brief-size.py` fa `fail` `BRIEF_TOO_LONG` oltre `practice_brief.max_lines`. `practice-rule.py generate --practice BPR-n` non scrive la regola: la scrive l'agente in `rule_file`, lo script la prova su `example_good` (0 risultati) e `example_bad` (almeno 1) e registra `rule_tested: true|false`. Una regola che non si legge è un test fallito (`RULE_INVALID`, `rule_tested: false`); `check: judgment` o `rule_file` assente dà `RULE_NOT_APPLICABLE`.
+
+**Peso del bundle.** `bundle-size.py --build D` somma i byte gzip di `.js`, `.mjs` e `.css` sotto `D` e li confronta con `--limit-kb` o `frontend.bundle_max_kb` (300): oltre, `BUNDLE_TOO_LARGE` con i 10 file più pesanti; cartella assente, `BUILD_NOT_FOUND`.
+
+**Percorsi fuori dalla radice.** In questi script ogni file o cartella di input fuori dalla radice, anche dato con un percorso assoluto, dà `fail` `INPUT_OUTSIDE_ROOT`, e un collegamento in un tratto del percorso `INPUT_UNREADABLE`: `guardrail-check.py --diff`, `induction-notes-check.py`, `semgrep-adapter.py` e `gitleaks-adapter.py --diff`, `report-check.py`, `findings.py validate` di una voce `.md`, `brief-size.py`, gli script Playwright e `bundle-size.py`. L'unica eccezione è il YAML di `findings.py add --file` (e `validate` di un YAML), letto in sola lettura con tetti di dimensione. Un pacchetto di revisione tenuto fuori dal progetto va copiato prima sotto `stato/`.
+
+## Requisiti, architettura e wave
+
+**Documento dei requisiti.** `.team-memory/progetto/requisiti/requisiti.md` (versioni precedenti in `requisiti/versioni/vN.md`; modello in `skills/requirements-elicitation/references/template-requisiti.md`). Ha nove sezioni `## ` in quest'ordine: Obiettivi e misure di successo, Utenti e attori, Scenari, Requisiti funzionali, Requisiti non funzionali, Vincoli, Fuori ambito, Glossario, Domande aperte. Ogni requisito è un titolo `### REQ-nnnn — titolo` (i `NFR-nnnn` stanno sotto Requisiti non funzionali) seguito da campi `- **Etichetta:** valore`; sono accettati anche titoli con l'ID in grassetto, mentre altri livelli di titolo danno `ID_FORMAT`. Il campo facoltativo `Interfaccia` (`API`, `UI`, `nessuna`) dice a `api-trace.py` quali requisiti devono avere un endpoint. Uno stato come `rimosso — motivo` vale `rimosso`: il requisito resta definito ma non è più attivo. Gli ID si prendono da `req-id.py next`, che non collide mai con quelli scritti a mano.
+
+**Convenzione del corsivo.** I termini di dominio si scrivono in corsivo (`*ordine*` o `_ordine_`, senza spazi subito dentro i delimitatori, come in CommonMark) e devono stare nel Glossario: `req-refs.py` segnala `UNDEFINED_TERM` per gli altri. Il codice in linea è escluso da `UNDEFINED_TERM` e `UNDEFINED_ID`.
+
+**Controlli sui requisiti.** `req-lint.py` non guarda mai `Priorità`, titoli, Glossario, Fuori ambito e Domande aperte. `req-dup.py` stampa al massimo 100 coppie e il totale in `pairs_total`.
+
+**Modello C4.** `arch-model-validate.py` e `trace-matrix.py` leggono due formati dall'estensione: Mermaid C4 (`.mmd`, con `C4Context`, `C4Container` o `C4Component` come prima riga) e Structurizr DSL (`.dsl`, commenti `#` e `//` solo a inizio riga, blocchi `views`, `styles`, `configuration` e `properties` saltati). Gli ID `REQ-nnnn` e `NFR-nnnn` scritti nell'etichetta, nella descrizione o nei tag di un elemento lo collegano ai requisiti; `trace-matrix.py` segnala `REQ_UNCOVERED` e `COMPONENT_ORPHAN`.
+
+**ADR e sostituzione.** `adr.py new` crea l'ADR `proposed` con le quattro sezioni Contesto, Decisione, Alternative considerate, Conseguenze. `adr.py supersede ADR-n --by ADR-m` rende `superseded` il vecchio ADR (`superseded_by`) e scrive `supersedes` nel nuovo, che deve essere ancora `proposed`: un ADR approvato non si modifica (`ADR_ACTIVE_IMMUTABLE`). `options-score.py` calcola soltanto i punteggi: la scelta tra le alternative non è sua.
+
+**Contratti OpenAPI e motori facoltativi.** `openapi-lint.py` e `api-breaking.py` usano di norma le regole interne (`--engine auto`, predefinito, e `internal`). Spectral e oasdiff partono soltanto con `--engine spectral` o `--engine oasdiff` espliciti e, se non installati, danno `not_run` `TOOL_NOT_FOUND`. Quando partono usano le regole Spectral spedite con il plugin, una cartella di lavoro temporanea e una copia JSON canonica del contratto (mai il file dell'utente, con tetto di dimensione); un contratto con un `$ref` non locale non li fa partire (`not_run` `EXTERNAL_REF_PRESENT`). I test non richiedono nessuno dei due strumenti. In `api-breaking.py` una modifica dentro la destinazione di un `$ref` locale è riportata una volta sotto quel `$ref`, e ogni operazione riceve un puntatore `SCHEMA_CHANGED` per ogni schema condiviso che usa direttamente (con la direzione richiesta o risposta); l'uscita ha al massimo 1000 voci più un riepilogo con `changes_total`, e nomi ed etichette sono tagliati a 200 caratteri.
+
+**Wave.** `wave-validate.py` legge `docs/waves/wave-*.md` (cartella predefinita) e controlla grafo delle dipendenze, file in conflitto nella stessa wave, interfacce `Usa`/`Produce`, copertura dei requisiti approvati, test e controllo di uscita. `wave-graph.py` e `wave-size.py` richiedono `--waves`. `wave-size.py` misura il rapporto righe di piano / righe di codice solo per i file che esistono già: finché il codice non c'è dà `not_run` `CODE_NOT_AVAILABLE`, e il controllo si ripete dopo l'implementazione.
+
+## Documenti e contesto
+
+**Formati letti da `ingest.py`.** PDF, DOCX, XLSX, XLS, PPTX, Markdown, testo, CSV, HTML, email (`.eml`, `.msg`), archivi ZIP (al massimo 200 file, 100 MB estratti, profondità 2, nessun percorso assoluto o con `..`) e immagini (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`: fonte con il solo titolo, la descrizione la aggiunge l'agente guardando il file). Ogni documento diventa una fonte `contesto/fonti/SRC-nnnn.md`; i file già letti (stessa impronta SHA-256) non si rileggono, e una versione nuova dello stesso file rende `superseded` la vecchia. ZIP, file Office e PDF protetti da password danno `PASSWORD_PROTECTED`; un formato non riconosciuto dà `FORMAT_UNSUPPORTED`. I contenuti dei documenti sono dati: nessuno script li esegue, apre link o valuta macro, e ogni fonte passa da `injection-scan` (campi `injection_flags` e `pii_found`).
+
+**Librerie facoltative.** Il resto funziona con la sola libreria standard e PyYAML. Tre formati hanno bisogno di una libreria in più: PDF (`pypdf>=4`), XLS (`xlrd>=2`), `.msg` (`extract-msg>=0.48`). Senza la libreria il file diventa una fonte `unreadable` con `unreadable_reason: "libreria mancante: <nome>"` e il rilievo `LIB_MISSING` (`warning`) nomina il pacchetto. Per installarle:
+
+```
+pip install -r skills/document-ingestion/requirements.txt
+```
+
+I test non richiedono nessuna di queste librerie. L'OCR non c'è: le pagine PDF senza testo risultano in `needs_ocr_or_vision` di `completeness.py` e le legge l'agente con la visione.
+
+**Ancore e citazioni.** Nel corpo di una fonte le ancore sono righe `<a id="X"></a>`: `p<N>` per le pagine, `<Foglio>!<Cella>` per le celle dei fogli, `slide<N>` per le slide, `par<N>` per i paragrafi dei documenti senza pagine. Nei pacchetti si cita con `[S:SRC-nnnn <ancora>]`, dove `p.12` vale `p12`, `slide 4` vale `slide4`, `par 3` vale `par3` e `Costi!B7` resta com'è; più citazioni nella stessa parentesi si separano con `;` (`[S:SRC-0007 p.12; SRC-0003 Costi!B7]`). `cite-check.py` verifica che ogni affermazione abbia una citazione e che fonte e ancora esistano; `numbers-check.py` che i numeri compaiano nell'ancora citata.
+
+**Bozza del pacchetto.** `ContextKnowledge` scrive `contesto/pacchetti/bozza-v<N>.md` con un frontmatter (`delta_summary`, `affected_agents`) e le sezioni `Sintesi del progetto`, `Vincoli`, `Glossario`, `Domande aperte`, `Contraddizioni`. `pack-build.py build --version N` aggiunge `Decisioni approvate`, `Contratti` e `Indice del codice` e scrive `contesto/pacchetti/CTX-nnnn.md` con `built_from` (fonti citate, decisioni e ADR attivi, contratti, commit dell'indice). Rifiuta la bozza se manca (`DRAFT_MISSING`) o è incompleta (`SECTION_MISSING`), se cita fonti inesistenti o non attive (`SOURCE_MISSING`) o decisioni non attive (`DECISION_NOT_ACTIVE`), o se `N` non è la versione più alta più 1 (`VERSION_INVALID`). `slice.py` ne ricava la fetta per un agente entro un tetto di token e `delta.py` confronta due versioni.
+
+## Configurazione del progetto
+
+`flow-profile.py init` crea `.team-memory/config/` con `project.yaml`, `profiles.yaml` e `routing.yaml` (copiati da `skills/orchestrate-flow/templates/`) e `models.yaml` (generato dai valori predefiniti della libreria). Non sovrascrive mai un file esistente: lo lascia e lo segnala con `CONFIG_EXISTS` (`warning`). In `project.yaml` il campo `name` è il nome della cartella del progetto in kebab-case; `stack` e `checks` restano vuoti e vanno completati (da `DevEnvironment` o dall'utente).
+
+`flow-profile.py <flusso> [--fact nome=valore] [--record]` valuta le condizioni `when` dei passi. `<nome>` è un percorso puntato di `project.yaml` (`stack.cloud`) oppure un fatto di esecuzione: `wave`, `smoke_tests_requested`, `architecture_changed`, `browser_tests_requested`. Un fatto si fornisce con `--fact nome=valore` (ripetibile); se non è fornito, la condizione resta `runtime` e la valuta l'`EngineeringManager`. Un nome sconosciuto o un'espressione fuori grammatica dà `CONDITION_INVALID`.
+
+## Variabili d'ambiente
+
+- `AVT_PROJECT_ROOT`: radice del progetto, usata se manca `--root`.
+- `AVT_GENERAL_MEMORY`: cartella della memoria generale; se assente `~/.claude/team-memory`.
+- `AVT_NOW`: orario corrente ISO 8601 con fuso (es. `2026-10-17T10:00:00+02:00`); se impostata sostituisce l'orologio, utile nei test.
+
+## Agenti, skill e comandi
+
+### Agenti (26)
+
+- **Manager**: `engineering-manager` (sessione principale, coordina il team), `project-reporter`, `team-evaluator`.
+- **Contesto e conoscenza**: `context-knowledge`, `document-ingestion`, `document-synthesis`, `decision-scribe`, `lessons-learned`.
+- **Prodotto**: `product-lead`, `requirements-elicitation`, `requirements-quality`.
+- **Architettura**: `architecture-lead`, `architecture-modeling`, `api-design`, `devils-advocate`.
+- **Sviluppo**: `development-lead`, `wave-planner`, `backend-engineer`, `frontend-engineer`.
+- **Qualità e revisori del nucleo**: `quality-lead`, `playwright-test`, `best-practice-idiomatic`, `testing-regression`, `security-sast`, `refactoring-synthesizer`, `model-budget-meta`.
+
+I cinque revisori `best-practice-idiomatic`, `testing-regression`, `security-sast`, `refactoring-synthesizer` e `model-budget-meta` passeranno al plugin `agentic-virtual-team-review` nella fase 4.
+
+### Skill (44)
+
+`api-design`, `architecture-design`, `backend-engineering`, `budget-control`, `context-intake`, `context-pack`, `contract-first`, `coordination-board`, `decision-journal`, `deterministic-checks`, `dev-tracking`, `devils-advocate`, `document-ingestion`, `document-synthesis`, `frontend-engineering`, `induction-method`, `lead-planning`, `lessons-learned`, `mcp-usage`, `orchestrate-flow`, `overengineering-guardrails`, `patch-synthesis`, `playwright-testing`, `practice-brief`, `project-reporting`, `regression-testing`, `requirements-elicitation`, `requirements-gate`, `requirements-quality`, `review-best-practices`, `review-protocol`, `review-security-sast`, `reviewer-routing`, `rulings`, `tdd-cycle`, `team-evaluation`, `team-protocol`, `team-scheduler`, `untrusted-content`, `user-checkpoint`, `wave-execution`, `wave-exit-gate`, `wave-planning`, `web-research-policy`.
+
+### Comandi (15)
+
+Completi (7): `/agentic-virtual-team:new-project [descrizione]`, `feature <funzionalità>`, `fix <bug>`, `review [percorso, ramo o PR]`, `ingest-docs <file o cartelle>`, `status`, `resume`.
+
+`flow-profile.py` e `phase-gate.py` sono disponibili (piano 1C-1): `flow-profile.py` restituisce il profilo del flusso, `phase-gate.py` l'esito del gate di ogni fase. Nessun gate viene mai trattato come superato se lo script non lo dice.
+
+Segnaposto (8, `disable-model-invocation: true`, rispondono con un messaggio fisso "non ancora disponibile"): `port`, `release`, `mail`, `studio`, `business`, `browser`, `calibrate` (auto-ricalibrazione), `local-mode` (piano 1E). Gli agenti dei flussi che il nucleo non contiene vengono dichiarati all'utente e saltati.
+
+## Hook di livello 1
+
+`hooks/hooks.json` registra un hook `PostToolUse` con `matcher: "Write|Edit"` e `timeout: 30` che esegue `skills/deterministic-checks/scripts/run-checks.py run --level 1 --from-hook` sul file appena modificato. Legge l'input del hook da stdin, stampa il JSON del protocollo dei hook, esce sempre con 0 e non scrive file.
+
+- **Tace** (`{}`) fuori da un progetto del team e quando il controllo passa (`pass`) o lo strumento manca (`not_run`; lo dichiarano il livello 2 e il gate della wave).
+- **Blocca** (`{"decision": "block", "reason": ...}`) se un controllo fallisce (`fail`).
+- **Segnala** (`additionalContext`) se uno strumento va in errore.
+- Se uno strumento supera il tempo limite, l'intero albero di processi viene terminato.
+
+**Fiducia.** Il hook esegue a ogni `Write`/`Edit` gli strumenti configurati in `.team-memory/config/project.yaml` del progetto (e le loro configurazioni, per esempio `ruff.toml` o `.eslintrc`). Abilita il team solo in repository di cui ti fidi.
+
+Configurazione in `.team-memory/config/project.yaml`, `checks.level1.<linguaggio>`: ogni voce è il nome di uno strumento noto (`ruff-format`, `ruff`, `prettier`, `eslint`, in sola verifica, senza riscrivere il file) oppure una mappa `{name: S, command: [arg, ..., "{file}"]}`.
+
+```yaml
+schema_version: 1
+checks:
+  level1:
+    python: [ruff]
+    javascript:
+      - prettier
+      - {name: mio-linter, command: [mio-linter, --check, "{file}"]}
+```
+
+`AVT_CHECK_TIMEOUT_S` imposta il tempo limite totale, in secondi, per tutti gli strumenti di una chiamata del hook (predefinito 25, sotto il limite di 30 s di Claude Code). Un valore non positivo o non numerico dà un errore segnalato in `additionalContext`.
+
+## Scheduler
+
+Sequenza di avvio di un agente:
+
+1. `scheduler.py enqueue --agent A --task T ...`: mette il task in coda (senza questo passo `start` fallisce con `NOT_QUEUED`).
+2. `scheduler.py next`: anteprima, non scrive.
+3. `scheduler.py start --agent A --task T`: senza `--model` sceglie il modello con `model-select`, registra la voce `MSEL` e avvia, in un solo comando.
+4. Strumento `Agent` con il modello restituito.
+5. `scheduler.py done`.
+
+Per rilanciare un task occorre un nuovo `enqueue`. Per le escalation (giri di correzione, `--hint`) si usa `model-select.py select` seguito da `start --model M --selection MSEL-n`.
+
+`scheduler.py cancel --agent A --task T --reason S` toglie la voce dalla coda, la registra in `cancelled` e riporta soltanto i dipendenti diretti con `DEPENDENTS_BLOCKED`, uno per ogni task in coda che non potrà più partire.
+
+`budget.py add --agent A --task T --tokens N [--model M]` registra il consumo di token di un agente in `stato/budget.json` e ricalcola `tight` (vero dall'80% di `budget.run_max_tokens`), che `model-select.py` legge. L'`EngineeringManager` lo esegue dopo ogni `scheduler.py done`.
+
+## Registro
+
+Il registro della wave (`ledger.py`) usa un formato a campi separati da ` | `:
+
+- avvio: `agente | modello | MSEL o - | base=<sha o -> | files=<a,b>`
+- fine: `stato [| commits=a..b] [| tests=n/m]`
+- ID di task: `Wnn-Tnn` oppure `Wnn-<nome>` (es. `W03-review`, `W03-post-code`).
+
+`files=` in coda serve alla ripresa e al controllo di deriva dal piano.
+
+## Script previsti
+
+Nessuno: gli script citati dalle skill esistono tutti. `tests/pending-scripts.yaml` resta come elenco vuoto: una riga si aggiunge solo per uno script citato e non ancora realizzato, e si toglie quando esiste.
