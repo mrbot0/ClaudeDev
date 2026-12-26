@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
-from avt import checks, paths  # noqa: E402
+from avt import checks, checks_target, checks_wave, paths  # noqa: E402
 from avt.errors import AvtError  # noqa: E402
 from avt.result import Result, Status, run_cli  # noqa: E402
 from avt.text import clip  # noqa: E402
@@ -36,14 +36,14 @@ def handler(args) -> Result:
         timeout = checks.timeout_from_env(os.environ)
         status, details, results = checks.run_level1(root, args.files, timeout)
     elif level == 2:
-        timeout = checks.timeout_from_env(os.environ, default=checks.LEVEL2_TIMEOUT_S)
-        status, details, results = checks.run_level2(root, args.files, timeout)
+        timeout = checks.timeout_from_env(os.environ, default=checks_wave.LEVEL2_TIMEOUT_S)
+        status, details, results = checks_wave.run_level2(root, args.files, timeout)
     elif level == 3:
-        timeout = checks.timeout_from_env(os.environ, default=checks.LEVEL3_TIMEOUT_S)
-        status, details, results = checks.run_level3(root, args.files, args.wave, timeout)
+        timeout = checks.timeout_from_env(os.environ, default=checks_wave.LEVEL3_TIMEOUT_S)
+        status, details, results = checks_wave.run_level3(root, args.files, args.wave, timeout)
     else:
-        timeout = checks.timeout_from_env(os.environ, default=checks.LEVEL4_TIMEOUT_S)
-        status, details, results = checks.run_level4(root, args.target, timeout)
+        timeout = checks.timeout_from_env(os.environ, default=checks_target.LEVEL4_TIMEOUT_S)
+        status, details, results = checks_target.run_level4(root, args.target, timeout)
     summaries = {
         Status.PASS: f"Livello {level}: {len(results)} controlli superati",
         Status.FAIL: f"Livello {level}: controlli falliti",

@@ -3,7 +3,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from . import checks, clock, config, findings, ledger, paths, scheduler, trace, waves
+from . import checks, checks_wave, clock, config, findings, ledger, paths, scheduler, trace, waves
 from .errors import AvtError
 from .result import Detail
 
@@ -59,8 +59,8 @@ def _tool_details(root: Path, wave_id: str, last_complete: datetime | None
         return [], [_detail("REQUIRED_TOOL_NOT_RUN", "nessuno strumento di livello 3 configurato")]
     # stesse regole di run-checks.py (nomi, voci proprie, doppioni); una voce propria
     # `{name, command}` scrive il risultato con il suo `name`
-    specs = checks.entry_specs(tools, "checks.level3", tuple(checks.LEVEL3_TOOLS), "{files}", 3,
-                               unique=True)
+    specs = checks.entry_specs(tools, "checks.level3", tuple(checks_wave.LEVEL3_TOOLS),
+                               "{files}", 3, unique=True)
     base = paths.area_path(root, "wave") / f"{wave_id}.tools"
     failing, not_run = [], []
     for tool, _ in specs:

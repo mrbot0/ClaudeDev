@@ -4,7 +4,7 @@ import pytest
 import yaml
 from fakes import FakeRunner
 
-from avt import checks
+from avt import checks, checks_target, checks_wave
 from avt.errors import AvtError
 from avt.result import Status
 
@@ -35,7 +35,7 @@ def test_level2_python(project_root, monkeypatch):
     _write(project_root, "src/a.py")
     _write(project_root, "tests/test_a.py")
     fake = FakeRunner(monkeypatch).set("pytest").set("mypy")
-    status, details, results = checks.run_level2(project_root, ["src/a.py"], 300)
+    status, details, results = checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert status == Status.PASS and details == []
     assert _rel(fake.argvs("pytest")[0]) == ["pytest", "tests/test_a.py"]
     assert _rel(fake.argvs("mypy")[0]) == ["mypy", "src/a.py"]
@@ -44,12 +44,12 @@ def test_level2_python(project_root, monkeypatch):
     assert all(r["status"] == "pass" for r in results)
 
     fake.set("mypy", returncode=1, stdout="src/a.py:1: error: tipo")
-    status, details, results = checks.run_level2(project_root, ["src/a.py"], 300)
+    status, details, results = checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert status == Status.FAIL and [d.code for d in details] == ["CHECK_FAILED"]
     assert "tipo" in details[0].message and results[1]["status"] == "fail"
 
     fake._prepared.pop("mypy")  # mypy assente
-    status, details, results = checks.run_level2(project_root, ["src/a.py"], 300)
+    status, details, results = checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert status == Status.NOT_RUN and [d.code for d in details] == ["TOOL_NOT_INSTALLED"]
     assert results[1]["status"] == "not_run"
 
@@ -61,7 +61,7 @@ def test_level2_related_tests_variants(project_root, monkeypatch):
     _write(project_root, "tests/unit/test_b.py")
     _write(project_root, "tests/test_c.py")
     fake = FakeRunner(monkeypatch).set("pytest")
-    status, _, _ = checks.run_level2(project_root, ["pkg/b.py", "tests/test_c.py"], 300)
+    status, _, _ = checks_wave.run_level2(project_root, ["pkg/b.py", "tests/test_c.py"], 300)
     assert status == Status.PASS
     argv = _rel(fake.argvs("pytest")[0])
     assert argv[0] == "pytest"
@@ -72,7 +72,7 @@ def test_level2_no_related_tests(project_root, monkeypatch):
     _project(project_root, {"python": ["pytest-module", "mypy"]})
     _write(project_root, "src/a.py")
     fake = FakeRunner(monkeypatch).set("mypy")
-    status, details, results = checks.run_level2(project_root, ["src/a.py"], 300)
+    status, details, results = checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert [(d.code, d.severity) for d in details] == [("NO_RELATED_TESTS", "warning")]
     assert fake.argvs("pytest") == [] and status == Status.PASS
     assert [r["tool"] for r in results] == ["mypy"]
@@ -83,7 +83,7 @@ def test_level2_custom_cmd(project_root, monkeypatch):
     _write(project_root, "src/a.py")
     _write(project_root, "src/b.py")
     fake = FakeRunner(monkeypatch).set("mytool")
-    status, _, results = checks.run_level2(project_root, ["src/a.py", "src/b.py"], 300)
+    status, _, results = checks_wave.run_level2(project_root, ["src/a.py", "src/b.py"], 300)
     assert status == Status.PASS and results[0]["tool"] == "lint2"
     assert _rel(fake.argvs("mytool")[0]) == ["mytool", "--strict", "src/a.py", "src/b.py"]
 
@@ -93,7 +93,7 @@ def test_level2_typescript(project_root, monkeypatch):
     _write(project_root, "web/tsconfig.json", "{}")
     _write(project_root, "web/src/x.ts", "export {}\n")
     fake = FakeRunner(monkeypatch).set("tsc").set("vitest")
-    status, _, _ = checks.run_level2(project_root, ["web/src/x.ts"], 300)
+    status, _, _ = checks_wave.run_level2(project_root, ["web/src/x.ts"], 300)
     assert status == Status.PASS
     assert _rel(fake.argvs("tsc")[0]) == ["tsc", "--noEmit", "-p", "web/tsconfig.json"]
     assert _rel(fake.argvs("vitest")[0]) == ["vitest", "related", "--run", "web/src/x.ts"]
@@ -103,10 +103,10 @@ def test_level2_timeout_and_error(project_root, monkeypatch):
     _project(project_root, {"python": ["mypy"]})
     _write(project_root, "src/a.py")
     fake = FakeRunner(monkeypatch).set("mypy", returncode=None, timed_out=True)
-    status, details, _ = checks.run_level2(project_root, ["src/a.py"], 300)
+    status, details, _ = checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert status == Status.ERROR and details[0].code == "TOOL_TIMEOUT"
     fake.set("mypy", returncode=None)  # avvio fallito
-    status, details, _ = checks.run_level2(project_root, ["src/a.py"], 300)
+    status, details, _ = checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert status == Status.ERROR and details[0].code == "TOOL_ERROR"
 
 
@@ -115,11 +115,11 @@ def test_level2_config_errors(project_root, monkeypatch):
     _write(project_root, "src/a.py")
     _project(project_root, {"python": ["pylint-x"]})
     with pytest.raises(AvtError) as exc:
-        checks.run_level2(project_root, ["src/a.py"], 300)
+        checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert exc.value.code == "TOOL_UNKNOWN"
     _project(project_root, {"python": [{"name": "a", "cmd": "mytool"}]})
     with pytest.raises(AvtError) as exc:
-        checks.run_level2(project_root, ["src/a.py"], 300)
+        checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert exc.value.code == "CONFIG_INVALID"
 
 
@@ -129,7 +129,7 @@ def test_level2_nothing_configured_and_skipped(project_root, monkeypatch, tmp_pa
     outside = tmp_path / "out.py"
     outside.write_text("x", encoding="utf-8")
     _write(project_root, "n.md", "x")
-    status, details, results = checks.run_level2(
+    status, details, results = checks_wave.run_level2(
         project_root, [str(outside), "missing.py", "n.md"], 300)
     assert status == Status.NOT_RUN and results == []
     assert [d.code for d in details] == ["FILE_SKIPPED", "FILE_SKIPPED", "NO_CHECKS_CONFIGURED"]
@@ -159,7 +159,7 @@ def test_level2_custom_command_key_and_alias(project_root, monkeypatch, key):
     _project(project_root, {"python": [{"name": "lint2", key: ["mytool", "{files}", "--end"]}]})
     _write(project_root, "src/a.py")
     fake = FakeRunner(monkeypatch).set("mytool")
-    status, _, results = checks.run_level2(project_root, ["src/a.py"], 300)
+    status, _, results = checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert status == Status.PASS and results[0]["tool"] == "lint2"
     assert _rel(fake.argvs("mytool")[0]) == ["mytool", "src/a.py", "--end"]
 
@@ -175,7 +175,7 @@ def test_level2_custom_command_invalid(project_root, monkeypatch, entry):
     _write(project_root, "src/a.py")
     _project(project_root, {"python": [entry]})
     with pytest.raises(AvtError) as exc:
-        checks.run_level2(project_root, ["src/a.py"], 300)
+        checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert exc.value.code == "CONFIG_INVALID"
 
 
@@ -183,7 +183,7 @@ def test_level2_declared_tool_command(project_root, monkeypatch):
     _project(project_root, {"python": ["mypy"]}, {"tools": {"mypy": ["python", "-m", "mypy"]}})
     _write(project_root, "src/a.py")
     fake = FakeRunner(monkeypatch).set("python")
-    checks.run_level2(project_root, ["src/a.py"], 300)
+    checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert _rel(fake.argvs("python")[0]) == ["python", "-m", "mypy", "src/a.py"]
 
 
@@ -197,7 +197,7 @@ def test_level2_batches_and_aggregates(project_root, monkeypatch):
     _project(project_root, {"python": ["mypy"]})
     rels = _many_files(project_root)
     fake = FakeRunner(monkeypatch).set("mypy")
-    status, details, results = checks.run_level2(project_root, rels, 300)
+    status, details, results = checks_wave.run_level2(project_root, rels, 300)
     calls = fake.argvs("mypy")
     assert status == Status.PASS and len(calls) > 1 and results[0]["batches"] == len(calls)
     assert sorted(a for argv in calls for a in argv[1:]) == sorted(rels)
@@ -212,7 +212,7 @@ def test_level2_batches_and_aggregates(project_root, monkeypatch):
             run.returncode, run.stdout = 1, "src/x.py:1: error"
         return run
     monkeypatch.setattr(tools, "run", second_fails)
-    status, details, results = checks.run_level2(project_root, rels, 300)
+    status, details, results = checks_wave.run_level2(project_root, rels, 300)
     assert status == Status.FAIL and results[0]["status"] == "fail"
     assert [d.code for d in details] == ["CHECK_FAILED"] and "src/x.py" in details[0].message
 
@@ -228,7 +228,7 @@ def test_level2_args_invalid_is_tool_error_and_continues(project_root, monkeypat
             raise AvtError("ARGS_INVALID", "Argomento non ammesso per bad.cmd: a&b")
         return fake(argv, cwd, timeout_s, env)
     monkeypatch.setattr(tools, "run", runner)
-    status, details, results = checks.run_level2(project_root, ["src/a.py"], 300)
+    status, details, results = checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert status == Status.ERROR
     assert [(r["tool"], r["status"]) for r in results] == [("bad", "error"), ("mypy", "pass")]
     assert [d.code for d in details] == ["TOOL_ERROR"] and "a&b" in details[0].message
@@ -240,7 +240,8 @@ def test_level2_single_oversized_item_is_tool_error(project_root, monkeypatch):
     _write(project_root, "src/" + "a" * 60 + ".py")
     FakeRunner(monkeypatch).set("mypy")
     monkeypatch.setattr(tools, "LINE_LIMIT", 40)
-    status, details, results = checks.run_level2(project_root, ["src/" + "a" * 60 + ".py"], 300)
+    status, details, results = checks_wave.run_level2(
+        project_root, ["src/" + "a" * 60 + ".py"], 300)
     assert status == Status.ERROR and results[0]["status"] == "error"
     assert details[0].code == "TOOL_ERROR"
 
@@ -250,7 +251,7 @@ def test_level2_launch_error_real_process(project_root):
     _project(project_root, {"python": [{"name": "real", "command": [
         sys.executable, "-c", "pass", "z" * 200_000, "{files}"]}]})
     _write(project_root, "src/a.py")
-    status, details, results = checks.run_level2(project_root, ["src/a.py"], 300)
+    status, details, results = checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert status == Status.ERROR and results[0]["status"] == "error"
     assert [d.code for d in details] == ["TOOL_ERROR"]
 
@@ -271,7 +272,7 @@ def test_level2_fail_then_timeout_keeps_both(project_root, monkeypatch):
             run.returncode, run.timed_out = None, True
         return run
     monkeypatch.setattr(tools, "run", runner)
-    status, details, results = checks.run_level2(project_root, rels, 300)
+    status, details, results = checks_wave.run_level2(project_root, rels, 300)
     assert status == Status.FAIL and results[0]["status"] == "fail"
     assert [d.code for d in details] == ["CHECK_FAILED", "TOOL_TIMEOUT"]
     assert "non controllat" in details[1].message
@@ -309,7 +310,7 @@ def test_level3_writes_tool_results(project_root, monkeypatch, run_script):
     _write(project_root, "docs/waves/wave-01-base.md", WAVE)
     assert ("REQUIRED_TOOL_NOT_RUN", "pytest") in _gate_codes(run_script, project_root)
     fake = FakeRunner(monkeypatch).set("pytest")
-    status, details, results = checks.run_level3(project_root, None, "W01", 600)
+    status, details, results = checks_wave.run_level3(project_root, None, "W01", 600)
     assert status == Status.PASS and details == []
     assert fake.argvs("pytest") == [["pytest"]] and fake.calls[0][1] == project_root
     data = json.loads((_tools_dir(project_root) / "pytest.json").read_text(encoding="utf-8"))
@@ -320,7 +321,7 @@ def test_level3_writes_tool_results(project_root, monkeypatch, run_script):
     assert ("TESTS_FAILING", "pytest") not in codes
 
     fake.set("pytest", returncode=1, stdout="1 failed")
-    status, details, _ = checks.run_level3(project_root, None, "W01", 600)
+    status, details, _ = checks_wave.run_level3(project_root, None, "W01", 600)
     assert status == Status.FAIL and [d.code for d in details] == ["CHECK_FAILED"]
     data = json.loads((_tools_dir(project_root) / "pytest.json").read_text(encoding="utf-8"))
     assert data["status"] == "fail" and data["details"][0]["code"] == "CHECK_FAILED"
@@ -330,7 +331,7 @@ def test_level3_writes_tool_results(project_root, monkeypatch, run_script):
 def test_level3_without_wave_writes_nothing(project_root, monkeypatch):
     _config(project_root, {"level3": ["pytest"]})
     FakeRunner(monkeypatch).set("pytest")
-    status, _, _ = checks.run_level3(project_root, None, None, 600)
+    status, _, _ = checks_wave.run_level3(project_root, None, None, 600)
     assert status == Status.PASS and not (project_root / ".team-memory" / "stato").exists()
 
 
@@ -338,7 +339,7 @@ def test_level3_empty(project_root, monkeypatch):
     fake = FakeRunner(monkeypatch)
     for cfg in ({"level3": []}, {}):
         _config(project_root, cfg)
-        status, details, results = checks.run_level3(project_root, None, "W01", 600)
+        status, details, results = checks_wave.run_level3(project_root, None, "W01", 600)
         assert status == Status.NOT_RUN and results == [] and fake.calls == []
         assert [d.code for d in details] == ["NO_CHECKS_CONFIGURED"]
         assert not _tools_dir(project_root).exists()
@@ -349,7 +350,7 @@ def test_level3_wave_invalid(project_root, monkeypatch, wave):
     _config(project_root, {"level3": ["pytest"]})
     fake = FakeRunner(monkeypatch).set("pytest")
     with pytest.raises(AvtError) as exc:
-        checks.run_level3(project_root, None, wave, 600)
+        checks_wave.run_level3(project_root, None, wave, 600)
     assert exc.value.code == "ARGS_INVALID" and fake.calls == []
     assert not (project_root / ".team-memory" / "stato").exists()
 
@@ -359,7 +360,7 @@ def test_level3_known_tools(project_root, monkeypatch):
     _config(project_root, {"level3": ["pytest", "vitest", "osv-scanner", "semgrep", "gitleaks"]},
             {"tools": {"pytest": ["python", "-m", "pytest"]}})
     fake = FakeRunner(monkeypatch).set("python").set("vitest").set("osv-scanner")
-    status, details, results = checks.run_level3(project_root, None, "W01", 600)
+    status, details, results = checks_wave.run_level3(project_root, None, "W01", 600)
     assert fake.argvs("python") == [["python", "-m", "pytest"]]
     assert fake.argvs("vitest") == [["vitest", "run"]]
     assert fake.argvs("osv-scanner") == [["osv-scanner", "--format", "json", "-r", "."]]
@@ -372,14 +373,14 @@ def test_level3_known_tools(project_root, monkeypatch):
     assert status == Status.NOT_RUN
     data = json.loads((_tools_dir(project_root) / "semgrep.json").read_text(encoding="utf-8"))
     assert data["status"] == "not_run" and data["details"][0]["code"] == "NO_FILES"
-    assert set(checks.LEVEL3_TOOLS) == {"pytest", "vitest", "semgrep", "gitleaks",
-                                        "osv-scanner", "openapi-lint"}
+    assert set(checks_wave.LEVEL3_TOOLS) == {"pytest", "vitest", "semgrep", "gitleaks",
+                                             "osv-scanner", "openapi-lint"}
 
 
 def test_level3_tool_missing_and_timeout(project_root, monkeypatch):
     _config(project_root, {"level3": ["pytest", "vitest"]})
     FakeRunner(monkeypatch).set("vitest", returncode=None, timed_out=True)
-    status, details, _ = checks.run_level3(project_root, None, "W01", 600)
+    status, details, _ = checks_wave.run_level3(project_root, None, "W01", 600)
     assert [d.code for d in details] == ["TOOL_NOT_INSTALLED", "TOOL_TIMEOUT"]
     assert status == Status.ERROR
 
@@ -401,17 +402,17 @@ paths:
 def test_level3_openapi_lint(project_root, monkeypatch):
     _config(project_root, {"level3": ["openapi-lint"]})
     fake = FakeRunner(monkeypatch)
-    status, details, results = checks.run_level3(project_root, None, "W01", 600)
+    status, details, results = checks_wave.run_level3(project_root, None, "W01", 600)
     assert status == Status.NOT_RUN and results[0]["status"] == "not_run"
     assert [d.code for d in details] == ["NO_CHECKS_CONFIGURED"]
     contracts = ".team-memory/progetto/contratti/"
     _write(project_root, contracts + "api.yaml", GOOD_CONTRACT)
     _write(project_root, contracts + "eventi.json", '{"$schema": "x", "type": "object"}')
-    status, details, results = checks.run_level3(project_root, None, "W01", 600)
+    status, details, results = checks_wave.run_level3(project_root, None, "W01", 600)
     assert status == Status.PASS, details
     assert results[0]["files"] == [contracts + "api.yaml"] and fake.calls == []
     _write(project_root, contracts + "rotto.yaml", "openapi: 3.0.3\ninfo: [\n")
-    status, details, results = checks.run_level3(project_root, None, "W01", 600)
+    status, details, results = checks_wave.run_level3(project_root, None, "W01", 600)
     assert status == Status.FAIL and [d.code for d in details] == ["CHECK_FAILED"]
     assert "rotto.yaml" in details[0].message
 
@@ -420,11 +421,11 @@ def test_level3_custom_entries(project_root, monkeypatch):
     _config(project_root, {"level3": [{"name": "e2e", "command": ["mytool", "--all", "{files}"]}]})
     _write(project_root, "src/a.py")
     fake = FakeRunner(monkeypatch).set("mytool")
-    status, _, results = checks.run_level3(project_root, ["src/a.py"], "W01", 600)
+    status, _, results = checks_wave.run_level3(project_root, ["src/a.py"], "W01", 600)
     assert status == Status.PASS and results[0]["tool"] == "e2e"
     assert _rel(fake.argvs("mytool")[0]) == ["mytool", "--all", "src/a.py"]
     assert (_tools_dir(project_root) / "e2e.json").is_file()
-    status, _, _ = checks.run_level3(project_root, None, "W01", 600)
+    status, _, _ = checks_wave.run_level3(project_root, None, "W01", 600)
     assert fake.argvs("mytool")[1] == ["mytool", "--all"]
 
 
@@ -443,7 +444,7 @@ def test_level3_config_invalid(project_root, monkeypatch, level3):
     _config(project_root, {"level3": level3})
     fake = FakeRunner(monkeypatch).set("pytest").set("mytool")
     with pytest.raises(AvtError) as exc:
-        checks.run_level3(project_root, None, "W01", 600)
+        checks_wave.run_level3(project_root, None, "W01", 600)
     assert exc.value.code in ("CONFIG_INVALID", "TOOL_UNKNOWN") and fake.calls == []
     assert not _tools_dir(project_root).exists()
 
@@ -465,7 +466,7 @@ def test_level3_results_dir_link_refused(project_root, monkeypatch, tmp_path):
         subprocess.run(["cmd", "/c", "mklink", "/J", str(wave_dir / "W01.tools"), str(outside)],
                        check=True, capture_output=True)
     with pytest.raises(AvtError) as exc:
-        checks.run_level3(project_root, None, "W01", 600)
+        checks_wave.run_level3(project_root, None, "W01", 600)
     assert exc.value.code == "CONFIG_INVALID" and list(outside.iterdir()) == []
 
 
@@ -476,7 +477,7 @@ def test_wavegate_reads_custom_entry_names(project_root, monkeypatch):
     codes = [(d.code, d.where) for d in wavegate.check(project_root, "W01")]
     assert ("REQUIRED_TOOL_NOT_RUN", "e2e") in codes
     FakeRunner(monkeypatch).set("mytool")
-    checks.run_level3(project_root, None, "W01", 600)
+    checks_wave.run_level3(project_root, None, "W01", 600)
     codes = [(d.code, d.where) for d in wavegate.check(project_root, "W01")]
     assert ("REQUIRED_TOOL_NOT_RUN", "e2e") not in codes
 
@@ -486,25 +487,25 @@ def test_level4_target_rules(project_root, monkeypatch):
             {"environments": ENVS, "dast_allowlist": ALLOW})
     fake = FakeRunner(monkeypatch).set("zap-baseline")
     for target in ("production", "alias"):
-        status, details, results = checks.run_level4(project_root, target, 600)
+        status, details, results = checks_target.run_level4(project_root, target, 600)
         assert status == Status.FAIL and results == [] and fake.calls == []
         assert [d.code for d in details] == ["TARGET_NOT_ALLOWED"]
-    status, details, results = checks.run_level4(project_root, "staging", 600)
+    status, details, results = checks_target.run_level4(project_root, "staging", 600)
     assert status == Status.PASS and details == []
     argv = fake.argvs("zap-baseline")[0]
     assert argv[:3] == ["zap-baseline.py", "-t", "https://staging.example.test"]
     assert argv[3:] == ["-J", "report.json"]
     with pytest.raises(AvtError) as exc:
-        checks.run_level4(project_root, "qa", 600)
+        checks_target.run_level4(project_root, "qa", 600)
     assert exc.value.code == "ARGS_INVALID"
     _config(project_root, {"level4": ["zap-baseline"]},
             {"environments": ENVS, "dast_allowlist": ["http://localhost:8000"]})
     fake.calls.clear()
-    status, details, _ = checks.run_level4(project_root, "staging", 600)
+    status, details, _ = checks_target.run_level4(project_root, "staging", 600)
     assert status == Status.FAIL and [d.code for d in details] == ["TARGET_NOT_ALLOWED"]
     assert fake.calls == []
     _config(project_root, {"level4": ["zap-baseline"]}, {"environments": ENVS})
-    status, details, _ = checks.run_level4(project_root, "dev", 600)
+    status, details, _ = checks_target.run_level4(project_root, "dev", 600)
     assert status == Status.FAIL and [d.code for d in details] == ["TARGET_NOT_ALLOWED"]
     assert fake.calls == []
 
@@ -513,13 +514,13 @@ def test_level4_missing_config(project_root, monkeypatch):
     _config(project_root, {"level4": ["k6", "cosign", "syft"]},
             {"environments": ENVS, "dast_allowlist": ALLOW})
     fake = FakeRunner(monkeypatch).set("k6").set("cosign").set("syft")
-    status, details, results = checks.run_level4(project_root, "staging", 600)
+    status, details, results = checks_target.run_level4(project_root, "staging", 600)
     assert [(r["tool"], r["status"]) for r in results] == [
         ("k6", "not_run"), ("cosign", "not_run"), ("syft", "pass")]
     assert [d.code for d in details] == ["NO_CHECKS_CONFIGURED", "NO_CHECKS_CONFIGURED"]
     assert status == Status.NOT_RUN and fake.argvs("k6") == [] and fake.argvs("cosign") == []
     assert fake.argvs("syft") == [["syft", "dir:.", "-o", "json"]]
-    assert set(checks.LEVEL4_TOOLS) == {"zap-baseline", "k6", "syft", "cosign"}
+    assert set(checks_target.LEVEL4_TOOLS) == {"zap-baseline", "k6", "syft", "cosign"}
 
 
 def test_level4_configured_tools(project_root, monkeypatch):
@@ -532,7 +533,7 @@ def test_level4_configured_tools(project_root, monkeypatch):
                                        "key": "cosign.pub"}]},
             {"environments": ENVS, "dast_allowlist": ALLOW})
     fake = FakeRunner(monkeypatch).set("k6").set("cosign")
-    status, details, _ = checks.run_level4(project_root, "staging", 600)
+    status, details, _ = checks_target.run_level4(project_root, "staging", 600)
     assert status == Status.PASS, details
     k6 = _rel(fake.argvs("k6")[0])
     assert k6[:3] == ["k6", "run", "--out"] and k6[3].startswith("json=")
@@ -554,14 +555,14 @@ def test_level4_bad_tool_config(project_root, monkeypatch, extra):
             {"environments": ENVS, "dast_allowlist": ALLOW})
     fake = FakeRunner(monkeypatch).set("k6").set("cosign")
     with pytest.raises(AvtError) as exc:
-        checks.run_level4(project_root, "staging", 600)
+        checks_target.run_level4(project_root, "staging", 600)
     assert exc.value.code == "CONFIG_INVALID" and fake.calls == []
 
 
 def test_level4_empty(project_root, monkeypatch):
     _config(project_root, {"level4": []}, {"environments": ENVS, "dast_allowlist": ALLOW})
     FakeRunner(monkeypatch)
-    status, details, results = checks.run_level4(project_root, "staging", 600)
+    status, details, results = checks_target.run_level4(project_root, "staging", 600)
     assert status == Status.NOT_RUN and results == []
     assert [d.code for d in details] == ["NO_CHECKS_CONFIGURED"]
 
@@ -593,7 +594,7 @@ def test_level3_interrupted_run_leaves_not_run(project_root, monkeypatch):
     from avt import tools
     _config(project_root, {"level3": ["pytest", "vitest"]})
     fake = FakeRunner(monkeypatch).set("pytest").set("vitest")
-    checks.run_level3(project_root, None, "W01", 600)
+    checks_wave.run_level3(project_root, None, "W01", 600)
 
     def broken(argv, cwd, timeout_s, env=None):
         if fake.argvs("pytest"):
@@ -601,7 +602,7 @@ def test_level3_interrupted_run_leaves_not_run(project_root, monkeypatch):
         return fake(argv, cwd, timeout_s, env)
     monkeypatch.setattr(tools, "run", broken)
     with pytest.raises(RuntimeError):
-        checks.run_level3(project_root, None, "W01", 600)
+        checks_wave.run_level3(project_root, None, "W01", 600)
     for name in ("pytest", "vitest"):
         data = json.loads((_tools_dir(project_root) / f"{name}.json").read_text(encoding="utf-8"))
         assert data["status"] == "not_run" and data["details"][0]["code"] == "RUN_INCOMPLETE"
@@ -632,7 +633,7 @@ def test_level4_production_guard_bypasses(project_root, monkeypatch, candidate):
     _config(project_root, {"level4": ["syft"]},
             {"environments": envs, "dast_allowlist": [candidate, PROD]})
     fake = FakeRunner(monkeypatch).set("syft")
-    status, details, results = checks.run_level4(project_root, "cand", 600)
+    status, details, results = checks_target.run_level4(project_root, "cand", 600)
     assert status == Status.FAIL and results == [] and fake.calls == []
     assert [d.code for d in details] == ["TARGET_NOT_ALLOWED"]
 
@@ -643,7 +644,7 @@ def test_level4_production_guard_idna(project_root, monkeypatch):
                        ("https://xn--bcher-kva.example", "https://BÜCHER.example./x")):
         _config(project_root, {"level4": ["syft"]},
                 {"environments": {"production": prod, "cand": cand}, "dast_allowlist": [cand]})
-        status, details, _ = checks.run_level4(project_root, "cand", 600)
+        status, details, _ = checks_target.run_level4(project_root, "cand", 600)
         assert status == Status.FAIL and details[0].code == "TARGET_NOT_ALLOWED"
     assert fake.calls == []
 
@@ -658,7 +659,7 @@ def test_level4_production_entry_unusable_or_recased(project_root, monkeypatch, 
     _config(project_root, {"level4": ["syft"]},
             {"environments": envs, "dast_allowlist": ["https://staging.example.test"]})
     fake = FakeRunner(monkeypatch).set("syft")
-    status, details, _ = checks.run_level4(project_root, "staging", 600)
+    status, details, _ = checks_target.run_level4(project_root, "staging", 600)
     assert status == Status.FAIL and details[0].code == "TARGET_NOT_ALLOWED"
     assert fake.calls == []
 
@@ -668,7 +669,7 @@ def test_level4_production_by_name_any_case(project_root, monkeypatch):
             {"environments": {"PRODUCTION": "https://other.example.test"},
              "dast_allowlist": ["https://other.example.test"]})
     fake = FakeRunner(monkeypatch).set("syft")
-    status, details, _ = checks.run_level4(project_root, "PRODUCTION", 600)
+    status, details, _ = checks_target.run_level4(project_root, "PRODUCTION", 600)
     assert status == Status.FAIL and details[0].code == "TARGET_NOT_ALLOWED"
     assert fake.calls == []
 
@@ -679,9 +680,9 @@ def test_level4_allowlist_by_scheme_host_port(project_root, monkeypatch):
     _config(project_root, {"level4": ["syft"]},
             {"environments": envs, "dast_allowlist": ["https://staging.example.test:443/"]})
     fake = FakeRunner(monkeypatch).set("syft")
-    status, _, _ = checks.run_level4(project_root, "staging", 600)
+    status, _, _ = checks_target.run_level4(project_root, "staging", 600)
     assert status == Status.PASS and len(fake.calls) == 1
-    status, details, _ = checks.run_level4(project_root, "other", 600)
+    status, details, _ = checks_target.run_level4(project_root, "other", 600)
     assert status == Status.FAIL and details[0].code == "TARGET_NOT_ALLOWED"
     assert len(fake.calls) == 1
 
@@ -695,7 +696,7 @@ def test_level4_zap_exit_codes(project_root, monkeypatch):
                               (2, Status.PASS, ["WARNINGS_FOUND"]),
                               (3, Status.ERROR, ["TOOL_ERROR"])):
         fake.set("zap-baseline", returncode=rc, stdout=f"esito {rc}")
-        got, details, results = checks.run_level4(project_root, "staging", 600)
+        got, details, results = checks_target.run_level4(project_root, "staging", 600)
         assert got == status and [d.code for d in details] == codes, rc
         if rc == 2:
             assert details[0].severity == "warning" and "esito 2" in details[0].message
@@ -706,7 +707,7 @@ def test_level4_custom_entry_has_no_exit_map(project_root, monkeypatch):
     _config(project_root, {"level4": [{"name": "zap-baseline", "command": ["myzap", "{url}"]}]},
             {"environments": ENVS, "dast_allowlist": ALLOW})
     FakeRunner(monkeypatch).set("myzap", returncode=2)
-    status, details, _ = checks.run_level4(project_root, "staging", 600)
+    status, details, _ = checks_target.run_level4(project_root, "staging", 600)
     assert status == Status.FAIL and [d.code for d in details] == ["CHECK_FAILED"]
 
 
@@ -718,7 +719,7 @@ def test_level3_osv_exit_codes(project_root, monkeypatch):
                               (128, Status.NOT_RUN, ["NO_PACKAGE_SOURCES"]),
                               (2, Status.FAIL, ["CHECK_FAILED"])):
         fake.set("osv-scanner", returncode=rc, stdout="x")
-        got, details, _ = checks.run_level3(project_root, None, "W01", 600)
+        got, details, _ = checks_wave.run_level3(project_root, None, "W01", 600)
         assert got == status and [d.code for d in details] == codes, rc
     data = json.loads((_tools_dir(project_root) / "osv-scanner.json").read_text(encoding="utf-8"))
     assert data["status"] == "fail"
@@ -729,7 +730,7 @@ def test_level3_openapi_lint_deadline(project_root, monkeypatch):
     _config(project_root, {"level3": ["openapi-lint"]})
     _write(project_root, ".team-memory/progetto/contratti/api.yaml", GOOD_CONTRACT)
     FakeRunner(monkeypatch)
-    status, details, results = checks.run_level3(project_root, None, "W01", 0.0)
+    status, details, results = checks_wave.run_level3(project_root, None, "W01", 0.0)
     assert status == Status.ERROR and results[0]["output"] == "TOOL_TIMEOUT"
     assert [d.code for d in details] == ["TOOL_TIMEOUT"]
 
@@ -741,10 +742,10 @@ def test_level3_openapi_lint_bounded_and_clipped(project_root, monkeypatch):
         _write(project_root, f".team-memory/progetto/contratti/c{i:02d}.yaml",
                "openapi: 3.0.3\n" + "x" * 5000 + ": [\n")
     seen = []
-    real = checks._trim
-    monkeypatch.setattr(checks, "_trim", lambda text: seen.append(text) or real(text))
+    real = checks_wave._trim
+    monkeypatch.setattr(checks_wave, "_trim", lambda text: seen.append(text) or real(text))
     FakeRunner(monkeypatch)
-    status, _, results = checks.run_level3(project_root, None, None, 600)
+    status, _, results = checks_wave.run_level3(project_root, None, None, 600)
     assert status == Status.FAIL
     lines = seen[0].splitlines()
     assert len(lines) <= checks._MAX_LINES
@@ -758,10 +759,10 @@ def test_level3_openapi_key_top_level_only(project_root, monkeypatch):
     _write(project_root, base + "schema.json",
            '{\n  "type": "object",\n  "properties": {\n    "openapi": {"type": "string"}\n  }\n}')
     FakeRunner(monkeypatch)
-    status, details, results = checks.run_level3(project_root, None, None, 600)
+    status, details, results = checks_wave.run_level3(project_root, None, None, 600)
     assert status == Status.NOT_RUN and [d.code for d in details] == ["NO_CHECKS_CONFIGURED"]
     _write(project_root, base + "api.json", '{\n  "openapi": "3.0.3"\n}')
-    status, _, results = checks.run_level3(project_root, None, None, 600)
+    status, _, results = checks_wave.run_level3(project_root, None, None, 600)
     assert results[0]["files"] == [base + "api.json"]
 
 
@@ -781,7 +782,7 @@ def test_level2_error_then_timeout_reports_timeout(project_root, monkeypatch):
             run.returncode, run.timed_out = None, True
         return run
     monkeypatch.setattr(tools, "run", runner)
-    status, details, results = checks.run_level2(project_root, rels, 300)
+    status, details, results = checks_wave.run_level2(project_root, rels, 300)
     assert status == Status.ERROR and results[0]["timed_out"] is True
     assert [d.code for d in details] == ["TOOL_ERROR", "TOOL_TIMEOUT"]
 
@@ -800,7 +801,7 @@ def test_level4_relative_launcher_resolved_against_root(project_root, monkeypatc
         return str(Path(cwd) / program) if Path(cwd) == project_root else None
     monkeypatch.setattr(tools, "resolve", fake_resolve)
     fake = FakeRunner(monkeypatch).set("zap")
-    status, _, _ = checks.run_level4(project_root, "staging", 600)
+    status, _, _ = checks_target.run_level4(project_root, "staging", 600)
     assert status == Status.PASS
     argv, cwd = fake.calls[0]
     assert Path(argv[0]) == project_root / "bin/zap" and cwd != project_root
@@ -840,7 +841,7 @@ def test_level1_uses_overall(project_root, monkeypatch):
 def test_level3_osv_crash_codes_are_errors(project_root, monkeypatch, rc, status, codes):
     _config(project_root, {"level3": ["osv-scanner"]})
     FakeRunner(monkeypatch).set("osv-scanner", returncode=rc, stdout="x")
-    got, details, _ = checks.run_level3(project_root, None, None, 600)
+    got, details, _ = checks_wave.run_level3(project_root, None, None, 600)
     assert got == status and [d.code for d in details] == codes
 
 
@@ -851,7 +852,7 @@ def test_level3_osv_crash_codes_are_errors(project_root, monkeypatch, rc, status
 def test_level3_pytest_exit_codes(project_root, monkeypatch, rc, status, codes):
     _config(project_root, {"level3": ["pytest"]})
     FakeRunner(monkeypatch).set("pytest", returncode=rc, stdout="esito")
-    got, details, results = checks.run_level3(project_root, None, None, 600)
+    got, details, results = checks_wave.run_level3(project_root, None, None, 600)
     assert got == status and [d.code for d in details] == codes
     assert results[0]["status"] == status.value
 
@@ -865,7 +866,7 @@ def test_level2_pytest_module_exit_codes(project_root, monkeypatch, rc, status, 
     _write(project_root, "src/a.py")
     _write(project_root, "tests/test_a.py")
     FakeRunner(monkeypatch).set("pytest", returncode=rc, stdout="esito")
-    got, details, _ = checks.run_level2(project_root, ["src/a.py"], 300)
+    got, details, _ = checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert got == status and [d.code for d in details] == codes
 
 
@@ -875,7 +876,7 @@ def test_level2_mypy_exit_codes(project_root, monkeypatch, rc, status, codes):
     _project(project_root, {"python": ["mypy"]})
     _write(project_root, "src/a.py")
     FakeRunner(monkeypatch).set("mypy", returncode=rc, stdout="esito")
-    got, details, _ = checks.run_level2(project_root, ["src/a.py"], 300)
+    got, details, _ = checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert got == status and [d.code for d in details] == codes
 
 
@@ -883,7 +884,7 @@ def test_level2_custom_entry_has_no_exit_map(project_root, monkeypatch):
     _project(project_root, {"python": [{"name": "mypy", "command": ["mymypy", "{files}"]}]})
     _write(project_root, "src/a.py")
     FakeRunner(monkeypatch).set("mymypy", returncode=2)
-    got, details, _ = checks.run_level2(project_root, ["src/a.py"], 300)
+    got, details, _ = checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert got == Status.FAIL and [d.code for d in details] == ["CHECK_FAILED"]
 
 
@@ -892,7 +893,7 @@ def test_level4_syft_nonzero_is_error(project_root, monkeypatch, rc):
     _config(project_root, {"level4": ["syft"]},
             {"environments": ENVS, "dast_allowlist": ALLOW})
     FakeRunner(monkeypatch).set("syft", returncode=rc, stdout="boom")
-    got, details, _ = checks.run_level4(project_root, "staging", 600)
+    got, details, _ = checks_target.run_level4(project_root, "staging", 600)
     assert got == Status.ERROR and [d.code for d in details] == ["TOOL_ERROR"]
 
 
@@ -903,7 +904,7 @@ def test_level2_language_without_tools_is_reported(project_root, monkeypatch):
     _write(project_root, "b.py")
     _write(project_root, "c.tsx", "let y = 1\n")
     fake = FakeRunner(monkeypatch).set("mypy")
-    status, details, results = checks.run_level2(project_root, ["a.ts", "b.py", "c.tsx"], 300)
+    status, details, results = checks_wave.run_level2(project_root, ["a.ts", "b.py", "c.tsx"], 300)
     assert status == Status.PASS and [r["tool"] for r in results] == ["mypy"]
     assert _rel(fake.argvs("mypy")[0]) == ["mypy", "b.py"]
     assert [(d.code, d.severity, d.where) for d in details] == [
@@ -915,7 +916,7 @@ def test_level2_nothing_configured_single_detail(project_root, monkeypatch):
     FakeRunner(monkeypatch)
     _project(project_root, {"python": ["mypy"]})
     _write(project_root, "a.ts", "let x = 1\n")
-    status, details, results = checks.run_level2(project_root, ["a.ts"], 300)
+    status, details, results = checks_wave.run_level2(project_root, ["a.ts"], 300)
     assert status == Status.NOT_RUN and results == []
     assert [d.code for d in details] == ["NO_CHECKS_CONFIGURED"]
 
@@ -940,7 +941,7 @@ def test_level3_openapi_non_regular_contract_skipped(project_root, monkeypatch):
                 k: getattr(info, k, 0) for k in ('st_file_attributes', 'st_reparse_tag')})
         return info
     monkeypatch.setattr(os, "lstat", fake)
-    status, details, results = checks.run_level3(project_root, None, None, 600)
+    status, details, results = checks_wave.run_level3(project_root, None, None, 600)
     assert status == Status.ERROR and results[0]["status"] == "error"  # T6
     assert results[0]["files"] == [".team-memory/progetto/contratti/api.yaml"]
     skipped = {d.where: d.message for d in details if d.code == "FILE_SKIPPED"}
@@ -957,7 +958,7 @@ def test_level3_openapi_yaml_file_with_json_text(project_root, monkeypatch):
     _write(project_root, base + "schema.yml",
            json.dumps({"type": "object", "properties": {"openapi": {"type": "string"}}}))
     FakeRunner(monkeypatch)
-    status, _, results = checks.run_level3(project_root, None, None, 600)
+    status, _, results = checks_wave.run_level3(project_root, None, None, 600)
     assert results[0]["files"] == [base + "api.yaml"] and status == Status.PASS
 
 
@@ -972,11 +973,11 @@ def test_level3_contracts_walk_truncated(project_root, monkeypatch):
     base = ".team-memory/progetto/contratti/"
     for name in ("a.yaml", "b.yaml", "c.yaml"):
         _write(project_root, base + name, GOOD_CONTRACT)
-    status, _, _ = checks.run_level3(project_root, None, "W01", 600)
+    status, _, _ = checks_wave.run_level3(project_root, None, "W01", 600)
     assert status == Status.PASS and _wave_result(project_root)["status"] == "pass"
-    monkeypatch.setattr(checks, "MAX_WALK_ENTRIES", 2)
+    monkeypatch.setattr(checks_wave, "MAX_WALK_ENTRIES", 2)
     with pytest.raises(AvtError) as exc:
-        checks.run_level3(project_root, None, "W01", 600)
+        checks_wave.run_level3(project_root, None, "W01", 600)
     assert exc.value.code == "CONFIG_INVALID" and "2 voci" in exc.value.message
     assert _wave_result(project_root)["status"] == "not_run"  # il pass di prima non resta
 
@@ -1018,10 +1019,10 @@ def test_level3_skipped_contract_is_error(project_root, tmp_path, monkeypatch, k
             return real(path, *a, **k)
         monkeypatch.setattr(os, "lstat", fake)
     linted = []
-    real_load = checks.openapi.load
-    monkeypatch.setattr(checks.openapi, "load",
+    real_load = checks_wave.openapi.load
+    monkeypatch.setattr(checks_wave.openapi, "load",
                         lambda root, rel: linted.append(rel) or real_load(root, rel))
-    status, details, results = checks.run_level3(project_root, None, "W01", 600)
+    status, details, results = checks_wave.run_level3(project_root, None, "W01", 600)
     assert status == Status.ERROR and results[0]["status"] == "error"
     assert linted == results[0]["files"] == ([base + "api.yaml"] if good else [])
     assert [(d.code, d.where) for d in details] == [("FILE_SKIPPED", where), ("TOOL_ERROR", None)]
@@ -1037,7 +1038,7 @@ def test_level3_skipped_contract_keeps_lint_problems(project_root, tmp_path):
     _write(project_root, base + "api.json", "{")
     (tmp_path / "altrove").mkdir()
     _dir_link(project_root / base / "altri", tmp_path / "altrove")
-    status, details, results = checks.run_level3(project_root, None, None, 600)
+    status, details, results = checks_wave.run_level3(project_root, None, None, 600)
     assert status == Status.ERROR and results[0]["status"] == "error"
     assert "api.json: CONTRACT_INVALID" in results[0]["output"]
     assert [d.code for d in details] == ["FILE_SKIPPED", "TOOL_ERROR"]
@@ -1053,9 +1054,9 @@ def test_level2_warnings_survive_many_skips(project_root, monkeypatch):
         (project_root / "tests" / f"link{i:04}").mkdir(parents=True)
     real = walk.is_link
     monkeypatch.setattr(walk, "is_link", lambda p: p.name.startswith("link") or real(p))
-    monkeypatch.setattr(checks, "MAX_WALK_ENTRIES", 1050)
+    monkeypatch.setattr(checks_wave, "MAX_WALK_ENTRIES", 1050)
     FakeRunner(monkeypatch)
-    _, details, _ = checks.run_level2(project_root, ["src/a.py", "b.ts"], 300)
+    _, details, _ = checks_wave.run_level2(project_root, ["src/a.py", "b.ts"], 300)
     assert [d.code for d in details[:4]] == [
         "WALK_TRUNCATED", "NO_RELATED_TESTS", "NO_CHECKS_CONFIGURED", "FILE_SKIPPED"]
     assert details[1].where == "src/a.py"
@@ -1069,9 +1070,9 @@ def test_level2_test_index_walk_truncated(project_root, monkeypatch):
     _write(project_root, "src/a.py")
     for name in ("test_a.py", "test_b.py", "test_c.py"):
         _write(project_root, f"tests/{name}")
-    monkeypatch.setattr(checks, "MAX_WALK_ENTRIES", 2)
+    monkeypatch.setattr(checks_wave, "MAX_WALK_ENTRIES", 2)
     fake = FakeRunner(monkeypatch).set("pytest").set("mypy")
-    status, details, results = checks.run_level2(project_root, ["src/a.py"], 300)
+    status, details, results = checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert status == Status.PASS and [r["tool"] for r in results] == ["pytest-module", "mypy"]
     assert _rel(fake.argvs("pytest")[0]) == ["pytest", "tests/test_a.py"]
     assert [(d.code, d.severity, d.where) for d in details] == [
@@ -1100,11 +1101,11 @@ def test_walk_skips_reported_at_levels_2_and_3(project_root, monkeypatch):
         return info
     monkeypatch.setattr(os, "lstat", fake_lstat)
     fake = FakeRunner(monkeypatch).set("pytest")
-    status, details, _ = checks.run_level2(project_root, ["src/a.py"], 300)
+    status, details, _ = checks_wave.run_level2(project_root, ["src/a.py"], 300)
     assert status == Status.PASS
     assert _rel(fake.argvs("pytest")[0]) == ["pytest", "tests/test_a.py"]
     assert [(d.code, d.where) for d in details] == [("FILE_SKIPPED", "tests/unit/test_a.py")]
-    status, details, results = checks.run_level3(project_root, None, None, 600)
+    status, details, results = checks_wave.run_level3(project_root, None, None, 600)
     assert status == Status.ERROR and results[0]["files"] == [base + "api.yaml"]  # T6
     assert [(d.code, d.where) for d in details] == [
         ("FILE_SKIPPED", base + "link.yaml"), ("TOOL_ERROR", None)]

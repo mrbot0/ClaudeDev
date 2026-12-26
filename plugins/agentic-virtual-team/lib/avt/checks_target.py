@@ -1,0 +1,200 @@
+"""Controlli deterministici di livello 4 (DAST, carico, SBOM e firme) verso un ambiente ammesso:
+mai la produzione. Le parti comuni sono in `avt.checks`."""
+
+import os
+import tempfile
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from avt import config
+from avt.checks import (
+    EXIT_CODES, _checks_section, _known_argv, _overall, _result_details, _run_command, entry_specs,
+    is_inside,
+)
+from avt.errors import AvtError
+from avt.links import is_link
+from avt.result import Detail, Status
+from avt.text import cap_details, clip
+
+LEVEL4_TIMEOUT_S = 1800.0
+# Livello 4 (K4): `{url}` e l'URL ammesso di --target, `{out}` una cartella temporanea,
+# `{script}` `checks.k6_script`, `{key}`/`{signature}`/`{artifact}` una voce di `checks.cosign`.
+LEVEL4_TOOLS: dict[str, list[str]] = {
+    "zap-baseline": ["zap-baseline.py", "-t", "{url}", "-J", "report.json"],
+    "k6": ["k6", "run", "--out", "json={out}", "{script}"],
+    "syft": ["syft", "dir:.", "-o", "json"],
+    "cosign": ["cosign", "verify-blob", "--key", "{key}", "--signature", "{signature}",
+               "{artifact}"],
+}
+_MAX_COSIGN = 100
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _endpoint(url) -> tuple[str, str, int] | None:
+    """(schema, host, porta effettiva) di un URL http/https: host in IDNA, minuscolo, senza punto
+    finale; porta predefinita 80/443. `None` se non e un testo, non si legge, ha credenziali
+    (`user@`), una barra rovesciata, spazi o caratteri di controllo."""
+    if not isinstance(url, str):
+        return None
+    url = url.strip()
+    if not url or "\\" in url or any(ord(c) < 33 or ord(c) == 127 for c in url):
+        return None
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+        host = parts.hostname
+    except ValueError:
+        return None
+    scheme = parts.scheme.lower()
+    if scheme not in _DEFAULT_PORTS or "@" in parts.netloc or not host:
+        return None
+    host = host.rstrip(".")
+    try:
+        host = host.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        return None
+    if not host:
+        return None
+    return scheme, host, _DEFAULT_PORTS[scheme] if port is None else port
+
+
+def _same_service(a: tuple[str, str, int], b: tuple[str, str, int]) -> bool:
+    """Stesso host e stessa porta; le porte web predefinite (80 e 443) contano come una sola,
+    perche http e https dello stesso host sono di norma lo stesso servizio."""
+    if a[1] != b[1]:
+        return False
+    return a[2] == b[2] or {a[2], b[2]} <= set(_DEFAULT_PORTS.values())
+
+
+def target_url(project: dict, target: str) -> tuple[str | None, str | None]:
+    """(URL ammesso, None) oppure (None, motivo del rifiuto). Ambiente sconosciuto ->
+    `ARGS_INVALID`. Rifiutati: un ambiente che si chiama `production` (senza distinguere le
+    maiuscole) o che punta allo stesso host e porta di uno di questi; una `production` che non
+    e un URL leggibile (non si potrebbe escluderla); un URL non http/https, con credenziali,
+    barra rovesciata o illeggibile; un URL il cui schema, host e porta non sono in
+    `dast_allowlist`."""
+    envs = project.get("environments")
+    if not isinstance(target, str) or not isinstance(envs, dict) or target not in envs:
+        known = ", ".join(map(str, envs)) if isinstance(envs, dict) else "nessuno"
+        raise AvtError("ARGS_INVALID",
+                       f"Ambiente sconosciuto: {clip(target)} (environments: {clip(known)})")
+    name = clip(target)
+    prod_names = [k for k in envs if isinstance(k, str) and k.strip().lower() == "production"]
+    if target in prod_names:
+        return None, f"{name} è l'ambiente di produzione: mai controlli di livello 4"
+    production = []
+    for key in prod_names:
+        endpoint = _endpoint(envs[key])
+        if endpoint is None:
+            return None, (f"l'URL di {clip(key)} non è un indirizzo http/https leggibile: "
+                          "impossibile escludere la produzione")
+        production.append(endpoint)
+    url = envs[target]
+    endpoint = _endpoint(url)
+    if endpoint is None:
+        return None, (f"l'URL di {name} non è un indirizzo http o https leggibile senza "
+                      "credenziali né barre rovesciate")
+    if any(_same_service(endpoint, p) for p in production):
+        return None, f"{name} punta allo stesso host e porta della produzione"
+    allow = project.get("dast_allowlist")
+    allowed = {e for e in map(_endpoint, allow) if e is not None} if isinstance(allow, list) \
+        else set()
+    if endpoint not in allowed:
+        return None, f"l'URL di {name} non è in dast_allowlist di project.yaml"
+    return url.strip(), None
+
+
+def _project_file(root: Path, raw, key: str) -> str:
+    """Percorso relativo di un file dichiarato in project.yaml: dentro la radice, esistente,
+    non collegamento e non scambiabile per un'opzione; altrimenti `CONFIG_INVALID`."""
+    bad = AvtError("CONFIG_INVALID", f"{key}: serve il percorso relativo di un file del progetto "
+                                     f"(non collegamento): {clip(raw)}")
+    if not isinstance(raw, str) or not raw or "\x00" in raw or Path(raw).is_absolute():
+        raise bad
+    path = root / raw
+    if not is_inside(path, root) or is_link(path) or not path.is_file():
+        raise bad
+    rel = path.resolve().relative_to(root.resolve()).as_posix()
+    if rel.startswith("-"):
+        raise bad
+    return rel
+
+
+def _level4_commands(root: Path, project: dict, name: str, command: list[str] | None,
+                     url: str, out_dir: str) -> list[tuple[list[str], Path | None, dict | None]]:
+    """Comandi `(argv, cwd, env)` di una voce del livello 4; `[]` se manca la configurazione."""
+    checks_cfg = _checks_section(project)
+    if command is not None:
+        return [([url if a == "{url}" else a for a in command], None, None)]
+    argv = _known_argv(project, LEVEL4_TOOLS[name], name)
+    if name == "zap-baseline":  # report.json nella cartella temporanea, non nel progetto
+        return [([url if a == "{url}" else a for a in argv], Path(out_dir), None)]
+    if name == "syft":
+        return [(argv, None, None)]
+    if name == "k6":
+        raw = checks_cfg.get("k6_script")
+        if raw is None or raw == "":
+            return []
+        script = _project_file(root, raw, "checks.k6_script")
+        out = os.path.join(out_dir, "k6.json")
+        return [([{"json={out}": f"json={out}", "{script}": script}.get(a, a) for a in argv],
+                 None, {"AVT_TARGET_URL": url})]
+    entries = checks_cfg.get("cosign")  # cosign
+    if entries is None or entries == []:
+        return []
+    if not isinstance(entries, list) or len(entries) > _MAX_COSIGN:
+        raise AvtError("CONFIG_INVALID", f"checks.cosign deve essere una lista di al massimo "
+                                         f"{_MAX_COSIGN} voci {{artifact, signature, key}}.")
+    commands = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise AvtError("CONFIG_INVALID",
+                           "checks.cosign: ogni voce è {artifact, signature, key}.")
+        values = {f"{{{k}}}": _project_file(root, entry.get(k), f"checks.cosign.{k}")
+                  for k in ("artifact", "signature", "key")}
+        commands.append(([values.get(a, a) for a in argv], None, None))
+    return commands
+
+
+def run_level4(root: Path, target: str, timeout_s: float = LEVEL4_TIMEOUT_S
+               ) -> tuple[Status, list[Detail], list[dict]]:
+    """Livello 4 (K4): prima si controlla `target` (mai produzione, URL in `dast_allowlist`:
+    altrimenti `fail` `TARGET_NOT_ALLOWED` e nessuno strumento parte), poi si preparano tutti i
+    comandi (configurazione non valida -> `CONFIG_INVALID` prima di avviare qualcosa) e si
+    eseguono con una sola scadenza."""
+    root = Path(root)
+    project = config.load_project(root)
+    url, refused = target_url(project, target)
+    if refused is not None:
+        return Status.FAIL, [Detail("TARGET_NOT_ALLOWED", "error",
+                                    f"Destinazione non ammessa: {refused}", clip(target))], []
+    specs = entry_specs(_checks_section(project).get("level4"), "checks.level4",
+                         tuple(LEVEL4_TOOLS), "{url}", 4)
+    details: list[Detail] = []
+    results: list[dict] = []
+    if not specs:
+        details.append(Detail("NO_CHECKS_CONFIGURED", "warning",
+                              "Nessuno strumento di livello 4 configurato (checks.level4)."))
+        return Status.NOT_RUN, details, results
+    # un processo rimasto vivo puo tenere aperto un report: la pulizia non deve fallire
+    with tempfile.TemporaryDirectory(prefix="avt-l4-", ignore_cleanup_errors=True) as out_dir:
+        planned = [(name, command, _level4_commands(root, project, name, command, url, out_dir))
+                   for name, command in specs]
+        deadline = time.monotonic() + timeout_s
+        for name, command, commands in planned:
+            exit_map = EXIT_CODES.get(name) if command is None else None
+            if not commands:
+                key = "checks.k6_script" if name == "k6" else "checks.cosign"
+                results.append({"tool": name, "status": "not_run",
+                                "output": f"{key} non configurato"})
+                details.append(Detail("NO_CHECKS_CONFIGURED", "warning",
+                                      f"{name}: manca {key} in project.yaml: controllo non "
+                                      "eseguito"))
+                continue
+            for argv, cwd, env in commands:
+                res = _run_command(name, (argv, [], [], []), root, deadline, cwd, env, exit_map)
+                res.pop("files", None)
+                results.append(res)
+                details.extend(_result_details(name, res, None, timeout_s))
+    return _overall(results), cap_details(details), results

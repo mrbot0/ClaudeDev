@@ -181,11 +181,11 @@ def test_tool_result_without_run_at_is_stale(green):
 def test_level3_result_older_than_last_complete(green, monkeypatch):
     """Il livello 3 passa, poi un task registra `complete`: il gate rifiuta finché il livello 3
     non gira di nuovo (I1)."""
-    from avt import checks
+    from avt import checks_wave
     from fakes import FakeRunner
     FakeRunner(monkeypatch).set("pytest")
     _at(monkeypatch, T1)
-    status, _, _ = checks.run_level3(green, None, "W03", 600)
+    status, _, _ = checks_wave.run_level3(green, None, "W03", 600)
     assert status.value == "pass" and codes(green) == []
     data = json.loads((_tm(green) / "stato/wave/W03.tools/pytest.json").read_text("utf-8"))
     assert data["run_at"] == T1
@@ -194,7 +194,7 @@ def test_level3_result_older_than_last_complete(green, monkeypatch):
     details = wavegate.check(green, "W03")
     assert [(d.code, d.where) for d in details] == [("REQUIRED_TOOL_NOT_RUN", "pytest")]
     assert "precedente all'ultimo complete" in details[0].message
-    checks.run_level3(green, None, "W03", 600)
+    checks_wave.run_level3(green, None, "W03", 600)
     assert codes(green) == []
 
 

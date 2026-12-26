@@ -6,7 +6,7 @@ import pytest
 import yaml
 from fakes import FakeRunner
 
-from avt import checks, sast, tools
+from avt import checks_wave, sast, tools
 from avt.errors import AvtError
 from avt.result import Detail, Status
 
@@ -438,7 +438,7 @@ def test_level3_uses_adapter(project_root, monkeypatch):
 
     monkeypatch.setattr(sast, "scan_files", fake_scan)
     FakeRunner(monkeypatch)
-    status, details, results = checks.run_level3(project_root, ["src/a.py"], "W01", 600)
+    status, details, results = checks_wave.run_level3(project_root, ["src/a.py"], "W01", 600)
     assert calls == [(project_root, "semgrep", ["src/a.py"]),
                      (project_root, "gitleaks", ["src/a.py"])]
     assert status == Status.FAIL
@@ -457,7 +457,7 @@ def test_level3_adapter_config_error(project_root, monkeypatch):
     _project(project_root, {"level3": ["semgrep"], "semgrep_rules": ["manca.yml"]})
     _write(project_root, "src/a.py")
     FakeRunner(monkeypatch)
-    status, details, results = checks.run_level3(project_root, ["src/a.py"], None, 600)
+    status, details, results = checks_wave.run_level3(project_root, ["src/a.py"], None, 600)
     assert status == Status.ERROR and results[0]["status"] == "error"
     assert [d.code for d in details] == ["CONFIG_INVALID"]
 
@@ -533,7 +533,7 @@ def test_level3_bad_tool_command_only_that_tool(project_root, monkeypatch):
              {"tools": {"gitleaks": ["gitleaks", "--config", "x.toml"]}})
     _write(project_root, "src/a.py")
     fake = FakeRunner(monkeypatch).set("pytest")
-    status, details, results = checks.run_level3(project_root, ["src/a.py"], None, 600)
+    status, details, results = checks_wave.run_level3(project_root, ["src/a.py"], None, 600)
     assert [(r["tool"], r["status"]) for r in results] == [("gitleaks", "error"),
                                                            ("pytest", "pass")]
     assert [d.code for d in details] == ["CONFIG_INVALID"] and fake.argvs("pytest")
@@ -598,7 +598,7 @@ def test_honest_counts(project_root, monkeypatch):
         "gitleaks: nessun problema in 1 file (2 non controllati)"
     # livello 3: l'uscita dice quanti file non sono stati controllati
     _project(project_root, {"level3": ["gitleaks"]})
-    _, _, results = checks.run_level3(project_root, ["src/a.py", "src/bin.py"], None, 600)
+    _, _, results = checks_wave.run_level3(project_root, ["src/a.py", "src/bin.py"], None, 600)
     assert results[0]["status"] == "pass" and results[0]["output"] == "1 file non controllati"
     assert (results[0]["scanned"], results[0]["skipped"]) == (1, 1)
 
@@ -637,7 +637,7 @@ def test_s15_missing_level3_file_is_a_skip(project_root, monkeypatch, missing):
     sicurezza ("non trovato", warning) e senza file controllati l'esito e not_run."""
     fake = FakeRunner(monkeypatch).set("gitleaks")
     _project(project_root, {"level3": ["gitleaks"]})
-    status, details, results = checks.run_level3(project_root, [missing], None, 600)
+    status, details, results = checks_wave.run_level3(project_root, [missing], None, 600)
     assert status == Status.NOT_RUN and results[0]["status"] == "not_run"
     skipped = [d for d in details if d.code == "FILE_SKIPPED"]
     assert [(d.severity, d.where) for d in skipped] == [("warning", missing)]
@@ -664,7 +664,7 @@ def test_s10_upstream_safety_skips_count(project_root, monkeypatch):
     status, details, extra = sast.scan_package(project_root, "gitleaks", Path("p.diff"))
     assert status == "pass" and details[-1].code == "NO_FILES" and extra["skipped"] == 2
     _project(project_root, {"level3": ["gitleaks"]})
-    status, _, results = checks.run_level3(project_root, ["../x.py", "src/bin.py"], None, 600)
+    status, _, results = checks_wave.run_level3(project_root, ["../x.py", "src/bin.py"], None, 600)
     assert status == Status.NOT_RUN and results[0]["status"] == "not_run"
     assert results[0]["skipped"] == 2
     assert fake.calls == []
@@ -675,7 +675,7 @@ def test_level3_skipped_counts_project_rels(project_root, monkeypatch):
     fake = FakeRunner().set("gitleaks")
     Spy(monkeypatch, fake, report=lambda cwd: "[]")
     _project(project_root, {"level3": ["gitleaks"]})
-    _, _, results = checks.run_level3(project_root, ["src/a.py", "../x.py"], None, 600)
+    _, _, results = checks_wave.run_level3(project_root, ["src/a.py", "../x.py"], None, 600)
     assert results[0]["status"] == "pass"
     assert (results[0]["scanned"], results[0]["skipped"]) == (1, 1)
     assert results[0]["output"] == "1 file non controllati"
@@ -706,7 +706,7 @@ def test_s10_safety_skips_are_not_run(project_root, monkeypatch):
     status, details, _ = sast.scan_files(project_root, "gitleaks", ["../x.py", "src/manca.py"])
     assert status == "not_run" and details[-1].code == "NO_FILES"
     _project(project_root, {"level3": ["gitleaks"]})
-    status, _, results = checks.run_level3(project_root, ["../fuori.py"], None, 600)
+    status, _, results = checks_wave.run_level3(project_root, ["../fuori.py"], None, 600)
     assert status == Status.NOT_RUN and results[0]["status"] == "not_run"
     assert fake.calls == []
 
@@ -747,7 +747,7 @@ def test_temp_dir_oserror_is_tool_error(project_root, monkeypatch):
     assert status == "error" and details[-1].code == "TOOL_ERROR"
     assert "Spazio esaurito" in details[-1].message
     _project(project_root, {"level3": ["gitleaks", "pytest"]})
-    _, _, results = checks.run_level3(project_root, ["src/a.py"], None, 600)
+    _, _, results = checks_wave.run_level3(project_root, ["src/a.py"], None, 600)
     assert [(r["tool"], r["status"]) for r in results] == [("gitleaks", "error"),
                                                            ("pytest", "pass")]
     assert fake.argvs("gitleaks") == []
