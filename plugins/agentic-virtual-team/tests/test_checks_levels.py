@@ -1373,3 +1373,52 @@ def test_level3_negative_code(project_root, monkeypatch, tool, status, code):
     FakeRunner(monkeypatch).set(tool, returncode=-9)
     got, details, _ = checks_wave.run_level3(project_root, None, None, 600)
     assert got == status and [d.code for d in details] == [code]
+
+
+# ---------------------------------------------------------------- chiave `openapi` con escape YAML
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
+@pytest.mark.parametrize("key", [r'"open\x61pi"', r'"\u006fpenapi"', '"open\\\n  api"'],
+                         ids=["x61", "u006f", "a-capo"])
+def test_escaped_openapi_key_is_a_contract(project_root, key, encoding):
+    # `? chiave`: solo una chiave esplicita puo andare a capo
+    text = "? " + key + "\n: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {}\n"
+    assert "openapi" not in text and yaml.safe_load(text)["openapi"] == "3.0.3"
+    _, res = _lint_only(project_root, "x.yaml", text.encode(encoding))
+    assert res["files"] == [CONTRACTS + "x.yaml"]
+
+
+@pytest.mark.parametrize("text", [
+    'pattern: "\\\\d+"\n', "percorso: C:\\dati\n", 'a: {"open\\x61pi": 1}\n'])
+def test_yaml_with_a_backslash_is_not_a_contract(project_root, text):
+    status, res = _lint_only(project_root, "x.yaml", text.encode("utf-8"))
+    assert status == Status.NOT_RUN and res["files"] == []
+
+
+def test_unparseable_yaml_with_a_backslash_is_a_contract(project_root):
+    status, res = _lint_only(project_root, "x.yaml", b'"open\\x61pi": [1\n')
+    assert status == Status.FAIL and res["files"] == [CONTRACTS + "x.yaml"]
+    assert "CONTRACT_INVALID" in res["output"]
+
+
+@pytest.mark.parametrize("first,line", [
+    ("a0: &a0 [x, x]", "a{0}: &a{0} [{1}]"),
+    ("a0: &a0 {k: 1}", "a{0}: &a{0}\n  <<: [{1}]"),
+], ids=["alias", "fusione"])
+def test_yaml_alias_bomb_with_a_backslash_is_bounded(project_root, first, line):
+    import time
+    lines = ["# \\", first]
+    for i in range(1, 13):
+        lines.append(line.format(i, ", ".join([f"*a{i - 1}"] * 10)))
+    start = time.monotonic()
+    status, res = _lint_only(project_root, "x.yaml", "\n".join(lines).encode("utf-8"))
+    assert time.monotonic() - start < 20
+    assert status == Status.FAIL and "INPUT_TOO_LARGE" in res["output"]
+
+
+def test_oversized_yaml_with_a_backslash_is_not_parsed(project_root, monkeypatch):
+    def no_parse(data):
+        raise AssertionError("file oltre il tetto letto come YAML")
+    monkeypatch.setattr(checks_wave.openapi, "parse", no_parse)
+    data = b"# \\" + b"x" * checks_wave.MAX_INPUT_BYTES
+    status, res = _lint_only(project_root, "x.yaml", data)
+    assert status == Status.FAIL and "INPUT_TOO_LARGE" in res["output"]

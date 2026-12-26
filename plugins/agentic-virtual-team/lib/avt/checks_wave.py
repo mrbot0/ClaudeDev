@@ -246,8 +246,9 @@ def _contracts(root: Path, skipped: list[Detail], deadline: float) -> list[str]:
 
 def _is_openapi(path: Path) -> bool:
     """Contratto OpenAPI: `openapi` come chiave di primo livello del documento letto. Un YAML si
-    legge solo se i suoi byte contengono la parola `openapi`. Un file che non si puo leggere
-    (YAML che contiene la parola, o JSON) conta come contratto: lo segnala `openapi.load`."""
+    legge solo se i suoi byte contengono la parola `openapi` o una barra rovesciata, con cui una
+    chiave tra virgolette puo scriverla (`"open\\x61pi"`). Un file da leggere ma non leggibile
+    conta come contratto: lo segnala `openapi.load`."""
     try:
         if path.stat().st_size > MAX_INPUT_BYTES:
             return True  # openapi.load lo rifiuta con INPUT_TOO_LARGE
@@ -260,7 +261,8 @@ def _is_openapi(path: Path) -> bool:
         except (ValueError, RecursionError):
             return True  # openapi.load segnala il JSON non valido
         return isinstance(data, dict) and "openapi" in data
-    if b"openapi" not in raw.replace(b"\0", b""):  # senza NUL: anche in UTF-16
+    plain = raw.replace(b"\0", b"")  # senza NUL: anche in UTF-16
+    if b"openapi" not in plain and b"\\" not in plain:
         return False
     try:
         data = openapi.parse(raw)
