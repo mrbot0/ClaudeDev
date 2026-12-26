@@ -37,9 +37,10 @@ _NUMERIC_LABEL = re.compile(r"[0-9]+|0x[0-9a-f]*")
 
 
 def _ipv4(host: str) -> str | None:
-    """Forma canonica di un indirizzo IPv4 scritto con 1-4 parti decimali, ottali (`0...`) o
-    esadecimali (`0x...`), l'ultima delle quali riempie i byte rimasti (`127.1`, `0x7f000001`);
-    `None` se non e valido. Regole nostre: quelle di `socket.inet_aton` cambiano col sistema."""
+    """Forma canonica di un indirizzo IPv4 scritto con 1-4 parti decimali o esadecimali
+    (`0x...`), l'ultima delle quali riempie i byte rimasti (`127.1`, `0x7f000001`); `None` se non
+    e valido o se una parte ha zeri iniziali (`010`: ottale per alcuni programmi, decimale per
+    altri). Regole nostre: quelle di `socket.inet_aton` cambiano col sistema."""
     parts = host.split(".")
     if len(parts) > 4:
         return None
@@ -47,9 +48,7 @@ def _ipv4(host: str) -> str | None:
     for part in parts:
         if re.fullmatch(r"0x[0-9a-f]+", part):
             values.append(int(part, 16))
-        elif re.fullmatch(r"0[0-7]*", part):
-            values.append(int(part, 8))
-        elif re.fullmatch(r"[1-9][0-9]*", part):
+        elif re.fullmatch(r"0|[1-9][0-9]*", part):
             values.append(int(part))
         else:
             return None
@@ -108,13 +107,26 @@ def _read_endpoint(url) -> tuple[tuple[str, str, int] | None, str]:
             canonical = _ipv4(canonical)
             if canonical is None:
                 return None, ("l'host finisce con un numero ma non è un indirizzo IPv4 valido: "
-                              "scrivilo come a.b.c.d")
+                              "scrivilo nella forma usuale a.b.c.d, senza zeri iniziali")
     return (scheme, canonical, _DEFAULT_PORTS[scheme] if port is None else port), ""
 
 
 def _endpoint(url) -> tuple[str, str, int] | None:
     """(schema, host canonico, porta effettiva) di un URL, `None` se non e leggibile."""
     return _read_endpoint(url)[0]
+
+
+def _checked_url(url: str, endpoint: tuple[str, str, int]) -> str:
+    """`url` (gia letto da `_read_endpoint`) con schema, host e porta di `endpoint`: lo strumento
+    riceve l'indirizzo controllato, non una forma che potrebbe leggere in altro modo. Il resto
+    (percorso, query, frammento) resta com'e scritto."""
+    scheme, host, port = endpoint
+    url = url.strip()
+    rest = url[len(scheme) + len("://") + len(urlsplit(url).netloc):]
+    netloc = f"[{host}]" if ":" in host else host
+    if port != _DEFAULT_PORTS[scheme]:
+        netloc += f":{port}"
+    return f"{scheme}://{netloc}{rest}"
 
 
 def _same_service(a: tuple[str, str, int], b: tuple[str, str, int]) -> bool:
@@ -126,7 +138,8 @@ def _same_service(a: tuple[str, str, int], b: tuple[str, str, int]) -> bool:
 
 
 def target_url(project: dict, target: str) -> tuple[str | None, str | None]:
-    """(URL ammesso, None) oppure (None, motivo del rifiuto). Ambiente sconosciuto ->
+    """(URL ammesso, con l'host nella forma controllata, None) oppure (None, motivo del rifiuto).
+    Ambiente sconosciuto ->
     `ARGS_INVALID`. Rifiutati: un ambiente che si chiama `production` (senza distinguere le
     maiuscole) o che punta allo stesso host e porta di uno di questi; una `production` che non
     e un URL leggibile (non si potrebbe escluderla); un URL non http/https, con credenziali,
@@ -160,7 +173,7 @@ def target_url(project: dict, target: str) -> tuple[str | None, str | None]:
         reasons = [reason for _, reason in map(_read_endpoint, entries) if reason]
         unread = f" (una voce non è leggibile: {reasons[0]})" if reasons else ""
         return None, f"l'URL di {name} non è in dast_allowlist di project.yaml{unread}"
-    return url.strip(), None
+    return _checked_url(url, endpoint), None
 
 
 def _project_file(root: Path, raw, key: str) -> str:

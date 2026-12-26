@@ -1125,7 +1125,7 @@ def _target(root, monkeypatch, production, cand, allow=None):
 
 
 @pytest.mark.parametrize("cand", [
-    "http://2130706433/", "http://0x7f.1/", "http://0X7F.1/", "http://0177.0.0.1/",
+    "http://2130706433/", "http://0x7f.1/", "http://0X7F.1/",
     "http://127.1/", "http://127.0.1/", "http://0x7f000001/", "http://127.0.0.1./",
     "http://127.1./", "http://[::ffff:127.0.0.1]/", "http://[::FFFF:7f00:1]/",
 ])
@@ -1154,6 +1154,11 @@ def test_target_url_canonical_hosts_ipv6(project_root, monkeypatch):
     ("http://127\u30020.0.1/", "ASCII"),
     ("http://256.1.1.1/", "IPv4"),
     ("http://08.1.1.1/", "IPv4"),
+    # zero iniziale: ottale per alcuni programmi, decimale per altri
+    ("http://0177.0.0.1/", "zeri iniziali"),
+    ("http://010.0.0.1/", "zeri iniziali"),
+    ("http://127.0.0.01/", "zeri iniziali"),
+    ("http://127.0.0.00/", "zeri iniziali"),
     ("http://1.2.3.4.5/", "IPv4"),
     ("http://4294967296/", "IPv4"),
     ("http://127.0.65536/", "IPv4"),
@@ -1186,9 +1191,56 @@ def test_target_url_canonical_hosts_allowlist(project_root, monkeypatch):
 
 
 def test_target_url_canonical_hosts_production_unreadable(project_root, monkeypatch):
-    for prod, hint in (("https://b\u00fccher.example/", "xn--"), ("http://256.1.1.1/", "IPv4")):
+    for prod, hint in (("https://b\u00fccher.example/", "xn--"), ("http://256.1.1.1/", "IPv4"),
+                       ("http://010.0.0.1/", "zeri iniziali")):
         status, message, calls = _target(project_root, monkeypatch, prod,
                                          "https://staging.example.test")
         assert status == Status.FAIL and calls == []
         assert "production" in message and hint in message
         assert "impossibile escludere la produzione" in message
+
+
+def test_target_url_ambiguous_octal_in_allowlist(project_root, monkeypatch):
+    for cand in ("http://8.0.0.1/", "http://10.0.0.1/"):
+        status, message, calls = _target(project_root, monkeypatch, "http://127.0.0.1/", cand,
+                                         ["http://010.0.0.1/"])
+        assert status == Status.FAIL and calls == []
+        assert "dast_allowlist" in message and "zeri iniziali" in message
+
+
+@pytest.mark.parametrize("raw,checked", [
+    ("http://staging.example.com:8080/app?x=1", "http://staging.example.com:8080/app?x=1"),
+    ("https://staging.example.com", "https://staging.example.com"),
+    ("https://staging.example.com/?", "https://staging.example.com/?"),
+    ("https://staging.example.com?x=%2e#a?b", "https://staging.example.com?x=%2e#a?b"),
+    ("http://staging.example.com/a//b/../c#/pagina", "http://staging.example.com/a//b/../c#/pagina"),
+    (" HTTPS://Staging.Example.com.:443/App?X=1 ", "https://staging.example.com/App?X=1"),
+    ("http://staging.example.com:443/", "http://staging.example.com:443/"),
+    ("http://staging.example.com:/a", "http://staging.example.com/a"),
+    ("http://0x0a.1:8080/a", "http://10.0.0.1:8080/a"),
+    ("http://10.0.0.0/", "http://10.0.0.0/"),
+    ("http://[::ffff:10.0.0.1]/a", "http://10.0.0.1/a"),
+    ("http://[2001:DB8:0::1]:8080/a", "http://[2001:db8::1]:8080/a"),
+    ("https://[2001:db8::1]:443", "https://[2001:db8::1]"),
+])
+def test_level4_tools_get_the_checked_address(project_root, monkeypatch, raw, checked):
+    """Uno strumento non deve rileggere a modo suo un indirizzo scritto in forma insolita."""
+    from avt import tools
+    _write(project_root, "load.js", "")
+    _config(project_root, {"level4": ["zap-baseline", "k6",
+                                      {"name": "mio", "command": ["mytool", "{url}"]}],
+                           "k6_script": "load.js"},
+            {"environments": {"production": "http://127.0.0.1", "cand": raw},
+             "dast_allowlist": [raw]})
+    fake = FakeRunner().set("zap-baseline").set("k6").set("mytool")
+    envs = []
+
+    def runner(argv, cwd, timeout_s, env=None):
+        envs.append(env)
+        return fake(argv, cwd, timeout_s, env)
+    monkeypatch.setattr(tools, "run", runner)
+    status, details, _ = checks_target.run_level4(project_root, "cand", 600)
+    assert status == Status.PASS, details
+    assert fake.argvs("zap-baseline")[0][1:3] == ["-t", checked]
+    assert fake.argvs("mytool")[0] == ["mytool", checked]
+    assert [e for e in envs if e] == [{"AVT_TARGET_URL": checked}]
