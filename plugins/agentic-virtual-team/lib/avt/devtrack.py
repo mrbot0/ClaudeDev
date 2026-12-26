@@ -121,12 +121,12 @@ def _read_report(root: Path, path: Path) -> tuple[str | None, Detail | None]:
     where = clip(arg)
     try:
         base, candidate = inputs.locate(root, arg, label="Report")
-        arg = candidate.relative_to(base).as_posix()  # nei messaggi come in `where`
-        where = clip(arg)
+        arg = str(candidate)  # gia normalizzato: rileggere il relativo cambierebbe `./c:x.md`
+        where = clip(candidate.relative_to(base).as_posix())
         return inputs.read_text(base, arg, label="Report", missing_code="REPORT_NOT_FOUND",
                                 errors="strict")[1], None
-    except AvtError as exc:
-        return None, Detail(exc.code, "error", exc.message, where)
+    except AvtError as exc:  # nei messaggi il percorso resta relativo, come in `where`
+        return None, Detail(exc.code, "error", exc.message.replace(clip(arg), where), where)
 
 
 def _normalize_title(title: str) -> str:

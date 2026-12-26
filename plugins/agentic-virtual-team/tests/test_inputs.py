@@ -336,3 +336,40 @@ def test_read_text_universal_newlines(tmp_path):
     (tmp_path / "crlf.md").write_bytes(b"a\r\nb\rc\n")
     assert inputs.read_text(tmp_path, "crlf.md", label="Input",
                             missing_code="NOT_THERE")[1] == "a\nb\nc\n"
+
+
+@pytest.mark.parametrize("kind", ["dir", "any"])
+def test_resolve_root_itself_through_symlink(tmp_path, monkeypatch, kind):
+    """L'argomento e la radice, data attraverso un collegamento simbolico (simulato)."""
+    real = os.lstat
+
+    def fake(path, *args, **kwargs):
+        info = real(path, *args, **kwargs)
+        if Path(path) != tmp_path:
+            return info
+        return os.stat_result((stat.S_IFLNK | 0o777,) + tuple(info)[1:])
+
+    monkeypatch.setattr(os, "lstat", fake)
+    for arg in (".", str(tmp_path)):
+        assert _resolve(tmp_path, arg, kind=kind) == (tmp_path, tmp_path)
+    _raises("NOT_THERE", _resolve, tmp_path, ".", kind="file")
+
+
+def test_read_text_closes_descriptor_when_fdopen_fails(tmp_path, monkeypatch):
+    (tmp_path / "f.md").write_text("x", encoding="utf-8")
+    real, opened = os.open, []
+
+    def spy(*args, **kwargs):
+        opened.append(real(*args, **kwargs))
+        return opened[-1]
+
+    def broken(*args, **kwargs):
+        raise OSError(12, "memoria esaurita")
+
+    monkeypatch.setattr(os, "open", spy)
+    monkeypatch.setattr(os, "fdopen", broken)
+    _raises("INPUT_UNREADABLE", inputs.read_text, tmp_path, "f.md", label="Input",
+            missing_code="NOT_THERE")
+    assert len(opened) == 1
+    with pytest.raises(OSError):
+        os.fstat(opened[0])

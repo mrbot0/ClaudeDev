@@ -827,7 +827,6 @@ def _check_filters(root: Path, tests: list[str]) -> None:
         raise _args_invalid("--tests: indica almeno un test (file, file:riga o parte del nome)")
     if len(tests) > MAX_FLAKY_TESTS:
         raise _args_invalid(f"--tests: al massimo {MAX_FLAKY_TESTS} test, non {len(tests)}")
-    base_root = Path(os.path.normpath(Path(root)))
     for value in tests:
         if (not isinstance(value, str) or not value or len(value) > MAX_FILTER_CHARS
                 or _has_control(value) or value.startswith("-")):
@@ -837,13 +836,7 @@ def _check_filters(root: Path, tests: list[str]) -> None:
         path = _LINE_SUFFIX.sub("", value)
         parts = path.replace("\\", "/").split("/")
         if os.path.isabs(path) or ".." in parts:  # S13: un percorso resta dentro la radice
-            full = Path(os.path.normpath(base_root / path))
-            inside = full.is_relative_to(base_root) or \
-                full.resolve(strict=False).is_relative_to(base_root.resolve())
-            if not inside:
-                raise AvtError("INPUT_OUTSIDE_ROOT",
-                               f"--tests: il percorso deve stare dentro la radice: {clip(value)}",
-                               status="fail")
+            inputs.locate(root, path, label="--tests")
 
 
 def _repeat(root: Path, repeat: int | None) -> int:

@@ -955,3 +955,31 @@ def test_lint_skips_keep_memory_bound(project_root, monkeypatch):
     out = playwright._Details()
     assert playwright._test_files(project_root, project_root / "e2e", out) == []
     assert out.total == 10 and len(out.others) == 3 and len(out.ordered) == 4
+
+
+@pytest.mark.skipif(os.name != "nt", reason="percorsi UNC solo su Windows")
+@pytest.mark.parametrize("value", [r"\\host.invalid\share\a.spec.ts",
+                                   "//host.invalid/share/a.spec.ts:12",
+                                   r"\\?\UNC\host.invalid\share\a.spec.ts"])
+def test_flaky_unc_filter_refused_without_filesystem_access(project_root, monkeypatch, value):
+    touched = []
+
+    def watch(owner, name):
+        real = getattr(owner, name)
+
+        def call(path, *args, **kwargs):
+            if str(path).startswith(("\\\\", "//")):
+                touched.append((name, str(path)))
+                raise AssertionError(f"{name} su un percorso UNC: {path}")
+            return real(path, *args, **kwargs)
+
+        monkeypatch.setattr(owner, name, call)
+
+    watch(Path, "resolve")
+    watch(os, "stat")
+    watch(os, "lstat")
+    watch(os.path, "samefile")
+    with pytest.raises(AvtError) as exc:
+        playwright._check_filters(project_root, [value])
+    assert exc.value.code == "INPUT_OUTSIDE_ROOT" and exc.value.status == "fail"
+    assert touched == []

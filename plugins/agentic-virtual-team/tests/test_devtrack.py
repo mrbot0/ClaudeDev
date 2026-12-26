@@ -407,3 +407,16 @@ def test_report_fifo_argument(project_root, run_script):
     code, out = run_script(REPORT, "pipe")
     assert code == 1 and out["status"] == "fail"
     assert [d["code"] for d in out["details"]] == ["INPUT_UNREADABLE"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="regole dei percorsi di Windows")
+def test_report_path_parsed_once(project_root):
+    """`./c:x.md` e un flusso alternativo di `c`, non `<radice>/x.md`."""
+    drive = project_root.drive.lower()
+    (project_root / "x.md").write_text("altro file", encoding="utf-8")
+    text, problem = devtrack._read_report(project_root, f"./{drive}x.md")
+    assert text is None and problem.code == "INPUT_UNREADABLE"
+    assert problem.where == f"{drive}x.md"
+    assert str(project_root) not in problem.message and problem.where in problem.message
+    _, problem = devtrack._read_report(project_root, project_root / "no.md")
+    assert problem.message == "Report non trovato: no.md"

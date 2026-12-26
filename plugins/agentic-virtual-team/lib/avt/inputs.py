@@ -71,7 +71,8 @@ def _check(root: Path, arg: str, kind: str, label: str,
                 raise AvtError("INPUT_UNREADABLE",
                                f"{label} non puo essere un collegamento: {clip(arg)}",
                                status="fail")
-        info = os.lstat(candidate)
+        # la radice stessa puo essere data attraverso un collegamento: conta la cartella vera
+        info = os.lstat(candidate) if parts else os.stat(candidate)
     except (OSError, ValueError) as exc:  # ValueError: byte nullo nel nome
         if (isinstance(exc, (FileNotFoundError, NotADirectoryError, ValueError))
                 or getattr(exc, "winerror", None) == _INVALID_NAME):
@@ -104,14 +105,18 @@ def read_text(root: Path, arg: str, *, label: str, missing_code: str,
     _, path, info = _check(root, arg, "file", label, missing_code)
     limit = MAX_INPUT_BYTES
     try:
-        with os.fdopen(os.open(path, _OPEN_FLAGS), "rb") as handle:
-            now = os.fstat(handle.fileno())
+        fd = os.open(path, _OPEN_FLAGS)
+        try:  # `closefd=False`: il descrittore si chiude qui, anche se `fdopen` fallisce
+            now = os.fstat(fd)
             if (not stat.S_ISREG(now.st_mode)
                     or (now.st_dev, now.st_ino) != (info.st_dev, info.st_ino)):
                 raise AvtError("INPUT_UNREADABLE",
                                f"{label} cambiato durante la lettura: {clip(arg)}",
                                status="fail")
-            data = handle.read(limit + 1)
+            with os.fdopen(fd, "rb", closefd=False) as handle:
+                data = handle.read(limit + 1)
+        finally:
+            os.close(fd)
     except OSError as exc:
         raise AvtError("INPUT_UNREADABLE", f"{label} illeggibile: {clip(arg)} ({exc.strerror})",
                        status="fail") from exc
