@@ -248,6 +248,9 @@ def _postgres(where: str, found: list[tuple[int, str, str]]) -> _Outcome:
                              "--memory", "512m", "--memory-swap", "512m", "--cpus", "1", "--pids-limit", "200",
                              "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "postgres",
                              "--read-only", "--tmpfs", "/tmp:rw,size=256m,mode=1777",
+                             # i volumi dell'immagine resterebbero scrivibili sul disco, senza tetto
+                             "--tmpfs", "/var/lib/postgresql:rw,size=1m",
+                             "--tmpfs", "/var/lib/postgresql/data:rw,size=1m",
                              "--volume", f"{folder.as_posix()}:/ddl:ro", "--entrypoint", "sh", image, "-c",
                              _SERVER, "sh", mark, "/ddl"], folder, DOCKER_TIMEOUT_S)
         finally:

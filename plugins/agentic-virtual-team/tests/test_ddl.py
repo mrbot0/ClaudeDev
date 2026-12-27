@@ -234,6 +234,9 @@ def test_postgres_pass_needs_the_end_mark(project_root, monkeypatch):
     assert run[run.index("--network") + 1] == "none" and run[run.index("--pull") + 1] == "never"
     assert "--rm" in run and seen[-1][1:4] == ["rm", "--force", "--volumes"]
     assert all(x in run for x in ("--memory", "--memory-swap", "--cpus", "--pids-limit"))
+    mounts = [value for flag, value in zip(run, run[1:]) if flag == "--tmpfs"]
+    assert {m.split(":")[0] for m in mounts} == {"/tmp", "/var/lib/postgresql", "/var/lib/postgresql/data"}
+    assert all("size=" in m for m in mounts)
     assert "--read-only" in run and run[run.index("--tmpfs") + 1].startswith("/tmp:") and "size=" in run[run.index("--tmpfs") + 1]
     for compile_ in (lambda argv: {"stdout": "altro"}, lambda argv: _finished(argv, 1)):
         _docker(monkeypatch, compile_=compile_)

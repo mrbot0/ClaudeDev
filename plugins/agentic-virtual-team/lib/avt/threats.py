@@ -244,7 +244,7 @@ def acceptance_line(name: str, row: Row) -> str:
     content = [sorted(split_list(row["Elementi"])), sorted(split_list(row["Categorie"])),
                " ".join(row["Minaccia"].split()), row["P"], row["I"]]
     digest = hashlib.sha256(json.dumps(content, ensure_ascii=False).encode("utf-8")).hexdigest()
-    return f"accept risk: {name} {digest[:12]}"
+    return f"accept risk: {name} {digest[:32]}"
 
 
 def _consent(root: Path, approval: str, line: str) -> None:

@@ -6,7 +6,7 @@ import pytest
 from avt import approvals, threats
 from conftest import PLUGIN_ROOT
 
-LINE = "accept risk: M-06 4f99a4448b95"
+LINE = "accept risk: M-06 4f99a4448b958bdf43e0a5a9cdd0b59d"
 SCRIPT = "skills/threat-modeling/scripts/threat-coverage.py"
 EXAMPLE = (PLUGIN_ROOT / "skills/threat-modeling/references/esempio-modello-minacce.md").read_text(encoding="utf-8")
 
