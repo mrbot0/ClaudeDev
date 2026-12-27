@@ -79,7 +79,9 @@ def get(url: str, headers: Mapping[str, str] | None = None, *, body: bool = True
     limit = TIMEOUT_S if timeout_s is None else timeout_s
     parts = urlsplit(url)
     kind = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
-    connection = kind(parts.hostname, parts.port, timeout=limit)
+    # senza porta `http.client` la cerca dopo i due punti dell'host, anche in `::1`
+    port = kind.default_port if parts.port is None else parts.port
+    connection = kind(parts.hostname, port, timeout=limit)
     connection.response_class = _Answer
     outcome: list = []
 

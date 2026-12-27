@@ -24,7 +24,7 @@ File: `.team-memory/progetto/requisiti/requisiti.md`. Le versioni precedenti sta
 - **Criteri di accettazione:**
   - Dato un intervallo con 3 ordini, quando l'amministratore esporta, allora il file contiene 3 righe più l'intestazione.
   - Dato un intervallo senza ordini, quando esporta, allora riceve un file con la sola intestazione.
-- **Interfaccia:** API          <!-- API | UI | nessuna (facoltativo) -->
+- **Interfaccia:** API          <!-- API | UI | nessuna: compilalo sempre -->
 - **Fonti:** [S:SRC-0007 p.12]
 - **Stato:** approvato           <!-- bozza | da chiarire | approvato | rimosso -->
 ```
@@ -58,6 +58,6 @@ Serve quando ci sono più ruoli: `SecurityEngineer` ne ricava i test di autorizz
 - Ogni `REQ` ha almeno un criterio di accettazione Dato/Quando/Allora con valori concreti.
 - Ogni `NFR` ha una `Misura` con numero e unità, e `Come si verifica`.
 - I termini di dominio si scrivono in corsivo (`*ordine*`) e stanno nel Glossario.
-- Il campo `Interfaccia` è facoltativo: `API`, `UI` o `nessuna`.
+- Il campo `Interfaccia` vale `API`, `UI` o `nessuna`. Compilalo sempre: senza, i controlli sui flussi e sui contratti non sanno che cosa aspettarsi.
 - Un requisito rimosso resta nel documento con stato `rimosso` e il motivo.
 - Gli ID compaiono nei test: `test_REQ_0012_export_empty_range` oppure `test('REQ-0012 export with empty range', ...)`. Nel codice, facoltativo, un commento `# REQ-0012` nel punto di ingresso della funzione. Sono riconosciute le forme `REQ-0012` e `REQ_0012`.

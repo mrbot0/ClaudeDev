@@ -81,7 +81,8 @@ class Source:
             if match is None or match[0] not in self.constants:
                 return None
             value, end = self.constants[match[0]], match.end()
-        return value if self.code[self.skip(end):][:1] in (",", ")", "]", "}", "") else None
+        after = self.skip(end)  # `[after:][:1]` copierebbe tutto il resto del testo
+        return value if self.code[after:after + 1] in (",", ")", "]", "}", "") else None
 
     def args(self, opened: int) -> list[int] | None:
         """Le posizioni degli argomenti della parentesi `opened`, `None` se non si chiude. Le
@@ -188,9 +189,9 @@ _EXPORT_NAME = re.compile(r"(?<![\w$])exports\.([\w$]+)\s*=\s*([\w$]+)")
 # pacchetti che servono rotte in un modo che questo modulo non legge
 _JS_SPEC = re.compile(r"\b(?:from|import)\s*(?=['\"])|\brequire\s*\(\s*(?=['\"])")
 _JS_UNREAD = re.compile(
-    r"(?:fastify|@?koa|@?hapi|restify|@?hono|polka|next|nuxt|h3|elysia|sails|@adonisjs|@trpc|tsoa"
+    r"(?:fastify|@?koa|@?hapi|restify|@?hono|polka|nuxt|h3|elysia|sails|@adonisjs|@trpc|tsoa"
     r"|@loopback|routing-controllers|express-openapi|express-ws|apollo-server\w*|@apollo|json-server"
-    r"|graphql-yoga|express-graphql|@?feathers(?:js)?)(?:[/-].*)?|.*proxy.*")
+    r"|graphql-yoga|express-graphql|@?feathers(?:js)?)(?:[/-].*)?|next(?:/server)?|.*proxy.*")
 
 
 def _pairs(text: str, separator: str) -> Iterator[tuple[str, str]]:
@@ -314,7 +315,7 @@ class JsFiles:
             word = _WORD.match(code, at)
             if call:
                 child = (source.string(call.end())[0], "default")
-            elif word and code[source.skip(word.end()):][:1] in (",", ")"):
+            elif word and code.startswith((",", ")"), source.skip(word.end())):
                 bound, child = scopes.get(word[0], at)
                 child = child if bound else word[0]
                 if index == 0 and len(children) > 1 and prefix == "":
