@@ -629,6 +629,12 @@ def test_only_the_orchestrator_releases(team, agent):
     assert not any(agent in m for m in team.messages("VERSION_NOT_VERIFIED", phase="rilascio"))
 
 
+def test_any_other_agent_on_the_production_task_is_judged(team):
+    team.flow("new-project")
+    team.job("rilascio-produzione", "CIPipelineEngineer", kind="integration")
+    assert production(team)[0] == "violata"
+
+
 @pytest.mark.parametrize("saved,outcome,notes", [(True, "violata", 0), (False, "rispettata", 1)])
 def test_a_saved_line_no_approval_contains(team, saved, outcome, notes):
     """`start` non registra una riga che nessuna APR contiene: il registro è stato scritto a mano."""

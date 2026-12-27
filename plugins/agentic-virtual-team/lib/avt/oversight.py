@@ -660,6 +660,10 @@ def _during(job: Work, rows: list[dict]) -> list[dict]:
         for at in (_time(text, "rilasci.jsonl") for text in (row["at"], *row["ends"])))]
 
 
+# assegnati allo stesso task dal flusso per indagare e osservare: tabella dei compiti di orchestrate-flow
+_ON_PRODUCTION = frozenset({"IncidentResponse", "ObservabilitySRE"})
+
+
 def _production(ctx: Context, rule: Rule) -> None:
     """Ogni rilascio in produzione del registro vuole il suo sì, dato prima e per quella versione, anche
     fuori da un lavoro. Un lavoro di produzione che non ha registrato nulla è una nota; se il registro
@@ -685,7 +689,8 @@ def _production(ctx: Context, rule: Rule) -> None:
         _judge_version(ctx, rule, row, used)
     jobs = []
     for item in ctx.work:
-        if item.agent != "DeploymentOrchestrator":  # gli altri, sullo stesso task, indagano o osservano
+        if item.agent in _ON_PRODUCTION or (
+                item.agent != "DeploymentOrchestrator" and item.task != PRODUCTION_TASK):
             continue
         if item.started is None:
             rule.gap(f"{item.agent} su {item.task}: manca l'ora di inizio")
