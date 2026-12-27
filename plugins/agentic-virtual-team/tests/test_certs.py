@@ -432,6 +432,8 @@ def tls_server(tmp_path):
     run("req", *ec, "-keyout", "srv.key", "-out", "srv.csr", "-subj", "/CN=server")
     run("x509", "-req", "-in", "srv.csr", "-CA", "mid.pem", "-CAkey", "mid.key", "-CAcreateserial", "-days", "365",
         "-extfile", "openssl.cnf", "-extensions", "server", "-out", "srv.pem")
+    run("x509", "-req", "-in", "srv.csr", "-CA", "mid.pem", "-CAkey", "mid.key", "-CAcreateserial", "-days", "300",
+        "-extfile", "openssl.cnf", "-extensions", "server", "-out", "altro.pem")  # stessa chiave, altro certificato
     stop, servers = threading.Event(), []
 
     def start(*parts):
@@ -470,6 +472,19 @@ def test_live_host(project_root, tls_server, real_time):
     status, extra, details = certs.check_env(project_root, "staging", "ca.pem", None)
     assert (status, details, extra["signatures_verified"]) == ("pass", [], True)
     assert certs.check_env(project_root, "staging", None, None)[0] != "pass"  # radice sconosciuta
+
+
+def test_live_host_that_changes_certificate(project_root, tls_server, real_time, monkeypatch):
+    """Si legge il certificato con una connessione e lo si verifica con un'altra: dev'essere lo stesso."""
+    folder, first = tls_server("srv.pem", "mid.pem")
+    second, connect = tls_server("altro.pem", "mid.pem")[1], socket.create_connection
+    ports = iter((first, second))
+    monkeypatch.setattr(socket, "create_connection", lambda address, **k: connect((address[0], next(ports)), **k))
+    _staging(project_root, first)
+    shutil.copy(folder / "root.pem", project_root / "ca.pem")
+    result = certs.check_env(project_root, "staging", "ca.pem", None)
+    assert result[0] == "fail" and _codes(result) == ["CERT_CHAIN_INVALID"] and "un altro certificato" in result[2][0].message
+    assert result[1]["signatures_verified"] is False
 
 
 def test_live_host_without_the_intermediate(project_root, tls_server, real_time):

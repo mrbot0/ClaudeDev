@@ -456,8 +456,9 @@ def _ask(host: str, port: int, roots: list[Certificate]) -> tuple[list[bytes], s
     try:
         checking.load_verify_locations(cadata=b"".join(root.raw for root in roots))
         with socket.create_connection((host, port), timeout=TIMEOUT_S) as raw:
-            with checking.wrap_socket(raw, server_hostname=host):
-                return chain, ""
+            with checking.wrap_socket(raw, server_hostname=host) as connection:
+                same = connection.getpeercert(binary_form=True) == chain[0]
+                return chain, "" if same else "alla seconda connessione il server presenta un altro certificato"
     except ssl.SSLCertVerificationError as exc:
         return chain, f"codice {exc.verify_code}"
     except ssl.SSLError:
@@ -502,6 +503,6 @@ def check_env(root: Path, env: str, ca: str | None, days: int | None) -> tuple[s
         return "not_run", nothing, [Detail("ENV_NOT_READY", "warning", "Il server non presenta certificati", clip(env))]
     trusted, extra = _judge(certs, [parts.hostname], extra_roots, days, details)
     if refused and trusted and not details.error_total:
-        details.add(Detail("CERT_CHAIN_INVALID", "error", f"OpenSSL rifiuta la catena ({refused})"))
+        details.add(Detail("CERT_CHAIN_INVALID", "error", f"La verifica di OpenSSL non riesce ({refused})"))
     extra["signatures_verified"] = not refused
     return _status(trusted, details), extra, details.result()

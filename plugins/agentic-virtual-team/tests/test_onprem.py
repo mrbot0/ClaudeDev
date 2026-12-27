@@ -401,6 +401,33 @@ def test_an_honest_project_is_not_stopped(infra, monkeypatch, rel, text):
     assert _codes(_ask(infra))[0] == "PLAN_NEEDS_APPROVAL" and _lint(infra)[0] == "pass"
 
 
+def test_what_is_in_git_cannot_be_included(infra, monkeypatch):
+    """`.git` non entra nell'impronta: ciò che parte da lì potrebbe cambiare dopo il sì."""
+    fake = Tools(monkeypatch, ansible_playbook={"stdout": GOOD}, ansible_lint=CLEAN)
+    _write(infra, "infra/ansible/altro.yml", "- import_playbook: moduli/.git/db.yml\n")
+    assert _ask(infra)[0] == "fail" and _codes(_ask(infra)) == ["LINT_ERROR"] and fake.calls == []
+    _write(infra, "infra/ansible/altro.yml", "- hosts: web\n")
+    _write(infra, "infra/ansible/.git/site.yml", "- hosts: web\n")
+    _config(infra, ansible={"staging": {"folder": "infra/ansible", "playbook": ".git/site.yml", "inventory": "inventari/staging"}})
+    with pytest.raises(AvtError) as err:
+        _ask(infra)
+    assert err.value.code == "CONFIG_INVALID" and ".git" in str(err.value)
+
+
+@pytest.mark.parametrize("rel, text, shown", [
+    ("group_vars/web/vault.yml", "$ANSIBLE_VAULT;1.1;AES256\n6162\n", "group_vars/web/vault.yml"),
+    ("roles/db/tasks/main.yml", "$ANSIBLE_VAULT;1.1;AES256\n6162\n", "roles/db/tasks/main.yml"),
+    ("group_vars/web/vars", "#!/bin/sh\nansible_host=10.9.9.9\n", "group_vars/web/vars"),
+    ("ansible_collections/a/b/plugins/x.py", "", "Collezioni")])
+def test_a_file_nobody_read_can_change_the_servers(infra, monkeypatch, rel, text, shown):
+    Tools(monkeypatch)
+    assert _ask(infra)[1]["servers_complete"] is True
+    _write(infra, f"infra/ansible/{rel}", text)
+    result = _ask(infra)
+    assert result[1]["servers_complete"] is False and "non si può escludere" in result[2][0].message
+    assert shown in " ".join((d.where or "") + d.message for d in result[2] if d.code == "FILE_SKIPPED")
+
+
 def test_what_the_fingerprint_does_not_cover_is_said(infra, monkeypatch):
     Tools(monkeypatch, ansible_lint=CLEAN)
     result = _ask(infra)
@@ -472,6 +499,14 @@ def test_the_command_to_apply_is_the_one_that_was_tried(infra, monkeypatch, tmp_
 def test_a_failed_check_gives_no_command(infra, monkeypatch):
     Tools(monkeypatch, ansible_playbook={"stdout": _recap(("web-s1", {"failed": 1})), "returncode": 2})
     assert "apply_command" not in _check(infra)[1]
+
+
+def test_the_project_cannot_choose_the_rules_of_the_dsc_lint(infra, monkeypatch):
+    """Senza `-Settings` PSScriptAnalyzer cerca `PSScriptAnalyzerSettings.psd1` accanto ai file, e quello carica moduli."""
+    fake = Tools(monkeypatch, powershell={"stdout": "[]"})
+    _lint(infra, tool="dsc")
+    (argv, _, _), = fake.calls
+    assert "Invoke-ScriptAnalyzer" in argv[-1] and "-Settings @{ IncludeDefaultRules = $true }" in argv[-1]
 
 
 def test_quotes_in_the_powershell_command():

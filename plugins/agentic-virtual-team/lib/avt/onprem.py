@@ -82,7 +82,9 @@ _BANNER = re.compile(r"(?:TASK|RUNNING HANDLER) \[(.*?)\](?: \[CHECK MODE\])? \*
 _FATAL = re.compile(r"(?:fatal|failed): \[([^\]\s]+)")
 _RULE = re.compile(r"[A-Za-z][\w\[\]-]{0,99}")
 
-# Testi fissi: il percorso arriva dall'ambiente, mai dentro il comando.
+# Testi fissi: il percorso arriva dall'ambiente, mai dentro il comando. Senza `-Settings`, Invoke-ScriptAnalyzer cerca
+# `PSScriptAnalyzerSettings.psd1` accanto ai file, che può caricare regole proprie, cioè codice
+# (https://learn.microsoft.com/powershell/utility-modules/psscriptanalyzer/using-scriptanalyzer, "Implicit search").
 _DSC_CHECK = """$ErrorActionPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $found = @(Test-DscConfiguration -Path $env:AVT_DSC_PATH -ErrorVariable problems)
 $rows = @($found | Where-Object { $_ } | ForEach-Object { @{ computer = [string]$_.PSComputerName
@@ -90,7 +92,8 @@ $rows = @($found | Where-Object { $_ } | ForEach-Object { @{ computer = [string]
 ConvertTo-Json -InputObject @{ results = $rows; errors = @($problems).Count } -Depth 5 -Compress"""
 _DSC_LINT = """$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8
 if (-not (Get-Module -ListAvailable PSScriptAnalyzer)) { '"assente"'; exit 0 }
-$found = @(Invoke-ScriptAnalyzer -Path $env:AVT_DSC_PATH -Recurse -Severity ParseError,Error,Warning)
+$found = @(Invoke-ScriptAnalyzer -Path $env:AVT_DSC_PATH -Recurse -Severity ParseError,Error,Warning `
+  -Settings @{ IncludeDefaultRules = $true })
 $rows = @($found | ForEach-Object { @{ rule = [string]$_.RuleName; severity = [string]$_.Severity
   path = [string]$_.ScriptPath; line = [int]$_.Line } })
 ConvertTo-Json -InputObject $rows -Depth 3 -Compress"""
@@ -175,7 +178,13 @@ def _target(root: Path, tool: str, env: str, entry: dict) -> _Target:
             inner, path = inputs.resolve(folder, entry[name], kind=kind, label=f"{label}.{name}",
                                          missing_code="PATH_NOT_FOUND")
             setattr(target, name, rel_posix(inner, path))
+    if any(_in_git(path) for path in (target.rel, target.playbook, target.inventory)):
+        raise AvtError("CONFIG_INVALID", f"{label}: niente percorsi dentro `.git`, che non entra nell'impronta")
     return target
+
+
+def _in_git(path: str) -> bool:
+    return ".git" in path.casefold().split("/")
 
 
 # ---------------------------------------------------------------- i file della cartella
@@ -192,6 +201,7 @@ class _Scan:
     sure: bool = True  # sono tutti i server
     unread: list[str] = field(default_factory=list)  # file dell'inventario non letti come elenco di server
     escapes: CappedDetails = field(default_factory=CappedDetails)  # inclusioni che escono dalla cartella
+    sealed: list[str] = field(default_factory=list)  # file cifrati per intero
     parents: list[str] = field(default_factory=list)  # il primo altro percorso con `..` di ogni file
     absolute: list[str] = field(default_factory=list)  # il primo percorso assoluto di ogni file
 
@@ -206,8 +216,12 @@ class _Scan:
             return Detail("FILE_SKIPPED", "warning", f"{what} in {len(places)} file: {why}. Il primo di ogni file: "
                           + ", ".join(clip(where, 120) for where in places[:MAX_SHOWN_HOSTS]) + more, clip(places[0]))
 
-        out = [Detail("FILE_SKIPPED", "warning", "File dell'inventario non letto come elenco di server: può "
-                      "nominarne altri", clip(where)) for where in self.unread]
+        out = [Detail("FILE_SKIPPED", "warning", "File dell'inventario o delle variabili non letto: può "
+                      "nominare altri server", clip(where)) for where in self.unread]
+        if self.sealed:
+            out.append(Detail("FILE_SKIPPED", "warning", f"File cifrati, {len(self.sealed)}: possono cambiare i server a "
+                              "cui ci si collega. " + ", ".join(clip(w, 120) for w in self.sealed[:MAX_SHOWN_HOSTS])
+                              + (" e altri" if len(self.sealed) > MAX_SHOWN_HOSTS else ""), clip(self.sealed[0])))
         if self.parents:
             out.append(note("Percorsi con `..`", "se uno porta fuori dalla cartella l'impronta non lo copre",
                             self.parents))
@@ -266,6 +280,7 @@ def _scan(target: _Target) -> _Scan:
         raise AvtError("INPUT_TOO_LARGE", f"onprem: oltre {MAX_WALK_ENTRIES} voci, {MAX_FILES} file o "
                        f"{MAX_TOTAL_BYTES} byte di configurazione nella cartella", status="fail")
     if installed:
+        scan.sure = False
         scan.details.add(Detail("FILE_SKIPPED", "warning", "Collezioni o ambienti installati nella cartella: non "
                                 "esaminati", clip(target.rel)))
     scan.files = len(wanted)
@@ -300,7 +315,7 @@ def _judge_ansible(scan: _Scan, target: _Target, rel: str, text: str) -> None:
     def unread() -> None:
         """Non è un elenco di server o di variabili che sappiamo leggere. Può essere una chiave o una password: si
         cercano solo i segreti che si riconoscono da soli, e non se ne riporta mai il testo."""
-        if listing and not ignored:
+        if (listing or variables) and not ignored:
             scan.unread.append(where)
             scan.sure = False
         if not is_yaml:
@@ -313,6 +328,9 @@ def _judge_ansible(scan: _Scan, target: _Target, rel: str, text: str) -> None:
     if text.startswith(_VAULT):  # cifrato per intero
         if listing:
             unread()
+        elif not ignored:
+            scan.sealed.append(where)
+            scan.sure = False
         return
     if (listing or variables) and (prose or text.startswith("#!")):
         unread()
@@ -404,7 +422,7 @@ def _leaves(rel: str, text: str) -> bool:
         elif not _FILE_KEY.fullmatch(key):
             continue
         path = path.strip("'\"").replace("\\", "/")
-        if path.startswith(("/", "~")) or re.match(r"[A-Za-z]:/", path):
+        if path.startswith(("/", "~")) or re.match(r"[A-Za-z]:/", path) or _in_git(path):
             return True
         inner = posixpath.normpath(posixpath.join(posixpath.dirname(rel), path))
         if inner == ".." or inner.startswith("../"):
