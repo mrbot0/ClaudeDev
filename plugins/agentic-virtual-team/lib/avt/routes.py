@@ -395,11 +395,8 @@ class PythonFiles:
     def finish(self) -> None:
         """Trova i proprietari citati per nome, anche importati, e registra rotte e montaggi."""
         files = {label: {"language": "python"} for label in self.labels}
-        short = {name: {"language": "python"} for name in self.labels.values()}
-        modules = repoindex._python_modules(files)
-        back = {name: label for label, name in self.labels.items()}
-        for name, target in repoindex._python_modules(short).items():
-            modules.setdefault(name, back[target])
+        sources = {label[:-len(short)].rstrip("/") for label, short in self.labels.items()}
+        modules = repoindex.python_modules(files, tuple(sorted(sources)))
         for label, scope, parent, child, prefix, instead, where in self.mounts:
             key = self._owner(label, scope, child, modules, files)
             if key is None:
@@ -454,7 +451,7 @@ class PythonFiles:
             if not head:
                 break
             probe = head + ("" if head.endswith(".") else ".") + "__nessuno__"
-            target = repoindex._resolve_python(probe, origin, modules, files)
+            target = repoindex.resolve_python(probe, origin, modules, files)
             if target is not None:
                 return target, ".".join(parts[cut:])
         return None, ""

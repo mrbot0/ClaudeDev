@@ -245,7 +245,7 @@ def _js_imports(text: str) -> dict[str, bool]:
     certain = {spec for clause, spec in _JS_FROM.findall(plain) if not _JS_TYPES.fullmatch(clause)}
     certain |= {a or b for a, b in _JS_PLAIN.findall(plain)}
     found: dict[str, bool] = {}
-    for spec in {*repoindex._analyse_js(text)[1], *certain}:
+    for spec in {*repoindex.analyse_js(text)[1], *certain}:
         if name := _package(spec):
             found[name] = found.get(name, False) or spec in certain
     return found
@@ -363,7 +363,7 @@ class _Imports:
     def _files(self) -> list[tuple[str, str, dict[str, bool]]]:
         problems: list[Detail] = []
         out = []
-        for name, path in sorted(repoindex._walk(self.root, None, problems).items()):
+        for name, path in sorted(repoindex.walk(self.root, None, problems).items()):
             language = repoindex.LANGUAGES[posixpath.splitext(name)[1].lower()]
             if language not in _LANGUAGES or deps._SKIPPED_DIRS.intersection(name.split("/")[:-1]):
                 continue

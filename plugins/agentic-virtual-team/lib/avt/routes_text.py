@@ -409,7 +409,7 @@ class JsFiles:
         for _ in range(MAX_IMPORT_HOPS):
             if target is None or target[0] is None:
                 return None
-            label = repoindex._resolve_js(target[0], label, files)
+            label = repoindex.resolve_js(target[0], label, files)
             if label is None or label not in self.top:
                 return None
             local = self.exports[label].get(target[1], target[1])

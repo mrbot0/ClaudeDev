@@ -36,7 +36,7 @@ def test_python_symbols_and_graph(py_project):
     assert index["files"]["pkg/a.py"]["language"] == "python"
     assert index["files"]["pkg/a.py"]["sha256"] == sources.sha256_file(py_project / "pkg/a.py")
     assert index["graph"]["pkg/a.py"] == ["pkg/b.py"]
-    assert index["schema_version"] == 1 and index["built"].startswith("2026-10-17T10:00:00")
+    assert index["schema_version"] == 2 and index["built"].startswith("2026-10-17T10:00:00")
     assert details == []
     assert repoindex.load(py_project) == index
     path = team_memory(py_project) / repoindex.INDEX_PATH
@@ -127,13 +127,13 @@ def test_incremental_reuses_unchanged_entries(project_root, monkeypatch):
     repoindex.build(project_root, None, False)
     _write(project_root, "b.py", "def b2(): ...\n")
     parsed = []
-    original = repoindex._analyse
+    original = repoindex.analyse
 
     def spy(path, label, language):
         parsed.append(label)
         return original(path, label, language)
 
-    monkeypatch.setattr(repoindex, "_analyse", spy)
+    monkeypatch.setattr(repoindex, "analyse", spy)
     repoindex.build(project_root, None, True)
     assert parsed == ["b.py"]
 
@@ -285,3 +285,137 @@ def test_cli_outside_root(project_root, run_script):
     code, out = run_script(SCRIPT, "--root", str(project_root), "build", "--paths", "..")
     assert code == 1
     assert out["status"] == "fail" and out["details"][0]["code"] == "PATH_OUTSIDE_ROOT"
+
+
+def _graph(root, files):
+    for rel, text in files.items():
+        _write(root, rel, text)
+    return repoindex.build(root, None, False)[0]["graph"]
+
+
+def _lost(root, files):
+    for rel, text in files.items():
+        _write(root, rel, text)
+    index = repoindex.build(root, None, False)[0]
+    details = []
+    names = repoindex.js_aliases(root, index["files"], details)
+    return repoindex.link(index["files"], names).lost, details
+
+
+def test_absolute_imports_without_init(project_root):
+    graph = _graph(project_root, {
+        "backend/app/api/r.py": "from app.dati.d import q\n",
+        "backend/app/dati/d.py": "from app.api.r import r\n",
+        "tests/test_r.py": "from app.api import r\n"})
+    assert graph == {"backend/app/api/r.py": ["backend/app/dati/d.py"],
+                     "backend/app/dati/d.py": ["backend/app/api/r.py"],
+                     "tests/test_r.py": ["backend/app/api/r.py"]}
+
+
+def test_monorepo_uses_the_package_of_the_importer(project_root):
+    files = {f"services/{s}/app/__init__.py": "" for s in "ab"}
+    files |= {f"services/{s}/app/x.py": "" for s in "ab"}
+    files |= {f"services/{s}/app/m.py": "from app.x import f\n" for s in "ab"}
+    lost, _ = _lost(project_root, {**files, "tests/t.py": "from app.x import f\n"})
+    assert lost == [("tests/t.py", "app.x.f")]  # due candidati, nessuno piu vicino
+    graph = repoindex.load(project_root)["graph"]
+    assert graph == {f"services/{s}/app/m.py": [f"services/{s}/app/x.py"] for s in "ab"}
+
+
+def test_missing_module_is_not_taken_from_another_service(project_root):
+    lost, _ = _lost(project_root, {
+        "services/a/app/gone.py": "", "services/b/app/m.py": "from app.gone import f\n"})
+    assert lost == [("services/b/app/m.py", "app.gone.f")]
+    assert repoindex.load(project_root)["graph"] == {}
+
+
+def test_third_party_named_like_an_inner_folder_is_not_local(project_root):
+    lost, _ = _lost(project_root, {
+        "app/__init__.py": "", "app/redis/__init__.py": "", "app/redis/c.py": "import redis\n",
+        "app/m.py": "import redis\nimport os.path\nimport httpx\n"})
+    assert lost == []
+
+
+def test_standard_library_wins_except_at_the_root_or_for_a_submodule(project_root):
+    graph = _graph(project_root, {
+        "src/core/types.py": "from src.core.model import M\n", "src/core/model.py": "import types\n",
+        "calendar.py": "", "a.py": "import calendar\n",
+        "src/queue/tasks.py": "", "src/b.py": "from queue import tasks\n"})
+    assert graph == {"src/core/types.py": ["src/core/model.py"], "a.py": ["calendar.py"],
+                     "src/b.py": ["src/queue/tasks.py"]}
+
+
+@pytest.mark.parametrize("text,targets", [
+    ("import {\n  b, // il valore\n  c /* 'x' */,\n} from './b'\n", ["b.ts"]),
+    ("// import { b } from './b'\n", []),
+    ("/** esempio: import { b } from './b' */\n", []),
+    ("const s = \"import b from './b'\"\n", []),
+    ("const s = `import b from './b'`\n", []),
+    ("const r = /['\"`/*]/\nimport './b'\n", ["b.ts"]),
+    ("const u = 'http://x'; import './b'\n", ["b.ts"]),
+    ("import(/* webpackChunkName: 'b' */ './b')\n", ["b.ts"]),
+    ("import(`./b`)\n", ["b.ts"]),
+    ("import(`./${x}`)\n", []),
+    ("import {" + "nome_lungo, " * 200 + "} from './b'\n", ["b.ts"]),
+    ("export * from './b'\nconst c = require('./b')\n", ["b.ts"]),
+    ("import t from './types'\nimport m from './m.mjs'\nimport i from '.'\n",
+     ["index.ts", "m.mts", "types.d.ts"]),
+], ids=range(13))
+def test_js_imports(project_root, text, targets):
+    graph = _graph(project_root, {"a.ts": text, "b.ts": "", "types.d.ts": "", "m.mts": "",
+                                  "index.ts": ""})
+    assert graph.get("a.ts", []) == targets
+
+
+def test_unclosed_template_is_declared(project_root):
+    _write(project_root, "a.ts", "const x = `aperto\nimport './b'\n")
+    index, details = repoindex.build(project_root, None, False)
+    assert _codes(details) == ["PARSE_ERROR"] and index["files"]["a.ts"]["problem"]
+
+
+@pytest.mark.parametrize("config,spec", [
+    ({"tsconfig.json": '{// nota\n"compilerOptions": {"paths": {"@app/*": ["src/*"],}}}'}, "@app/b"),
+    ({"web/jsconfig.json": '{"compilerOptions": {"paths": {"shared": ["./s"]}}}'}, "shared"),
+    ({"tsconfig.base.json": '{"compilerOptions": {"baseUrl": "src"}}'}, "components/b"),
+    ({"packages/core/package.json": '{"name": "@org/core"}'}, "@org/core/x"),
+])
+def test_js_aliases_are_lost(project_root, config, spec):
+    lost, details = _lost(project_root, {
+        **config, "src/components/b.ts": "",
+        "src/a.ts": f"import x from '{spec}'\nimport r from 'react'\nimport z from '@org/cor'\n"})
+    assert lost == [("src/a.ts", spec)] and details == []
+
+
+@pytest.mark.parametrize("text", ["{", "[]", '{"compilerOptions": 3}', "[" * 100_000,
+                                  '{"compilerOptions": {"paths": ["x"]}}'], ids=range(5))
+def test_unreadable_js_configuration_is_declared(project_root, text):
+    lost, details = _lost(project_root, {"tsconfig.json": text, "a.ts": ""})
+    assert lost == [] and [(d.code, d.where) for d in details] == [("FILE_SKIPPED", "tsconfig.json")]
+
+
+def test_type_only_edges(project_root):
+    _write(project_root, "p/a.py", "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n"
+                                   "    from p.b import B\nelse:\n    from p.c import C\n")
+    _write(project_root, "p/b.py", "")
+    _write(project_root, "p/c.py", "")
+    _write(project_root, "a.ts", "import type { B } from './b'\nimport { type C } from './c'\n"
+                                 "export type X = 1\nimport './d'\nimport type from './e'\n")
+    for name in "bcde":
+        _write(project_root, f"{name}.ts", "")
+    index, _ = repoindex.build(project_root, None, False)
+    assert repoindex.link(index["files"]).type_only == {("p/a.py", "p/b.py"), ("a.ts", "b.ts")}
+
+
+def test_generated_folders_are_excluded(project_root):
+    _write(project_root, "a.ts", "")
+    _write(project_root, ".next/server/x.js", "require('./manca')\n")
+    assert list(repoindex.build(project_root, None, False)[0]["files"]) == ["a.ts"]
+
+
+def test_old_schema_is_not_reused(project_root):
+    _write(project_root, "a.py", "import os\n")
+    index, _ = repoindex.build(project_root, None, False)
+    index["schema_version"] = 1
+    index["files"]["a.py"]["imports"] = []
+    (team_memory(project_root) / repoindex.INDEX_PATH).write_text(json.dumps(index), encoding="utf-8")
+    assert repoindex.build(project_root, None, True)[0]["files"]["a.py"]["imports"] == ["os"]

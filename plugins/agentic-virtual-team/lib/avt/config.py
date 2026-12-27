@@ -107,6 +107,57 @@ def tool_versions(project: dict) -> dict[str, str]:
     return versions
 
 
+_MAX_LAYERS = 20
+_MAX_LAYER_GLOBS = 10
+_MAX_TOTAL_GLOBS = 50  # ogni file si confronta con tutti
+_MAX_GLOB_CHARS = 200
+_MAX_GLOB_WILDCARDS = 3  # il confronto costa una potenza del loro numero
+
+
+def _layer_glob_ok(glob) -> bool:
+    return (isinstance(glob, str) and 0 < len(glob) <= _MAX_GLOB_CHARS and glob.isprintable()
+            and not set("\\{}[]").intersection(glob)
+            and not {"", ".", ".."}.intersection(glob.split("/"))
+            and len(re.findall(r"\*\*|\*", glob)) <= _MAX_GLOB_WILDCARDS and glob.count("**") <= 2)
+
+
+def architecture_layers(project: dict) -> list[dict]:
+    """`architecture.layers` di project.yaml: strati `{name, globs}` dall'alto al basso, `[]` se
+    manca. Uno strato importa solo se stesso e quelli dopo di lui."""
+    architecture = project.get("architecture")
+    if architecture is None:
+        return []
+    if not isinstance(architecture, dict):
+        raise AvtError("CONFIG_INVALID", "architecture deve essere una mappa.")
+    raw = architecture.get("layers")
+    if raw is None or raw == []:
+        return []
+    if not isinstance(raw, list) or not 2 <= len(raw) <= _MAX_LAYERS:
+        raise AvtError("CONFIG_INVALID", "architecture.layers deve essere una lista di strati "
+                       f"{{name, globs}}, da 2 a {_MAX_LAYERS}.")
+    layers: list[dict] = []
+    for i, layer in enumerate(raw, 1):
+        if not isinstance(layer, dict) or set(layer) != {"name", "globs"}:
+            raise AvtError("CONFIG_INVALID",
+                           f"architecture.layers, voce {i}: servono solo name e globs.")
+        name, patterns = layer["name"], layer["globs"]
+        if (not isinstance(name, str) or not name.strip() or len(name) > 64
+                or not name.isprintable() or any(name == seen["name"] for seen in layers)):
+            raise AvtError("CONFIG_INVALID", f"architecture.layers, voce {i}: name deve essere un "
+                           "testo di al massimo 64 caratteri, diverso dagli altri.")
+        if (not isinstance(patterns, list) or not 1 <= len(patterns) <= _MAX_LAYER_GLOBS
+                or not all(_layer_glob_ok(g) for g in patterns)):
+            raise AvtError("CONFIG_INVALID", f"architecture.layers, voce {i}: globs deve essere una "
+                           f"lista da 1 a {_MAX_LAYER_GLOBS} percorsi relativi alla radice, con la "
+                           f"barra /, al massimo {_MAX_GLOB_WILDCARDS} caratteri jolly ciascuno "
+                           "(** al massimo due volte) e senza {} o [], per esempio src/dati/**.")
+        layers.append({"name": name, "globs": list(patterns)})
+    if sum(len(layer["globs"]) for layer in layers) > _MAX_TOTAL_GLOBS:
+        raise AvtError("CONFIG_INVALID",
+                       f"architecture.layers: al massimo {_MAX_TOTAL_GLOBS} globs in tutto.")
+    return layers
+
+
 def active_profile(root: Path | None) -> str:
     """Il `profile` di project.yaml; `cloud` senza progetto o senza file."""
     if root is None:

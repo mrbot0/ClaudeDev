@@ -73,6 +73,8 @@ Assegna a ogni componente i tag che valgono: `pii` (dati personali), `payments` 
 - Un ADR per decisione. Modello e regole: `references/adr-template.md`.
 - Crealo con `adr.py new`; nasce `proposed`. `--requirements REQ-0014,NFR-0004` collega i requisiti che guidano la decisione.
 - Un ADR approvato non si modifica: si sostituisce con `adr.py supersede`. Dopo l'approvazione dell'utente `ArchitectureLead` lo rende `active` con `adr.py activate ADR-n --approval APR-m`: vale solo per un ADR `proposed` e con un'approvazione (`kind: approval`) che ha una risposta diversa da `reject`; l'ID dell'approvazione resta in `user_approved`.
+- Quando l'architettura è approvata, `ArchitectureLead` dichiara gli strati in `architecture.layers` di `.team-memory/config/project.yaml`, dall'alto al basso: uno strato importa solo sé stesso e quelli dopo di lui. Senza, `import-rules.py` controlla solo i cicli.
+- Dichiara solo strati che hanno già dei file (uno vuoto dà `not_run`) e metti nel più alto il file che collega i componenti all'avvio. Un cambio degli strati richiede un ADR.
 - `supersede ADR-n --by ADR-m` vale solo se `ADR-m` è ancora `proposed` e `ADR-n` non è già `superseded`; `ADR-n` diventa `superseded` e `ADR-m` riceve `supersedes`.
 
 ```
