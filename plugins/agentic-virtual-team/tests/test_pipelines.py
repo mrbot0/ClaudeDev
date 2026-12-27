@@ -833,7 +833,10 @@ def test_secrets_passed_without_a_name(project_root, job, doubt):
     ("run: \"${{ format('it''s }}', secrets.OTHER) }}\"", False, {"OTHER"}),
     ("run: '${{ secrets.OTHER'", True, {"OTHER"}),
     ("run: \"echo ${{ format('secrets }}') }}\"", False, set()),
-    ("run: make  # ${{ toJSON(secrets) }}", False, set())])
+    ("run: make  # ${{ toJSON(secrets) }}", False, set()),
+    ("run: !!set {'${{ toJSON(secrets) }}'}", True, set()),
+    ("run: !!omap [{a: '${{ toJSON(secrets) }}'}]", True, set()),
+    ("run: !reference '${{ secrets.OTHER }}'", False, {"OTHER"})])
 def test_expression_ends_outside_quoted_text(project_root, run, doubt, names):
     put(project_root, "docs/segreti.md", "`DB`\n")
     body = f"on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - {run}\n"
@@ -845,7 +848,7 @@ def test_expression_ends_outside_quoted_text(project_root, run, doubt, names):
 def test_expressions_time_is_linear(project_root):
     for body in ("${{ '" * 40000, "${{ " * 50000, "${{ }" * 40000):
         start = time.perf_counter()
-        pipelines._all_secrets([{"a": body}])
+        pipelines._all_secrets([], [body])
         assert time.perf_counter() - start < 2
 
 

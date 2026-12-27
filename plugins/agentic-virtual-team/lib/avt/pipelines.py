@@ -392,11 +392,11 @@ _OWN = ("CI_", "GITLAB_", "BITBUCKET_")  # variabili della piattaforma
 _DOCUMENTED = re.compile(r"`([A-Za-z_][\w.-]{0,199})`")
 
 
-def _names(platform: str, text: str, values: list) -> set[str]:
+def _names(platform: str, text: str, values: list, texts: list[str]) -> set[str]:
     """I nomi dei segreti usati. Solo per GitHub la sintassi li distingue dalle altre variabili; per le
     altre piattaforme decide il nome."""
     if platform == "github":
-        return {(a or b).upper() for match in _expressions(values)
+        return {(a or b).upper() for match in _expressions(texts)
                 for a, b in _GH_SECRET.findall(match[1])} - {"GITHUB_TOKEN"}
     if platform == "azure":
         return {n for n in _MACRO.findall(text) if "." not in n and plainsecrets.names_secret(n)}
@@ -408,29 +408,21 @@ def _names(platform: str, text: str, values: list) -> set[str]:
     return {n for n in _SHELL.findall(text) if plainsecrets.names_secret(n) and not n.startswith(_OWN)} - own
 
 
-def _expressions(values: list):
-    """Le espressioni `${{ … }}` di chiavi e valori letti dal YAML: un `}}` dentro un testo tra apici non
-    chiude, e nel file grezzo gli apici possono essere raddoppiati. Senza chiusura, il gruppo 2 è vuoto."""
-    stack, seen = list(values), set()
-    while stack:
-        item = stack.pop()
-        if isinstance(item, str):
-            yield from _GH_EXPRESSION.finditer(item)
-        elif isinstance(item, (dict, list)) and id(item) not in seen:  # un'ancora ripetuta si legge una volta
-            seen.add(id(item))
-            stack.extend(item)
-            if isinstance(item, dict):
-                stack.extend(item.values())
+def _expressions(texts: list[str]):
+    """Le espressioni `${{ … }}` dei testi del YAML: un `}}` dentro un testo tra apici non chiude, e nel file
+    grezzo gli apici possono essere raddoppiati. Senza chiusura, il gruppo 2 è vuoto."""
+    for text in texts:
+        yield from _GH_EXPRESSION.finditer(text)
 
 
-def _all_secrets(values: list) -> bool:
+def _all_secrets(values: list, texts: list[str]) -> bool:
     """Vero se un flusso GitHub passa segreti senza dirne il nome: `secrets: inherit`, `toJSON(secrets)`,
     `secrets[...]` con un indice calcolato."""
     if any(str(_dict(job).get("secrets")).strip().casefold() == "inherit"
            for data in values if isinstance(data, dict) for job in _dict(data.get("jobs")).values()):
         return True
     return any(not match[2] or _GH_CONTEXT.search(re.sub(r"'[^']*'", "''", _GH_SECRET.sub("", match[1])))
-               for match in _expressions(values))
+               for match in _expressions(texts))
 
 
 def _documented(root: Path, docs: str) -> set[str] | None:
@@ -474,6 +466,10 @@ def _status(details: CappedDetails) -> str:
     return "fail" if details.error_total else "not_run" if details.total else "pass"
 
 
+def _secrets_and_texts(text: str, nodes: list) -> tuple[list, list[str]]:
+    return plainsecrets.scan(text, nodes), yamldocs.scalars(nodes)
+
+
 def secret_refs(root: Path, arg: str, platform: str | None = None, docs: str = DEFAULT_DOCS
                 ) -> tuple[str, list[Detail], dict]:
     details = CappedDetails()
@@ -485,7 +481,7 @@ def secret_refs(root: Path, arg: str, platform: str | None = None, docs: str = D
     for rel, kind in files.items():
         file = _File(rel, kind, details)
         try:
-            text, values, found = _load(root, rel, plainsecrets.scan, kind)
+            text, values, (found, texts) = _load(root, rel, _secrets_and_texts, kind)
             for item in found:
                 if item.sure:
                     file.add("PLAINTEXT_SECRET", f"Segreto scritto nel file ({clip(redact(item.name), 80)}): va nel "
@@ -493,9 +489,9 @@ def secret_refs(root: Path, arg: str, platform: str | None = None, docs: str = D
                 else:
                     file.unknown(f"«{clip(redact(item.name), 80)}» può contenere un segreto: verifica che sia solo "
                                  "un nome o un riferimento", f":{item.line}")
-            if kind == "github" and _all_secrets(values):
+            if kind == "github" and _all_secrets(values, texts):
                 file.unknown("Usa segreti senza dirne il nome (tutti insieme, o con un indice calcolato): non si sa quali servono")
-            used = _names(kind, text, values)
+            used = _names(kind, text, values, texts)
             names |= used
             if used and documented is None:
                 file.unknown(f"Segreti usati ma manca il documento che li elenca: {clip(docs)}")

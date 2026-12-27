@@ -52,6 +52,23 @@ def pairs(nodes: list[yaml.Node]) -> Iterator[yaml.MappingNode]:
             stack += reversed(node.value)
 
 
+def scalars(nodes: list[yaml.Node]) -> list[str]:
+    """Ogni testo dei documenti, chiavi comprese, come sta nel file e qualunque sia la sua etichetta
+    (`!!set`, `!!binary`): i valori costruiti possono averlo trasformato."""
+    seen: set[int] = set()
+    stack, out = list(nodes), []
+    while stack:
+        node = stack.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        if isinstance(node, yaml.ScalarNode):
+            out.append(node.value)
+        else:
+            stack += node.value if isinstance(node, yaml.SequenceNode) else [n for pair in node.value for n in pair]
+    return out
+
+
 def _contains_itself(nodes: list[yaml.Node]) -> bool:
     """Un alias dentro la propria àncora: YAML lo ammette, nessuna piattaforma lo usa."""
     active: set[int] = set()
