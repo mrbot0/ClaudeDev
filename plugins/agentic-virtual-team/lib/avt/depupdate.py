@@ -431,7 +431,7 @@ def _check_majors(root: Path, proposal: dict, base: dict[str, str], approval: st
         raise _stop("MAJOR_NEEDS_APPROVAL", "Aggiornamento major senza --approval. Servono le "
                     "opzioni `approve` e `reject` e una domanda che contenga, su una riga propria: "
                     f"{clip(wanted, 1000)}")
-    approvals.require_approved(root, approval, answer="approve")
+    approvals.require_approved(root, approval, answer="approve", kinds=approvals.DECISIONS)
     question = str(approvals._read(approvals._path(root, approval))[0].get("question") or "")
     approved = {line.strip() for line in question.splitlines()}
     if not approved.issuperset(lines):

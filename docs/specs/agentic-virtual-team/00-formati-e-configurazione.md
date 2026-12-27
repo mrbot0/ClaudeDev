@@ -429,7 +429,7 @@ notes: null
 
 Servono almeno 2 opzioni con `id` univoco, `label` e `consequences`; `recommendation` è uno degli `id`. Un messaggio di approvazione contiene sempre l'opzione di rifiuto con `id: reject`.
 
-`action` è il sì a una sola azione chiesta da un agente (scansione completa, aggiornamento major): ha le stesse regole di `approval`, ma il gate di fase non la conta. Gli script che chiedono `--approval` accettano entrambi.
+`action` è il sì a una sola azione chiesta da un agente (scansione completa, aggiornamento major): ha le stesse regole di `approval`, ma il gate di fase non la conta. La accettano solo `zap-run.py` e `deps-update.py`, che confrontano la domanda con l'azione esatta; `adr.py activate` vuole una `approval`.
 
 ### 3.11 Rischio (`RSK`)
 

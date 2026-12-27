@@ -104,7 +104,7 @@ def _message(tmp_path):
 def test_yes_to_an_action_does_not_approve_the_phase(project_root, tmp_path):
     apr = approvals.create(project_root, "requisiti", "action", _message(tmp_path))
     approvals.record(project_root, apr, "ok")
-    approvals.require_approved(project_root, apr)
+    approvals.require_approved(project_root, apr, kinds=approvals.DECISIONS)
     assert approvals.latest(project_root, "requisiti") is None
     assert not approvals.is_approved(project_root, "requisiti")
 
@@ -112,10 +112,10 @@ def test_yes_to_an_action_does_not_approve_the_phase(project_root, tmp_path):
 def test_action_can_be_refused(project_root, tmp_path):
     apr = approvals.create(project_root, "requisiti", "action", _message(tmp_path))
     with pytest.raises(AvtError, match="attesa"):
-        approvals.require_approved(project_root, apr)
+        approvals.require_approved(project_root, apr, kinds=approvals.DECISIONS)
     approvals.record(project_root, apr, "reject")
     with pytest.raises(AvtError, match="respinto"):
-        approvals.require_approved(project_root, apr)
+        approvals.require_approved(project_root, apr, kinds=approvals.DECISIONS)
 
 
 def test_declared_tool_is_used_for_e2e_suites():

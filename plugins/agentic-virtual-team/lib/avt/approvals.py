@@ -135,12 +135,14 @@ def is_approved(root: Path, phase: str) -> bool:
                for m in _all(root))
 
 
-def require_approved(root: Path, approval_id: str, *, answer: str | None = None) -> None:
+def require_approved(root: Path, approval_id: str, *, answer: str | None = None,
+                     kinds: tuple[str, ...] = ("approval",)) -> None:
     """Solleva se `approval_id` non è una decisione dell'utente (kind approval o action) con risposta
     diversa dal rifiuto; con `answer` vale solo quella risposta (operazioni rischiose)."""
     meta, _ = _read(_path(root, approval_id))
-    if meta.get("kind") not in DECISIONS:
-        raise _fail("APPROVAL_NOT_FOUND", f"{approval_id} non è un'approvazione")
+    if meta.get("kind") not in kinds:  # il sì a una sola azione vale solo dove chi chiama lo accetta
+        raise _fail("APPROVAL_NOT_FOUND",
+                    f"{approval_id} non è un'approvazione di tipo {' o '.join(kinds)}")
     if meta.get("answer") is None:
         raise _fail("APPROVAL_PENDING", f"{approval_id} è in attesa di risposta")
     if meta["answer"] == REJECT:

@@ -209,7 +209,7 @@ def _approval(root, question, answer="approve", options=("approve", "reject")):
     message = root / "m.md"
     message.write_text("---\n" + yaml.safe_dump({"question": question, "options": listed,
                                                  "recommendation": options[0]}) + "---\n", encoding="utf-8")
-    apr = approvals.create(root, "rilascio", "approval", message)
+    apr = approvals.create(root, "rilascio", "action", message)
     if answer:
         approvals.record(root, apr, answer)
     return apr

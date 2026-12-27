@@ -137,7 +137,7 @@ def _approve(root, question, answer="approve"):
         {"id": "approve", "label": "Sì", "consequences": "si aggiorna"},
         {"id": "piu-avanti", "label": "Dopo", "consequences": "si richiede"},
         {"id": "reject", "label": "No", "consequences": "resta così"}]}) + "---\n", encoding="utf-8")
-    apr = approvals.create(root, "sviluppo", "approval", message)
+    apr = approvals.create(root, "sviluppo", "action", message)
     if answer:
         approvals.record(root, apr, answer)
     return apr

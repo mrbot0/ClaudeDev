@@ -327,6 +327,7 @@ def test_activate_rules(project_root, run_script):
     _approval(project_root, 2, answer=None)
     _approval(project_root, 3, answer="reject")
     _approval(project_root, 4, answer="ok", kind="notification")
+    _approval(project_root, 5, kind="action")  # il sì a una scansione non approva un'architettura
     before = _snapshot(project_root)
     for adr_id, apr, exit_code, expected in [
             ("ADR-0002", "APR-0001", 1, "ADR_ACTIVE_IMMUTABLE"),
@@ -336,6 +337,7 @@ def test_activate_rules(project_root, run_script):
             ("ADR-0001", "APR-0002", 1, "APPROVAL_PENDING"),
             ("ADR-0001", "APR-0003", 1, "APPROVAL_NEGATIVE"),
             ("ADR-0001", "APR-0004", 1, "APPROVAL_NOT_FOUND"),
+            ("ADR-0001", "APR-0005", 1, "APPROVAL_NOT_FOUND"),
             ("ADR-0001", "APR-0009", 1, "APPROVAL_NOT_FOUND"),
             ("ADR-0001", "../APR-0001", 1, "APPROVAL_NOT_FOUND")]:
         code, out = run_script(SCRIPT, "activate", adr_id, "--approval", apr)

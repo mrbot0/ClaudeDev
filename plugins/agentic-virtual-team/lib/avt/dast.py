@@ -278,7 +278,7 @@ def _require_full_approval(root: Path, approval: str | None, origin: str) -> Non
     e di questo host: un'approvazione non vale mai per un'altra scansione."""
     line = approval_line("full", origin)
     if approval is not None:
-        approvals.require_approved(root, approval, answer="approve")
+        approvals.require_approved(root, approval, answer="approve", kinds=approvals.DECISIONS)
         question = approvals._read(approvals._path(root, approval))[0].get("question")
         if line in (row.strip() for row in str(question or "").splitlines()):
             return
