@@ -390,6 +390,16 @@ def load_recorded(root: Path) -> dict:
     return data
 
 
+def is_port(root: Path) -> bool:
+    """Il flusso registrato è `port`? Senza flusso no; un `flusso.json` illeggibile solleva."""
+    try:
+        return load_recorded(root).get("flow") == "port"
+    except AvtError as exc:
+        if exc.code != "FLOW_NOT_RECORDED":
+            raise
+        return False
+
+
 def record_fact(root: Path, facts: dict[str, str], by: str, change: str | None = None) -> list[str]:
     """Aggiunge fatti sì/no al flusso registrato senza iniziare una nuova esecuzione; restituisce i
     nomi cambiati. Ogni scrittura resta in `fact_log` (chi, quando, valore di prima). Un valore opposto

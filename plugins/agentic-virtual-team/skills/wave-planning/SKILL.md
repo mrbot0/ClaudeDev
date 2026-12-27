@@ -46,6 +46,11 @@ Una wave è un gruppo di task senza dipendenze reciproche e su file disgiunti, e
 | autenticazione, autorizzazione, segreti, crittografia, contromisure del modello delle minacce | `SecurityEngineer` |
 | risorse cloud, permessi IAM, costi | `CloudPlatformEngineer` |
 | devcontainer, versioni, strumenti di sviluppo | `DevEnvironment` |
+| flusso `port`: un modulo da tradurre in un altro linguaggio o framework | `CodePorting` |
+| flusso `port`: codice legato a sistema operativo, architettura hardware o cloud | `PlatformPorting` |
+| flusso `port`: schema, query e dati da spostare su un altro database | `DatabasePorting` |
+
+Nel flusso `port` le ultime tre righe vincono sulle altre: un modulo da portare non va a `BackendEngineer` né a `DataEngineer`, che non partono dai test di caratterizzazione del vecchio. Parti da `.team-memory/progetto/architettura/piano-porting.md` (ordine dei gruppi, criteri) e scrivi nel frontmatter di ogni wave `port_modules`: i moduli che porta, con i nomi che avranno in `porting.modules`, oppure `[]`. Il gate della wave pretende l'equivalenza di ognuno.
 
 Se un task ricade in due righe, prima prova a dividerlo. Se non si divide vince `SecurityEngineer`, poi la riga con più file. In un progetto piccolo un'API semplice può restare a `BackendEngineer`: non creare un task solo per usare un agente in più. `DependencyManager` non prende task del piano: interviene a fine wave.
 
@@ -56,7 +61,7 @@ Ogni task ha due elenchi:
 - **Usa**: ciò che viene dalle wave precedenti, con nome, firma e tipi esatti e il task che lo produce (`get_session()` (W01-T03)). Se il produttore è in un'altra wave, chiudi la riga con `[contratto: <nome>-vN]` (`get_session()` (W01-T03) [contratto: db-sessione-v1]); la stessa citazione va su ogni voce di "Riceve dalle wave precedenti" (skill `contract-first`).
 - **Produce**: ciò che le wave successive useranno, con firma e tipi esatti.
 
-Ogni interfaccia usata deve essere prodotta in una wave precedente. Nomi e tipi sono identici in tutte le wave.
+Un task senza interfacce scrive `nessuna`. Ogni interfaccia usata deve essere prodotta in una wave precedente. Nomi e tipi sono identici in tutte le wave.
 
 ## Focus di revisione
 
@@ -101,7 +106,7 @@ Codici di `wave-validate.py` (`fail` salvo dove indicato; i file di wave illeggi
 | Codice | Significato |
 |---|---|
 | `WAVES_NOT_FOUND` | la cartella delle wave non esiste o non contiene `wave-*.md` |
-| `WAVE_INVALID` | file che non è una wave valida, ID di wave ripetuto, campo mancante in un task |
+| `WAVE_INVALID` | file che non è una wave valida, ID di wave ripetuto, campo mancante in un task; nel flusso `port`, `port_modules` mancante, malformato o vuoto con un task di `CodePorting` |
 | `DEPENDENCY_CYCLE` | ciclo in `depends_on`, anche una wave che dipende da sé stessa; il ciclo è nel messaggio |
 | `DEPENDENCY_UNKNOWN` | `depends_on` cita una wave che non esiste |
 | `WAVE_FILE_OVERLAP` | lo stesso file (crea, modifica o test) è in due task della stessa wave |

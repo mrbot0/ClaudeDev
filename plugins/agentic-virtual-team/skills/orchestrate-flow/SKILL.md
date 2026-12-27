@@ -240,7 +240,7 @@ Riparti dal primo passo non completato: un task con `complete` nel registro non 
 | `flow-profile.py <flusso> [--record] [--fact nome=valore]` | fasi risolte del flusso, con le condizioni `when` valutate; con `--record` scrive `stato/flusso.json` | `FLOW_UNKNOWN`, `CONDITION_INVALID`, `CONFIG_MISSING` |
 | `flow-profile.py fact --fact nome=true\|false [--by <Agente>] [--change "<motivo>"]` | registra un fatto scoperto a esecuzione iniziata, senza ripetere `--record`; `--change` serve per cambiarne il valore, ma non può togliere un'approvazione | `FACT_CONFLICT`, `FLOW_NOT_RECORDED` |
 | `flow-profile.py init` | crea `.team-memory/config/` da modelli in un progetto nuovo | n/d |
-| `phase-gate.py <fase> [--wave W]` | esito del gate di fase e motivi | `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE`, `FLOW_NOT_RECORDED`, `PHASE_UNKNOWN`, `CONDITION_RUNTIME`, `AUDIT_MISSING` |
+| `phase-gate.py <fase> [--wave W]` | esito del gate di fase e motivi | `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE`, `FLOW_NOT_RECORDED`, `PHASE_UNKNOWN`, `CONDITION_RUNTIME`, `AUDIT_MISSING`, `EQUIVALENCE_NOT_PROVEN` (flusso `port`) |
 
 Se uno script manca o dà `not_run`, dichiaralo nel report: non è mai un successo.
 
@@ -252,3 +252,4 @@ Se uno script manca o dà `not_run`, dichiaralo nel report: non è mai un succes
 - `references/flows/review.md`
 - `references/flows/release.md`
 - `references/flows/ingest-docs.md`
+- `references/flows/port.md`

@@ -162,6 +162,7 @@ _EXPLICIT_RANGES: dict[str, tuple[str, str, str]] = {
     "AcceptanceTraceability": ("haiku", "sonnet", "sonnet"),
     "TestData": ("haiku", "haiku", "sonnet"),
     "DatabasePorting": ("sonnet", "sonnet", "opus"),
+    "PortEquivalenceVerifier": ("sonnet", "sonnet", "opus"),
     "DeploymentOrchestrator": ("sonnet", "sonnet", "opus"),
     "InfrastructureProvisioning": ("sonnet", "sonnet", "opus"),
     "IncidentResponse": ("sonnet", "sonnet", "opus"),

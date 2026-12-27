@@ -28,6 +28,7 @@ Trasformi l'architettura approvata in N file di wave, con task della giusta misu
 - Requisiti approvati.
 - Architettura, ADR e contratti.
 - Dominio e modello delle minacce.
+- Nel flusso `port`: `.team-memory/progetto/architettura/piano-porting.md` di `PortingLead`.
 - Lezioni di pianificazione (dalla fetta di contesto, come dice `team-protocol`).
 
 ## Workflow
@@ -39,7 +40,7 @@ Segui la skill `wave-planning` e i modelli in `references/`.
 3. Task della giusta misura: ognuno con il proprio ciclo di test e un risultato verificabile da solo. Impostazione e documentazione stanno nel task che le richiede.
 4. Dipendenze tra task e wave: al massimo `wave.max_tasks` task di sviluppo per wave, file disgiunti.
 5. Prima wave: struttura, contratti nel codice, modello dati, pipeline minima. Ultima: integrazione e preparazione al rilascio.
-6. Per ogni task: file, blocco Interfacce (usa e produce, con firme esatte), requisiti, passi TDD, agente suggerito, tipo di compito, complessità stimata.
+6. Per ogni task: file, blocco Interfacce (usa e produce, con firme esatte), requisiti, passi TDD, agente suggerito, tipo di compito, complessità stimata. Nel flusso `port` ogni wave dichiara `port_modules` e i moduli da tradurre vanno agli agenti di porting.
 7. Vincoli globali copiati alla lettera. Focus di revisione: fino a 5 casi che i test rischiano di non coprire, ognuno con il test aggiunto al task che possiede il codice.
 8. Autoverifica: copertura dei requisiti, coerenza di nomi e tipi tra wave, proporzione (il piano non è più lungo del codice).
 9. Esegui `wave-validate.py`; correggi finché passa. Esegui anche `wave-graph.py` per il percorso critico e `wave-size.py` per la proporzione.

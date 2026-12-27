@@ -20,7 +20,8 @@ Il controllo di uscita del file di wave elenca le condizioni, in generale:
 - sicurezza e bug hunting sono stati eseguiti dopo il codice completo;
 - nessun rilievo critico o importante è aperto;
 - i requisiti della wave sono coperti da test;
-- gli strumenti richiesti da `project.yaml` per quel livello sono girati.
+- gli strumenti richiesti da `project.yaml` per quel livello sono girati;
+- nel flusso `port`, ogni modulo portato dalla wave è equivalente al vecchio sul codice di adesso.
 
 ## Eseguire il gate
 
@@ -58,6 +59,12 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py"
 
 Un ruling attivo `salto:sviluppo:<Agente>` vale come passo eseguito (agente non installato).
 
+## Equivalenza nel flusso `port`
+
+Ogni file di wave dichiara `port_modules` (senza: `WAVE_INVALID`). Per ogni modulo il gate rifà il rapporto di equivalenza sui risultati salvati e sul codice di adesso, senza eseguire i programmi. `EQUIVALENCE_NOT_PROVEN` vuol dire: mai confrontato, risultati più vecchi del codice, differenze aperte o `bug nel nuovo`. Si chiude rifacendo `Wnn-equivalenza`.
+
+Se il confronto è impossibile e l'utente ha deciso di proseguire, un ruling attivo `salto:equivalenza:<modulo>` trasforma l'errore in avviso: il gate passa e l'avviso si riporta all'utente. `salto:sviluppo:PortEquivalenceVerifier` non ha questo effetto.
+
 ## Leggere i codici
 
 | Codice | Significato | Che cosa fai |
@@ -69,6 +76,7 @@ Un ruling attivo `salto:sviluppo:<Agente>` vale come passo eseguito (agente non 
 | `REQ_NOT_COVERED` | un requisito della wave (frontmatter o `Requisiti` di un task) non ha test | aggiungi un task di test |
 | `REQUIRED_TOOL_NOT_RUN` | uno strumento richiesto non è girato | eseguilo; se manca nell'ambiente, la wave non passa |
 | `POST_CODE_STEP_MISSING` | sicurezza o bug hunting non sono stati eseguiti dopo il codice | esegui il passo mancante |
+| `EQUIVALENCE_NOT_PROVEN` | flusso `port`: un modulo della wave non ha un'equivalenza valida sul codice di adesso | rifai `Wnn-equivalenza` sul modulo; come avviso, riportalo all'utente |
 
 Non chiudere una wave con rilievi critici o importanti aperti e non rimuovere prenotazioni dei file da solo. Dopo il `pass`: lo stato della wave diventa `done`, `ContextKnowledge` reindicizza il codice e pubblica il delta (se installato), poi parte la coda a bassa priorità (`DecisionScribe`, `LessonsLearned`, `TeamEvaluator`).
 
@@ -78,4 +86,4 @@ Se lo script manca o dà `not_run`, dichiaralo: la wave non è chiusa.
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `wave-gate.py check --wave W` | verifica le condizioni di uscita della wave | `WAVE_INVALID`, `TASK_NOT_COMPLETE`, `TESTS_FAILING`, `OPEN_BLOCKING_FINDING`, `REQ_NOT_COVERED`, `REQUIRED_TOOL_NOT_RUN`, `POST_CODE_STEP_MISSING` |
+| `wave-gate.py check --wave W` | verifica le condizioni di uscita della wave | `WAVE_INVALID`, `TASK_NOT_COMPLETE`, `TESTS_FAILING`, `OPEN_BLOCKING_FINDING`, `REQ_NOT_COVERED`, `REQUIRED_TOOL_NOT_RUN`, `POST_CODE_STEP_MISSING`, `EQUIVALENCE_NOT_PROVEN` |

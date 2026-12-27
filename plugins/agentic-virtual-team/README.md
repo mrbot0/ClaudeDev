@@ -343,9 +343,9 @@ Codici e limiti di ognuno sono nella sua skill. Nessuno si collega a un database
 | `skills/database-porting/scripts/sql-dialect-scan.py` | `--path P --dialect D [--converted]` | costrutti SQL da convertire per PostgreSQL |
 | `skills/database-porting/scripts/schema-diff.py` | `--source a.sql --target b.sql --type-map tipi.yaml` | tabelle, colonne, tipi e vincoli persi |
 | `skills/database-porting/scripts/data-verify.py` | `--source V --target N --tables t1,t2 [--key T=COL] [--null M]` | righe, impronte e campioni dei dati copiati, da CSV o SQLite |
-| `skills/port-equivalence/scripts/input-capture.py` | `--source registrazione.jsonl --out <cartella>` | casi di prova da ingressi registrati, senza dati personali nÃ© segreti |
+| `skills/port-equivalence/scripts/input-capture.py` | `--source registrazione.jsonl --out <cartella>` | casi di prova da ingressi registrati, senza dati personali né segreti |
 | `skills/port-equivalence/scripts/diff-harness.py` | `--module M --inputs <cartella> [--normalize regole.yaml]` | esegue vecchio e nuovo sugli stessi casi; **esegue i comandi di `porting.modules`** |
-| `skills/port-equivalence/scripts/diff-report.py` | `--results <file> [--classification classi.yaml]` | esito finale con le differenze classificate e accettate |
+| `skills/port-equivalence/scripts/diff-report.py` | `--results <file> [--classification .team-memory/stato/porting/<modulo>.classi.yaml]` | esito finale con le differenze classificate e accettate |
 
 **Mai provati dal vivo:** le schede di conversione verso PostgreSQL (nessun motore di database disponibile durante lo sviluppo) e i riferimenti per Go, Kotlin, COBOL e VB6.
 

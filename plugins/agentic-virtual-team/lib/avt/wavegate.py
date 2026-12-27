@@ -3,7 +3,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from . import checks, checks_wave, clock, config, findings, ledger, paths, scheduler, trace, waves
+from . import checks, checks_wave, clock, config, findings, ledger, paths, portgate, scheduler, trace, waves
 from .errors import AvtError
 from .result import Detail
 
@@ -127,6 +127,7 @@ def check(root: Path, wave_id: str) -> list[Detail]:
     """Condizioni di uscita non soddisfatte, nell'ordine dei codici di 01 sezione 3.10.
 
     Prima vengono i task malformati del file di wave (WAVE_INVALID), che non chiudono mai il gate.
+    Solo un'equivalenza saltata con un ruling è un avviso (`warning`).
     """
     wave = waves.parse_wave(waves.find_wave(root, wave_id))
     invalid = [_detail("WAVE_INVALID", f"{t.id}: {'; '.join(t.problems)}", t.id)
@@ -144,4 +145,4 @@ def check(root: Path, wave_id: str) -> list[Detail]:
     uncovered = [_detail("REQ_NOT_COVERED", f"{req} non compare in nessun file di test", req)
                  for req in _requirements(wave) if req not in refs]
     return (invalid + not_complete + tests_failing + tool_failing + blocking + uncovered + tool_not_run
-            + _post_code_details(root, wave_id, last_complete))
+            + _post_code_details(root, wave_id, last_complete) + portgate.wave_details(root, wave))

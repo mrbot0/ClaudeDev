@@ -16,9 +16,14 @@ VERSION = "1.0.0"
 def handler(args) -> Result:
     root = paths.project_root(args.root)
     details = wavegate.check(root, args.wave)
-    if details:
+    errors = [d for d in details if d.severity == "error"]
+    if errors:
         return Result(TOOL, VERSION, Status.FAIL,
-                      f"Wave {args.wave}: {len(details)} condizioni di uscita non soddisfatte",
+                      f"Wave {args.wave}: {len(errors)} condizioni di uscita non soddisfatte",
+                      details)
+    if details:
+        return Result(TOOL, VERSION, Status.PASS,
+                      f"Wave {args.wave}: chiusa con {len(details)} eccezioni da riportare all'utente",
                       details)
     return Result(TOOL, VERSION, Status.PASS,
                   f"Wave {args.wave}: tutte le condizioni di uscita sono soddisfatte", [])

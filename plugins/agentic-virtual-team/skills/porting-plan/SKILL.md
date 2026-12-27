@@ -110,6 +110,7 @@ Vincoli da scrivere per le wave:
 - una o più wave per gruppo; un ciclo sta in una wave sola;
 - un gruppo parte quando quelli da cui dipende hanno superato l'equivalenza, non quando sono solo tradotti;
 - in ogni wave `PortEquivalenceVerifier` è l'ultimo passo prima dei revisori;
+- ogni file di wave dichiara `port_modules`: i nomi dei moduli come saranno in `porting.modules`, `[]` se non ne porta;
 - il sorgente resta congelato. Una correzione urgente sul vecchio si riporta anche nel nuovo, con un task suo.
 
 Chi assegnare: `CodePorting` per il linguaggio, `PlatformPorting` per sistema operativo, architettura hardware o cloud, `DatabasePorting` per schema, query e dati. Se cambiano insieme linguaggio e database, sono due porting in fila: si cambia una cosa alla volta, o una differenza non si sa a chi attribuirla.

@@ -130,6 +130,12 @@ def test_iface_not_produced(tmp_path):
     assert _codes(found) == ["IFACE_NOT_PRODUCED"] and "stessa wave" in found[0].message
 
 
+@pytest.mark.parametrize("empty", ["nessuna", "Nessuna.", "`nessuna`", "nessuno", "-", ""])
+def test_task_without_interfaces_can_say_so(tmp_path, empty):
+    w1 = make_wave("W01", [], [{"uses": [empty], "produces": [empty], "reqs": ["REQ-0001"]}])
+    assert _validate(tmp_path, w01=w1) == []
+
+
 def test_iface_transitive_and_qualified(tmp_path):
     w1 = make_wave("W01", [], [{"produces": ["`db.session.get_session() -> Session`"]}])
     w2 = make_wave("W02", ["W01"], [{}])

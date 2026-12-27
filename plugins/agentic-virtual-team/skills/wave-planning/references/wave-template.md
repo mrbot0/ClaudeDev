@@ -11,6 +11,7 @@ name: ordini
 depends_on: [W01, W02]
 requirements: [REQ-0010, REQ-0011, REQ-0012]
 max_parallel: 3
+port_modules: [ordini]               # solo nel flusso port: moduli portati, [] se nessuno
 status: planned                      # planned | in_progress | gate | done | blocked
 ---
 
