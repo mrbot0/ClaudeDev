@@ -223,6 +223,11 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/wave-execution/scripts/ledger.py" --root "$
 python "${CLAUDE_PLUGIN_ROOT}/skills/user-checkpoint/scripts/approval.py" --root "${CLAUDE_PROJECT_DIR}" pending
 ```
 
+Nei flussi senza wave (`release`) salta il secondo comando.
+
+- **Agente attivo di una sessione chiusa**: non lavora più. Guarda che cosa ha lasciato (file, registro), chiudi la sua voce con `scheduler.py done --agent <Agente> --task <ID> --status error`, poi rimettilo in coda con quei fatti nel prompt.
+- **Rilascio rimasto aperto**: se in `.team-memory/stato/rilasci.jsonl` l'ultimo avvio di un ambiente non ha la sua fine, è la prima cosa da sistemare. Dillo all'utente e rilancia `DeploymentOrchestrator`, che accerta quale versione è in uso e chiude con l'esito vero. Non dedurre l'esito e non avviare altro prima.
+
 Riparti dal primo passo non completato: un task con `complete` nel registro non si riesegue. Se esiste `stato/supervisione/halt.json` il flusso è fermo: mostra il motivo all'utente e non avviare nulla finché non decide lui. In quel caso `scheduler.py next` restituisce `FLOW_HALTED`.
 
 ## Script

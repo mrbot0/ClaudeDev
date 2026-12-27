@@ -1494,7 +1494,7 @@ user_approvals:                      # punti [A] (protetti: si possono solo aggi
 - Oltre agli strumenti noti è ammessa una voce propria `{name, command}`: `command` è una lista di argomenti, mai una riga di shell (`cmd` è un sinonimo; non si usano insieme).
 - Segnaposto della voce propria: `"{file}"` al livello 1, dove è obbligatorio; `"{files}"` ai livelli 2 e 3 e `"{url}"` al livello 4, facoltativi, al massimo uno per comando e mai come primo elemento.
 - `name` ha al massimo 64 caratteri tra lettere, cifre, `.`, `_` e `-`; al livello 3 è univoco, perché dà il nome al file di esito (5.6).
-- `tools.<nome>` (facoltativo, al primo livello del file) sostituisce il programma di uno strumento noto, es. `mypy: [python, -m, mypy]`.
+- `tools.<nome>` (facoltativo, al primo livello del file) sostituisce il programma di uno strumento noto, es. `mypy: [python, -m, mypy]`. Un testo solo è il programma intero, spazi compresi; ogni altra forma è `CONFIG_INVALID`.
 - Al livello 1 vale una forma più semplice: solo `command` (`cmd` dà `CONFIG_INVALID`), con `"{file}"` presente almeno una volta; `name` è un testo non vuoto qualsiasi e `tools.<nome>` non si applica. I limiti su `cmd`, nome e segnaposto valgono dal livello 2.
 - `semgrep_rules` elenca file di regole dentro il progetto; con le regole provate del catalogo sono al massimo 200 file.
 - `architecture.layers` elenca gli strati dall'alto al basso: uno strato importa solo sé stesso e quelli dopo di lui (`import-rules.py`). Da 2 a 20 strati `{name, globs}`, con nomi diversi di al massimo 64 caratteri; da 1 a 10 globs per strato e al massimo 50 in tutto. Un glob è relativo alla radice, usa `/`, ha al massimo 200 caratteri e 3 caratteri jolly (`**` al massimo due volte), senza `{}`, `[]`, `.` o `..`; altrimenti `CONFIG_INVALID`. Senza la chiave si controllano solo i cicli.
@@ -1986,7 +1986,7 @@ agents:
   IaCArchitect:           {min: sonnet, default: opus,   max: opus}
   FeatureResearch:        {min: sonnet, default: opus,   max: opus}
   OversightMonitor:       {min: sonnet, default: sonnet, max: opus}   # supervisione: mai sotto sonnet
-  # … i revisori hanno le gamme del file 06, sezione 3.2
+  # … i revisori hanno le gamme del file 06, sezione 3.2; gli altri quelle della riga "Modelli" della loro scheda
   # … una riga per ognuno dei 99 agenti; il predefinito coincide con la colonna "Modello" del catalogo
 task_types:                          # spostamento del predefinito per tipo di compito (in livelli: -1, 0, +1)
   mechanical_edit: -1                # modifica meccanica, es. stessa correzione su più file

@@ -47,13 +47,17 @@ class ToolRun:
 
 
 def declared_command(name: str, project: dict | None) -> list[str] | None:
-    """`tools.<name>` di project.yaml se dichiarato come lista di testi non vuoti (per esempio
-    `[python, -m, mypy]`), altrimenti `None`. Un carattere NUL -> `CONFIG_INVALID`."""
+    """`tools.<name>` di project.yaml: una lista di testi non vuoti (per esempio `[python, -m, mypy]`) o
+    un testo solo, che è il programma intero, spazi compresi. `None` se non è dichiarato; ogni altra
+    forma, o un carattere NUL, è `CONFIG_INVALID`: ignorarla farebbe partire un altro programma."""
     declared = project.get("tools") if isinstance(project, dict) else None
     command = declared.get(name) if isinstance(declared, dict) else None
-    if not (isinstance(command, list) and command
-            and all(isinstance(a, str) and a for a in command)):
+    if command is None:
         return None
+    if isinstance(command, str):
+        command = [command]
+    if not (isinstance(command, list) and command and all(isinstance(a, str) and a for a in command)):
+        raise AvtError("CONFIG_INVALID", f"tools.{name}: serve il programma, o la lista di programma e argomenti")
     if any("\x00" in a for a in command):
         raise AvtError("CONFIG_INVALID", f"tools.{name}: carattere NUL non ammesso.")
     return list(command)

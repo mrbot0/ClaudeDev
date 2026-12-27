@@ -260,7 +260,13 @@ def test_batches():
 def test_declared_command():
     project = {"tools": {"mypy": ["python", "-m", "mypy"]}}
     assert tools.declared_command("mypy", project) == ["python", "-m", "mypy"]
-    assert tools.declared_command("mypy", {"tools": {"mypy": "mypy"}}) is None
+    assert tools.declared_command("mypy", {"tools": {"mypy": "C:/Program Files/my py.cmd"}}) == [
+        "C:/Program Files/my py.cmd"]
+    assert tools.declared_command("mypy", {"tools": {"mypy": None}}) is None
+    for wrong in ("", [], ["mypy", 1], {"cmd": "mypy"}, 3, False):
+        with pytest.raises(AvtError) as exc:
+            tools.declared_command("mypy", {"tools": {"mypy": wrong}})
+        assert exc.value.code == "CONFIG_INVALID"
     assert tools.declared_command("mypy", None) is None
     with pytest.raises(AvtError) as exc:
         tools.declared_command("mypy", {"tools": {"mypy": ["my\x00py"]}})

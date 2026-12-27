@@ -21,7 +21,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/oversight/scripts/flow-halt.py" --root "${C
 
 Con `halted: true` segui prima la sezione **Flusso fermo** e non avviare nessun lavoro. Con `STATE_CORRUPT` il flusso resta fermo: mostra il messaggio all'utente, il file lo guarda lui.
 
-3. Segui la sezione **Ripresa** di `orchestrate-flow`: stato dello scheduler, ripresa del registro della wave, approvazioni in attesa. Riparti dal primo passo non completato; un task già `complete` non si riesegue.
+3. Segui la sezione **Ripresa** di `orchestrate-flow`: stato dello scheduler, ripresa del registro della wave, approvazioni in attesa, agenti di una sessione chiusa, rilasci rimasti aperti. Riparti dal primo passo non completato; un task già `complete` non si riesegue.
 4. Se nulla è in corso, dillo all'utente e proponi `status`.
 
 ## Flusso fermo
