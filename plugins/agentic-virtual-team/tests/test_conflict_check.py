@@ -118,6 +118,75 @@ def test_base_marker_alone_is_found_in_tracked_files(repo):
     assert _codes(conflicts.check(repo, None)) == ["CONFLICT_MARKER"]
 
 
+def _utf16(repo, text):
+    _write(repo, ".gitattributes", "*.txt working-tree-encoding=UTF-16LE-BOM\n")
+    _write(repo, "sub/u.txt", b"\xff\xfe" + text.encode("utf-16-le"))
+    _git(repo, "rm", "-q", "--cached", "a.txt")
+    (repo / "a.txt").unlink()
+    _git(repo, "add", "-A")
+
+
+def test_markers_of_a_utf16_file_are_found_in_the_index(repo):
+    _utf16(repo, BLOCK)
+    status, details, extra = conflicts.check(repo, None)
+    assert status == "fail" and _codes((status, details)) == ["CONFLICT_MARKER"]
+    assert details[0].where == "sub/u.txt:2" and "indice" in details[0].message and extra["markers"] == 1
+    status, details, _ = conflicts.check(repo / "sub", ["u.txt"])
+    assert status == "fail" and _codes((status, details)) == ["FILE_SKIPPED", "CONFLICT_MARKER"]
+
+
+def test_index_still_has_the_marker_removed_from_the_file(repo):
+    _write(repo, "b.py", BLOCK)
+    _write(repo, "yarn.lock", BLOCK)
+    _git(repo, "add", "-A")
+    _write(repo, "b.py", "risolto\n")
+    _write(repo, "yarn.lock", "risolto\n")
+    assert _codes(conflicts.check(repo, None)) == ["CONFLICT_MARKER", "LOCKFILE_CONFLICT"]
+    _git(repo, "add", "-A")
+    assert conflicts.check(repo, None)[0] == "pass"
+
+
+@pytest.mark.parametrize("size", [4, 5, 10, 20])
+def test_marker_size_of_the_repository(repo, size):
+    _write(repo, ".gitattributes", f"*.py conflict-marker-size={size}\n")
+    _write(repo, "x.py", f"a\n{'<' * size} HEAD\nb\n")
+    _write(repo, "altro.c", f"{'<' * size} HEAD\n" if size != 7 else "")
+    assert _codes(conflicts.check(repo, ["x.py"])) == ["CONFLICT_MARKER"]  # non tracciato
+    _git(repo, "add", "-A")
+    status, details, _ = conflicts.check(repo, None)
+    assert status == "fail" and [d.where for d in details] == ["x.py:2"]
+    _write(repo, "x.py", BLOCK)  # i marcatori normali contano sempre
+    assert _codes(conflicts.check(repo, None)) == ["CONFLICT_MARKER"]
+    _write(repo, "x.py", "risolto\n")
+    _git(repo, "add", "-A")
+    assert conflicts.check(repo, None)[0] == "pass"
+
+
+def test_real_merge_with_a_small_marker_size(repo):
+    _write(repo, ".gitattributes", "*.py conflict-marker-size=5\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "chore: attributi")
+    _conflict(repo, "x.py")
+    assert (repo / "x.py").read_text(encoding="utf-8").startswith("<<<<< ")
+    _git(repo, "add", "-A")
+    assert _codes(conflicts.check(repo, None)) == ["CONFLICT_MARKER"]
+
+
+@pytest.mark.parametrize("value", ["1", "3", "05", "abc", "-5", "21", "9" * 1000])
+def test_marker_size_not_understood_is_never_a_pass(repo, value):
+    _write(repo, ".gitattributes", f"*.txt conflict-marker-size={value}\n")
+    for files in (None, ["a.txt"]):
+        status, details, _ = conflicts.check(repo, files)
+        assert status == "not_run" and _codes((status, details)) == ["FILE_SKIPPED"]
+        assert "conflict-marker-size" in details[0].message
+
+
+@pytest.mark.parametrize("value", ["conflict-marker-size=7", "conflict-marker-size", "-conflict-marker-size"])
+def test_default_marker_size_is_normal(repo, value):
+    _write(repo, ".gitattributes", f"* {value}\n")
+    assert conflicts.check(repo, None)[0] == "pass" and conflicts.check(repo, ["a.txt"])[0] == "pass"
+
+
 @pytest.mark.parametrize("name", [".terraform.lock.hcl", "Package.resolved", "a/PACKAGE-LOCK.json",
                                   "go.sum", "flake.lock", "gradle.lockfile"])
 def test_lockfile_names(name):

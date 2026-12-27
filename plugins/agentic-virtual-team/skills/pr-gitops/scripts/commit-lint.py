@@ -11,7 +11,7 @@ from avt.result import Detail, Result, Status, run_cli  # noqa: E402
 from avt.text import cap_details  # noqa: E402
 
 TOOL = "commit-lint"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 
 def handler(args) -> Result:
@@ -25,7 +25,8 @@ def handler(args) -> Result:
     level = None if bad else commits.level(found)
     summary = (f"{len(bad)} commit fuori formato su {len(found)}" if bad
                else f"{len(found)} commit in formato, cambio più alto: {level}")
-    return Result(TOOL, VERSION, Status.FAIL if bad else Status.PASS, summary, cap_details(bad),
+    return Result(TOOL, VERSION, Status.FAIL if bad else Status.PASS, summary,
+                  cap_details(bad or commits.squash_warnings(found)),
                   extra={"commits": len(found), "invalid": len(bad), "level": level})
 
 

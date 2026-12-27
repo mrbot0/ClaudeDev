@@ -31,7 +31,8 @@ TYPES = (*_LEVEL_OF, "build", "chore", "ci", "docs", "refactor", "style", "test"
 
 _HEADER = re.compile(r"([A-Za-z][A-Za-z0-9-]{0,30})(?:\(([^()\r\n]{1,100})\))?(!)?: (\S.*)")
 _BREAKING = re.compile(r"BREAKING[ -]CHANGE: \S")
-_MENTION = re.compile(r"BREAKING[ -]CHANGE")
+_MENTION = re.compile(r"BREAKING[\W_]*CHANGE")  # anche a capo, con `_` o uno spazio unificatore
+_BULLET = re.compile(r"[ \t]*(?:[*+-][ \t]+)?")
 _AZURE = re.compile(r"Merged PR [0-9]{1,10}: ")
 # un `Revert "Revert ...` rimette ciò che era stato tolto: non è una patch e resta fuori formato
 _REVERT = re.compile(r'Revert "(?!Revert ")(.+)"')
@@ -56,6 +57,7 @@ class Commit:
     description: str = ""
     merge: bool = False
     problem: str | None = None
+    squashed: bool = False  # nel corpo c'è un `* feat!: ...` che la prima riga non dichiara
 
 
 # ---------------------------------------------------------------- git
@@ -150,21 +152,31 @@ def parse(sha: str, message: str, merge: bool = False) -> Commit:
             and any(_REVERTED.fullmatch(line) for line in lines[1:])):
         return Commit(sha, "revert", breaking=breaking, description=shown(lines[0]), merge=merge)
     if merge and match is None:
-        return Commit(sha, breaking=breaking, description=shown(lines[0]), merge=True, problem=hidden)
+        return Commit(sha, breaking=breaking, description=shown(lines[0]), merge=True, problem=hidden,
+                      squashed=not breaking and _squashed(lines))
     problem = hidden or _problem(lines, match)
     if problem:
         return Commit(sha, description=shown(lines[0]), merge=merge, problem=problem)
     kind, scope, _, description = match.groups()
-    return Commit(sha, kind.lower(), shown(scope or ""), breaking, shown(description), merge)
+    return Commit(sha, kind.lower(), shown(scope or ""), breaking, shown(description), merge,
+                  squashed=not breaking and _squashed(lines))
 
 
 def _hidden(lines: list[str]) -> str | None:
     """`BREAKING CHANGE` in un commit che non dichiara nessuna modifica incompatibile."""
-    for line in lines:
-        if _MENTION.search(line):
-            return ("modifica incompatibile scritta in una forma che gli strumenti non leggono: serve "
-                    f"`BREAKING CHANGE: <testo>` a inizio riga, trovato `{shown(line)}`")
-    return None
+    text = "\n".join(lines)
+    match = _MENTION.search(text)
+    if match is None:
+        return None
+    line = text[text.rfind("\n", 0, match.start()) + 1:].split("\n", 1)[0]
+    return ("modifica incompatibile scritta in una forma che gli strumenti non leggono: serve "
+            f"`BREAKING CHANGE: <testo>` a inizio riga, trovato `{shown(line)}`")
+
+
+def _squashed(lines: list[str]) -> bool:
+    """Il corpo elenca un commit incompatibile (`* feat!: ...`), come nei merge con squash."""
+    found = (_HEADER.fullmatch(line, _BULLET.match(line).end()) for line in lines[1:])
+    return any(match and match[3] for match in found)
 
 
 def _problem(lines: list[str], match: re.Match | None) -> str | None:
@@ -175,6 +187,15 @@ def _problem(lines: list[str], match: re.Match | None) -> str | None:
     if len(lines) > 1 and lines[1].strip():
         return "manca la riga vuota tra la prima riga e il corpo"
     return None
+
+
+def squash_warnings(found: list[Commit]) -> list[Detail]:
+    """Modifiche incompatibili elencate nel corpo e non dichiarate: contano se il livello è più basso."""
+    if level(found) == "major":
+        return []
+    return [Detail("BUMP_UNCERTAIN", "warning", "Il corpo elenca un commit incompatibile (`!`) che la "
+                   "prima riga non dichiara: se vale, la versione è troppo bassa", c.sha[:12])
+            for c in found if c.squashed]
 
 
 def problems(commits: list[Commit]) -> list[Detail]:

@@ -220,7 +220,7 @@ duplicate_of: null
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `commit-lint.py --from REF [--to REF]` | controlla i messaggi dell'intervallo; extra: `commits`, `invalid`, `level` | `COMMIT_INVALID`, `NO_COMMITS` (`not_run`), `BASE_INVALID`, `GIT_MISSING` (`not_run`), `GIT_FAILED`, `TOOL_ERROR`, `TOOL_TIMEOUT` |
+| `commit-lint.py --from REF [--to REF]` | controlla i messaggi dell'intervallo; extra: `commits`, `invalid`, `level` | `COMMIT_INVALID`, `BUMP_UNCERTAIN`, `NO_COMMITS` (`not_run`), `BASE_INVALID`, `GIT_MISSING` (`not_run`), `GIT_FAILED`, `TOOL_ERROR`, `TOOL_TIMEOUT` |
 | `conflict-check.py --files F...` (skill `branch-conflicts`) | percorsi non uniti nel repository, marcatori nei file della modifica | `CONFLICT_MARKER`, `UNMERGED_PATH`, `LOCKFILE_CONFLICT`, `FILE_SKIPPED` |
 | `approval.py check --id APR-n --line R` (skill `user-checkpoint`) | dice se l'utente ha approvato proprio quella riga | `APPROVAL_MISMATCH`, `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `APPROVAL_NOT_FOUND`, `APPROVAL_COMMITTED`, `GIT_FAILED` |
 

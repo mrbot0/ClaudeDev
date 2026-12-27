@@ -95,7 +95,7 @@ Mai uniti a mano: un file che sembra valido può descrivere un insieme di versio
 ## 6. Finire
 
 1. `git add <file>` solo dei file risolti, uno per uno. Mai `git add -A` durante un conflitto.
-2. `conflict-check.py` deve dare `pass`. `not_run` vuol dire che dei file non sono stati letti: guardali a mano e dichiaralo.
+2. `conflict-check.py` deve dare `pass`. `not_run` vuol dire che dei file non sono stati letti: guardali a mano e dichiaralo. Un marcatore segnalato "nell'indice" è già tolto dal file ma non da ciò che entra nel commit: ripeti `git add <file>`. Se il file è UTF-16 il marcatore c'è ancora: toglilo, poi `git add`.
 3. Compila ed esegui i test dell'area (`run-checks.py`, livello 2, o i comandi del progetto): un conflitto risolto cambia il codice.
 4. `git --no-pager diff --check HEAD`: secondo controllo sui marcatori. Segnala anche spazi a fine riga: quelli già presenti nei due lati non li tocchi.
 5. `git --no-pager diff --no-ext-diff HEAD` prima del commit: ci deve essere solo ciò che i due rami volevano.

@@ -322,6 +322,42 @@ def test_too_many_files(project_root, monkeypatch):
     assert exc.value.code == "INPUT_TOO_LARGE"
 
 
+@pytest.mark.parametrize("tool,name", [("actionlint", ".github/workflows/{}.yml"),
+                                       ("hadolint", "{}/Dockerfile")])
+def test_many_files_are_split_into_more_commands(project_root, monkeypatch, tool, name):
+    fake = Fake(monkeypatch)
+    monkeypatch.setattr(tools, "LINE_LIMIT", 1200)
+    monkeypatch.setattr(tools, "CMD_LINE_LIMIT", 1200)
+    names = [name.format(f"nome-abbastanza-lungo-{i}") for i in range(120)]
+    for rel in names:
+        _write(project_root, rel, "FROM a:1\n")
+    assert cicd.check(project_root, names)[0] == "pass"
+    given = [arg for call in fake.calls for arg in call["argv"] if arg.startswith("d")]
+    assert len(fake.calls) > 1 and len(given) == len(set(given)) == 120
+    assert all(len(" ".join(call["argv"])) <= 1300 for call in fake.calls)
+
+
+def test_a_fault_in_one_command_keeps_the_findings_of_the_others(project_root, monkeypatch):
+    fake = Fake(monkeypatch)
+    monkeypatch.setattr(tools, "LINE_LIMIT", 1200)
+    monkeypatch.setattr(tools, "CMD_LINE_LIMIT", 1200)
+    names = [f"nome-abbastanza-lungo-{i}/Dockerfile" for i in range(90)]
+    for rel in names:
+        _write(project_root, rel, "FROM a:1\n")
+
+    def run(argv, cwd, timeout_s, env=None):
+        first = not fake.calls
+        fake.specs["hadolint"] = {"returncode": 1, "stdout": json.dumps(
+            [{"line": 1, "code": "DL1", "message": "m", "file": "d0/Dockerfile", "level": "error"}])
+            if first else "rotto"}
+        return fake(argv, cwd, timeout_s, env)
+
+    monkeypatch.setattr(tools, "run", run)
+    status, details, extra = cicd.check(project_root, names)
+    assert status == "fail" and set(_codes(details)) == {"CHECK_FAILED", "TOOL_ERROR"}
+    assert extra["tools"] == {"hadolint": "error"} and len(extra["unchecked"]) == 90
+
+
 def test_same_file_twice_and_same_names(project_root, monkeypatch):
     fake = Fake(monkeypatch)
     _write(project_root, DOCKER)

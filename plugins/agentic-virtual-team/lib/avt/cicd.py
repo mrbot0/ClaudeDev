@@ -119,6 +119,17 @@ class _Run:
         path.write_text(text, encoding="utf-8")
         return str(path)
 
+    def launch_all(self, tool: str, args: list[str], names, cwd: Path, codes: tuple[int, ...]):
+        """Un risultato di `launch` per volta, con i `names` divisi in comandi entro il limite di
+        lunghezza della riga."""
+        command = tools.plain_command(tool, self.project, self.root)
+        try:
+            groups = tools.batches(command + args, list(names), cwd=cwd)
+        except AvtError as exc:
+            raise _Fault(f"{tool} non avviato: {exc.message}") from exc
+        for argv in groups:
+            yield self.launch(tool, argv[len(command):], cwd, codes)
+
     def launch(self, tool: str, args: list[str], cwd: Path, codes: tuple[int, ...], **env):
         """Il JSON stampato da `tool`; ogni altra cosa è un `_Fault`."""
         left = self.deadline - time.monotonic()
@@ -183,24 +194,24 @@ def _coherent(tool: str, code: int, found: int) -> None:
 
 def _actionlint(run: _Run, group: _Group, work: Path) -> None:
     config = run.config_file("actionlint.yaml", "self-hosted-runner:\n  labels: []\n")
-    data, code = run.launch("actionlint", ["-no-color", "-shellcheck=", "-pyflakes=", "-config-file",
-                                           config, "-format", "{{json .}}", *group.names], work, (0, 1))
-    items = _items(data, "actionlint")
-    _coherent("actionlint", code, len(items))
-    for item in items:
-        run.add("actionlint", group, item.get("filepath"), item.get("kind"), item.get("line"),
-                "important", item.get("message"))
+    args = ["-no-color", "-shellcheck=", "-pyflakes=", "-config-file", config, "-format", "{{json .}}"]
+    for data, code in run.launch_all("actionlint", args, group.names, work, (0, 1)):
+        items = _items(data, "actionlint")
+        _coherent("actionlint", code, len(items))
+        for item in items:
+            run.add("actionlint", group, item.get("filepath"), item.get("kind"), item.get("line"),
+                    "important", item.get("message"))
 
 
 def _hadolint(run: _Run, group: _Group, work: Path) -> None:
     config = run.config_file("hadolint.yaml", "ignored: []\n")
-    data, code = run.launch("hadolint", ["--no-color", "--disable-ignore-pragma", "--config", config,
-                                         "--format", "json", *group.names], work, (0, 1))
-    items = _items(data, "hadolint")
-    _coherent("hadolint", code, len(items))
-    for item in items:
-        run.add("hadolint", group, item.get("file"), item.get("code"), item.get("line"),
-                "important" if item.get("level") == "error" else "minor", item.get("message"))
+    args = ["--no-color", "--disable-ignore-pragma", "--config", config, "--format", "json"]
+    for data, code in run.launch_all("hadolint", args, group.names, work, (0, 1)):
+        items = _items(data, "hadolint")
+        _coherent("hadolint", code, len(items))
+        for item in items:
+            run.add("hadolint", group, item.get("file"), item.get("code"), item.get("line"),
+                    "important" if item.get("level") == "error" else "minor", item.get("message"))
 
 
 def _tflint(run: _Run, group: _Group, work: Path) -> None:

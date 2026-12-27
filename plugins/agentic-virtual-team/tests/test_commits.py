@@ -72,6 +72,8 @@ def test_level_of_one_commit(message, level):
     "Merged PR 1: Merged PR 2: feat: a",
     "fix: a\n\nNon c'è nessun BREAKING CHANGE qui", "fix: a\n\n## BREAKING CHANGE: via",
     "fix: a\n\nNote: BREAKING CHANGE: via", "fix: a\n\n\u26a0 BREAKING CHANGE: via",
+    "fix: a\n\nBREAKING  CHANGE: via", "fix: a\n\nBREAKING\u00a0CHANGE: via",
+    "fix: a\n\nBREAKING_CHANGE: via", "fix: a\n\nBREAKINGCHANGE: via", "fix: a\n\nè un BREAKING\nCHANGE",
     "fix: a\n\n**BREAKING-CHANGE:** via", "fix: BREAKING CHANGE via la v1",
     "fix: a\n\nBREAKING CHANGE via la v1",
     "fix: a\n\nBREAKING CHANGES: via la v1", "fix: a\n\n- BREAKING CHANGE: via la v1",
@@ -89,6 +91,7 @@ def test_merge_commit_is_ignored_unless_it_breaks():
 
 def test_hostile_message_cost_is_linear():
     for text in ("feat(" + "a" * 1_000_000, "a" * 1_000_000, "fix: a\n\n" + "BREAKING " * 120_000,
+                 "fix: a\n\nBREAKING" + " _" * 400_000, "fix: a\n\n" + "BREAKING\n" * 100_000,
                  "fix: a\n\n" + " " * 1_000_000 + "x", "fix: a\n\n" + "\n" * 1_000_000):
         start = time.perf_counter()
         commit = _one(text)
@@ -247,6 +250,27 @@ def test_revert_is_declared(repo, run_script):
     assert [d["code"] for d in data["details"]] == ["BUMP_UNCERTAIN"]
 
 
+@pytest.mark.parametrize("line", ["* feat!: via la v1", "- fix(api)!: via", "  * feat(x)!: b", "feat!: via"])
+def test_breaking_line_inside_a_squash_is_declared(repo, run_script, line):
+    _commit(repo, f"feat: a (#12)\n\n* fix: b\n{line}\n")
+    code, data = run_script(BUMP, "--from", "v1.2.3")
+    assert code == 0 and data["next"] == "v1.3.0"
+    assert [d["code"] for d in data["details"]] == ["BUMP_UNCERTAIN"]
+    assert data["details"][0]["where"] == _git(repo, "rev-parse", "--short=12", "HEAD")
+
+
+def test_breaking_title_in_a_merge_body_is_declared():
+    merge = _one("Merge pull request #1 from a/b\n\nfeat!: via la v1", merge=True)
+    assert merge.problem is None and merge.squashed
+
+
+def test_squash_without_doubts_has_no_warning(repo, run_script):
+    _commit(repo, "feat: a\n\n* fix: b\n* attenzione! testo: c\n")
+    assert run_script(BUMP, "--from", "v1.2.3")[1]["details"] == []
+    _commit(repo, "feat!: a\n\n* feat!: b\n")  # già major
+    assert run_script(BUMP, "--from", "v1.2.3")[1]["details"] == []
+
+
 def test_git_revert_is_a_revert(repo, run_script):
     (repo / "f").write_text("a", encoding="utf-8")
     _git(repo, "add", "f")
@@ -322,3 +346,17 @@ def test_is_bare_with_dangling_head_link(tmp_path):
     (tmp_path / "objects").mkdir()
     (tmp_path / "refs").mkdir()
     assert commits.is_bare(tmp_path)
+
+
+@pytest.mark.parametrize("title, codes", [("fix: x", ["BUMP_UNCERTAIN"]), ("fix!: x", [])])
+def test_lint_warns_about_a_breaking_change_listed_in_a_squash(project_root, run_script, title, codes):
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.invalid", "-c",
+                        "commit.gpgsign=false", *args], cwd=project_root, check=True, capture_output=True)
+
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "chore: base")
+    git("tag", "v1.0.0")
+    git("commit", "-q", "--allow-empty", "-m", title + "\n\n* feat!: toglie y")
+    code, out = run_script(LINT, "--from", "v1.0.0")
+    assert (code, [d["code"] for d in out["details"]]) == (0, codes)

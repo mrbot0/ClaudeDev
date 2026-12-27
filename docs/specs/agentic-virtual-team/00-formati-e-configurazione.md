@@ -1145,8 +1145,8 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `APPROVAL_COMMITTED` | `fail` | la voce, con o senza risposta, è già in un commit o nell'indice di git: serve un'approvazione nuova | `approval.py check`, `zap-run.py`, `deps-update.py apply` |
 | `COMMIT_INVALID` | rilievo | messaggio fuori dal formato Conventional Commits: nessuna versione proposta | `commit-lint.py`, `semver-bump.py` |
 | `NO_COMMITS` | avviso, `not_run` | intervallo vuoto | `commit-lint.py`, `semver-bump.py` |
-| `BUMP_UNCERTAIN` | avviso | un `revert` conta come patch, ma può essere incompatibile; il tag proposto esiste già o ce n'è uno più alto | `semver-bump.py` |
-| `CONFLICT_MARKER` | rilievo | marcatore di conflitto rimasto | `conflict-check.py` |
+| `BUMP_UNCERTAIN` | avviso | un `revert` conta come patch, ma può essere incompatibile; il tag proposto esiste già o ce n'è uno più alto; il corpo di uno squash o di un merge elenca un commit con `!` | `semver-bump.py`, `commit-lint.py` (solo l'ultimo caso) |
+| `CONFLICT_MARKER` | rilievo | marcatore di conflitto rimasto nel file o nell'indice; `conflict-marker-size` vale da 4 a 20, ogni altro valore è `FILE_SKIPPED` e `not_run` | `conflict-check.py` |
 | `UNMERGED_PATH` | rilievo | percorso non unito secondo git | `conflict-check.py` |
 | `LOCKFILE_CONFLICT` | rilievo | lockfile in conflitto: si rigenera, non si unisce a mano | `conflict-check.py` |
 | `FILE_UNSUPPORTED` | avviso, `not_run` | nessuno strumento per quel tipo di file | `cicd-lint.py` |

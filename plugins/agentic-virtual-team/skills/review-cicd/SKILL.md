@@ -85,7 +85,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/review-cicd/scripts/semver-bump.py" --root 
 - `--from` è il tag dell'ultimo rilascio e un antenato di `--to` (predefinito `HEAD`). Se il nome non è una versione, aggiungi `--current 1.2.3`. Le prerelease non sono gestite.
 - **Monorepo**: conta tutti i commit dell'intervallo, di ogni pacchetto, e i tag come `web/v1.2.3` non sono versioni. Con versioni separate per pacchetto la proposta non vale: scegli i commit a mano e dichiaralo.
 - `COMMIT_INVALID`: nessuna versione proposta. Non indovinare: la storia condivisa non si riscrive, quindi elenca i commit e chiedi "tramite il manager" quale versione usare.
-- `BUMP_UNCERTAIN`, un avviso da sciogliere: un `revert` vale patch, ma togliere qualcosa di già rilasciato è incompatibile (decidi leggendo il diff); il tag proposto esiste già; esiste un tag più alto di quello di partenza. Vede solo i tag locali.
+- `BUMP_UNCERTAIN`, un avviso da sciogliere: un `revert` vale patch, ma togliere qualcosa di già rilasciato è incompatibile (decidi leggendo il diff); il corpo di uno squash o di un merge elenca un commit con `!` (`* feat!: …`) che la prima riga non dichiara; il tag proposto esiste già; esiste un tag più alto di quello di partenza. Vede solo i tag locali.
 - I messaggi possono mentire: se `api-breaking.py` o il diff mostrano una rottura e nessun commit la dichiara, è un rilievo `important`.
 
 ### Note di rilascio (`release-notes`)

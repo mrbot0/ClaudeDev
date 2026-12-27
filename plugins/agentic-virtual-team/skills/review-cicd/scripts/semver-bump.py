@@ -12,7 +12,7 @@ from avt.result import Detail, Result, Status, run_cli  # noqa: E402
 from avt.text import cap_details  # noqa: E402
 
 TOOL = "semver-bump"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 
 def handler(args) -> Result:
@@ -37,6 +37,7 @@ def handler(args) -> Result:
     details = [Detail("BUMP_UNCERTAIN", "warning", "Un revert conta come patch: se toglie qualcosa di "
                       "già rilasciato è una modifica incompatibile", c.sha[:12])
                for c in found if c.type == "revert" and not c.breaking]
+    details += commits.squash_warnings(found)
     details += [Detail("BUMP_UNCERTAIN", "warning", text)
                 for text in commits.newer_tags(root, current, extra["next"])]
     change = extra["level"]
