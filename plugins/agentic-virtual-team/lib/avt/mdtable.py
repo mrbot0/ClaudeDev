@@ -8,7 +8,6 @@ o un commento non chiuso sono `PARSE_ERROR` con la riga."""
 import re
 from dataclasses import dataclass, field
 
-from avt.requirements import _strip_comments
 from avt.result import Detail
 from avt.text import CappedDetails, clip
 
@@ -79,14 +78,31 @@ def _plain(cell: str) -> str:
     return cell
 
 
+def _without_comments(text: str) -> tuple[str, int]:
+    """(testo senza commenti HTML, riga del commento non chiuso o 0). Gli a capo restano, per le righe.
+    Come in CommonMark, `<!-->` e `<!--->` sono commenti interi."""
+    out: list[str] = []
+    pos = 0
+    while (start := text.find("<!--", pos)) >= 0:
+        out.append(text[pos:start])
+        short = next((s for s in ("<!-->", "<!--->") if text.startswith(s, start)), None)
+        end = start + len(short) if short else text.find("-->", start + 4) + 3
+        if end < 3:
+            return "".join(out) + "\n" * text.count("\n", start), text.count("\n", 0, start) + 1
+        out.append("\n" * text.count("\n", start, end))
+        pos = end
+    return "".join(out) + text[pos:], 0
+
+
 def parse(text: str, where: str, sections: dict[str, Section]) -> Document:
     doc = Document(clip(where))
-    if text.rfind("<!--") > text.rfind("-->"):
-        doc.bad(text.count("\n", 0, text.rfind("<!--")) + 1, "Commento HTML non chiuso")
+    text, unclosed = _without_comments(text)
+    if unclosed:
+        doc.bad(unclosed, "Commento HTML non chiuso")
     name: str | None = None
     state = "none"  # tabella della sezione: none -> header -> rows -> closed
     fence, fence_line, wanted = "", 0, False
-    lines = _strip_comments(text).split("\n")
+    lines = text.split("\n")
     for number, line in enumerate(lines, start=1):
         if fence:
             stripped = line.strip()

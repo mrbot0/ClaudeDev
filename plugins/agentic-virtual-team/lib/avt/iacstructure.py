@@ -318,6 +318,9 @@ _REFERENCE = re.compile(r"(?:.*(?:[_-]|(?<=[a-z0-9])(?=[A-Z])))?"
 _SETTINGS = {"required", "optional", "enabled", "disabled", "seconds", "minutes", "hours", "days"}
 # una mappa con questo nome ha password come valori, qualunque sia la chiave: `passwords = { db = "..." }`
 _PASSWORD_MAP = re.compile(r"(?i).*(?:passwords|passphrases)", re.S)
+# una mappa o un elenco con questo nome contiene segreti: una stringa scritta lì dentro si dichiara
+_SECRET_MAP = re.compile(r"(?i)(?:secrets|tokens|credentials|(?:api|access|private|account|shared)[_-]?keys"
+                         r"|connection[_-]?strings)\Z")
 _ONLY_REFERENCE = re.compile(r"\$\{[\w.\-\[\]* ]+\}")
 _SECRET_TEXT = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----"
                           r"""|://[^/\s:@"'$]{1,200}:[^@\s"'$/{]{1,200}@""")
@@ -332,6 +335,10 @@ class _Frame:
 
 def _is_secret(name: str) -> bool:
     return len(name) <= 1000 and bool(_SECRET_NAME.search(name)) and not _REFERENCE.fullmatch(name)
+
+
+def _is_map(name: str) -> bool:
+    return len(name) <= 1000 and bool(_SECRET_MAP.search(name))
 
 
 def _is_key(tokens: list[Token], index: int, opener: str) -> bool:
@@ -426,27 +433,33 @@ class _Check:
                 frames.append(frame)
             elif token.kind == "op" and token.value in ("}", "]", ")") and len(frames) > 1:
                 frame = frames.pop()
-                if frame.value is not None and _is_secret(frame.name):
+                if frame.value is not None and (_is_secret(frame.name) or _is_map(frame.name)):
                     self.judge(rel, frame.name, tokens, frame.value, pairs)
             elif _is_key(tokens, index, frames[-1].opener):
                 if token.value in ("value", "default"):
                     frames[-1].value = index
                 elif token.value == "name" and not frames[-1].name:
                     frames[-1].name = _literal(tokens[index + 2:_value_end(tokens, index + 2, pairs)]) or ""
-                elif _is_secret(token.value):
+                elif _is_secret(token.value) or _is_map(token.value):
                     self.judge(rel, token.value, tokens, index, pairs)
 
     def judge(self, rel: str, name: str, tokens: list[Token], key: int, pairs: dict[int, int]) -> None:
         """Il valore del segreto che comincia a `tokens[key + 2]`. Un oggetto `{ ... }` si salta: le sue voci
-        si giudicano ciascuna con il proprio nome."""
+        si giudicano ciascuna con il proprio nome. In una mappa di segreti (`secrets = { db = "..." }`) la chiave
+        non dice se il valore è un segreto: una stringa scritta lì si dichiara."""
+        whole, inside, written = bool(_PASSWORD_MAP.fullmatch(name)), _is_map(name), False
         where, computed = f"{rel}:{tokens[key].line}", False
         end = _value_end(tokens, key + 2, pairs)
         opened: list[list] = []  # [parentesi, "access" o "lookup"; virgole viste]
         index = key + 2
         while index < end:
             token, before = tokens[index], tokens[index - 1]
+            if inside and opened and opened[-1][0] == "{" and _is_key(tokens, index, "{") and (
+                    _REFERENCE.fullmatch(token.value) or _is_secret(token.value) or _is_map(token.value)):
+                index = _value_end(tokens, index + 2, pairs)  # un riferimento, o una voce giudicata da sé
+                continue
             if index in pairs:
-                if token.value == "{" and tokens[index + 1].value != "for" and not _PASSWORD_MAP.fullmatch(name):
+                if token.value == "{" and tokens[index + 1].value != "for" and not (whole or inside):
                     index = pairs[index] + 1
                     continue
                 kind = token.value
@@ -455,6 +468,8 @@ class _Check:
                     kind = "access"
                 elif kind == "(" and before.value == "lookup":
                     kind = "lookup"
+                elif kind == "{" and tokens[index + 1].value == "for":
+                    kind = "for"
                 opened.append([kind, 0])
             elif token.kind == "op" and token.value in ("}", "]", ")") and opened:
                 opened.pop()
@@ -464,13 +479,17 @@ class _Check:
                     and not (opened and _is_key(tokens, index, opened[-1][0])) \
                     and not (opened and (opened[-1][0] == "access" or opened[-1] == ["lookup", 1])) \
                     and not _compared(tokens, index):
-                if not token.computed:
+                if not token.computed and inside and any(k == "{" or k == "[" and not _is_secret(name) for k, _ in opened):
+                    written = True
+                elif not token.computed and _is_secret(name):
                     self.error("SECRET_LITERAL", where, f"«{clip(name)}» ha un valore scritto nel file: usa un "
                                                         "riferimento al gestore dei segreti")
                     return
-                computed = computed or not _ONLY_REFERENCE.fullmatch(token.value.strip())
+                computed = computed or token.computed and not _ONLY_REFERENCE.fullmatch(token.value.strip())
             index += 1
-        if computed:
+        if written:
+            self.unknown(where, f"«{clip(name)}» contiene valori scritti nel file: verifica che non siano segreti")
+        elif computed:
             self.unknown(where, f"«{clip(name)}» è composto da più parti: verifica che nessuna sia un segreto "
                                 "scritto nel file")
 

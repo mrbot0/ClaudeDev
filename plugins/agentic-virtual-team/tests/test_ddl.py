@@ -1,6 +1,10 @@
 """`ddl-compile.py`: SQLite in memoria senza accesso ai file; PostgreSQL solo con un'immagine locale."""
 import sqlite3
+import os
+import shutil
+import subprocess
 import time
+from pathlib import Path
 
 import pytest
 
@@ -173,8 +177,12 @@ def test_huge_schema_is_linear(project_root):
 
 # ---------------------------------------------------------------- PostgreSQL
 
+class _Seen(list):
+    sent = ()
+
+
 def _docker(monkeypatch, images="postgres:16\n", info=None, compile_=None, cleanup=None):
-    seen = []
+    seen = _Seen()
 
     def run(argv, cwd, timeout_s, env=None):
         seen.append([str(a) for a in argv])
@@ -185,8 +193,10 @@ def _docker(monkeypatch, images="postgres:16\n", info=None, compile_=None, clean
         elif argv[1] == "image":
             spec["stdout"] = images
         elif argv[1] == "run":
-            mount = next(a for a in seen[-1] if a.endswith(":/ddl:ro"))[:-len(":/ddl:ro")]
-            assert seen[-1][-1] not in open(f"{mount}/schema.sql", encoding="utf-8").read()
+            folder = Path(next(a for a in seen[-1] if a.endswith(":/ddl:ro"))[:-len(":/ddl:ro")])
+            seen.sent = [f.read_text(encoding="utf-8") for f in sorted(folder.iterdir())]
+            assert not any(seen[-1][-2] in text for text in seen.sent)
+            seen[-1].append(str(len(seen.sent)))  # solo per i sostituti: quante istruzioni
             spec.update(compile_(seen[-1]))
         elif argv[1] in ("rm", "ps"):
             spec.update((cleanup or {}).get(argv[1], {}))
@@ -196,8 +206,9 @@ def _docker(monkeypatch, images="postgres:16\n", info=None, compile_=None, clean
     return seen
 
 
-def _finished(argv):
-    return {"stdout": argv[-1] + "\n"}
+def _finished(argv, count=None):
+    """psql stampa il segno dopo ogni istruzione riuscita."""
+    return {"stdout": (argv[-3] + "\n") * (int(argv[-1]) if count is None else count)}
 
 
 def test_postgres_without_docker(project_root, monkeypatch):
@@ -223,15 +234,17 @@ def test_postgres_pass_needs_the_end_mark(project_root, monkeypatch):
     assert run[run.index("--network") + 1] == "none" and run[run.index("--pull") + 1] == "never"
     assert "--rm" in run and seen[-1][1:4] == ["rm", "--force", "--volumes"]
     assert all(x in run for x in ("--memory", "--memory-swap", "--cpus", "--pids-limit"))
-    _docker(monkeypatch, compile_=lambda argv: {"stdout": "altro"})
-    assert _run(project_root, OK, "postgres")[0] == "error"
+    assert "--read-only" in run and run[run.index("--tmpfs") + 1].startswith("/tmp:") and "size=" in run[run.index("--tmpfs") + 1]
+    for compile_ in (lambda argv: {"stdout": "altro"}, lambda argv: _finished(argv, 1)):
+        _docker(monkeypatch, compile_=compile_)
+        assert _run(project_root, OK + "CREATE TABLE b (id int);", "postgres")[0] == "error"
 
 
 def test_postgres_error_with_line(project_root, monkeypatch):
-    _docker(monkeypatch, compile_=lambda argv: {
-        "returncode": 3, "stderr": 'psql:/ddl/schema.sql:2: ERROR:  type "foo" does not exist\nLINE 1: x'})
-    result = _run(project_root, OK + "CREATE TABLE b (x foo);", "postgres")
-    assert result[0] == "fail" and _errors(result) == [("DDL_ERROR", 2)]
+    _docker(monkeypatch, compile_=lambda argv: _finished(argv, 1) | {
+        "returncode": 1, "stderr": 'NOTICE:  x\nERROR:  type "foo" does not exist\nLINE 2: x'})
+    result = _run(project_root, OK + "CREATE TABLE b (\n x foo);\nCREATE TABLE c (id int);", "postgres")
+    assert result[0] == "fail" and _errors(result) == [("DDL_ERROR", 3)]
     assert 'type "foo" does not exist' in result[2][0].message
 
 
@@ -267,7 +280,52 @@ def test_postgres_text_the_client_would_read_differently(project_root, monkeypat
     assert not seen
 
 
+def test_postgres_receives_one_statement_at_a_time(project_root, monkeypatch):
+    seen = _docker(monkeypatch, compile_=_finished)
+    body = "CREATE FUNCTION f() RETURNS int AS $$ SELECT 1;\n\nSELECT 2; $$ LANGUAGE sql;"
+    assert _run(project_root, "BEGIN;" + OK + body + "COMMIT", "postgres")[0] == "pass"
+    assert seen.sent == ["BEGIN;", OK.strip(), body, "COMMIT"]
+
+
+@pytest.mark.parametrize("sql", ["COMMENT ON TABLE a IS '" + "x" * 200_000 + "';", OK.replace("a", "b") * 3000], ids=["lunga", "molte"])
+def test_postgres_schema_too_large_is_not_run(project_root, monkeypatch, sql):
+    seen = _docker(monkeypatch, compile_=_finished)
+    status, _, details = _run(project_root, OK + sql, "postgres")
+    assert (status, details[0].code) == ("not_run", "INPUT_TOO_LARGE") and not seen
+
+
+@pytest.mark.skipif(not shutil.which("sh"), reason="serve sh")
+def test_postgres_server_script_passes_each_statement_as_an_argument(tmp_path):
+    """Lo script del contenitore con programmi finti: gli argomenti arrivano interi, nell'ordine."""
+    tools_, ddl_ = tmp_path / "bin", tmp_path / "ddl"
+    for folder in (tools_, ddl_):
+        folder.mkdir()
+    for name, text in {"initdb": "", "pg_ctl": "", "psql": 'for a in "$@"; do printf "<%s>\\n" "$a"; done'}.items():
+        (tools_ / name).write_text(f"#!/bin/sh\n{text}\n", encoding="utf-8", newline="\n")
+        (tools_ / name).chmod(0o755)
+    odd = ["CREATE TABLE a (x text DEFAULT '$HOME `id` \\! id');", 'COMMENT ON TABLE a IS \'"*" $(id)\n;\';']
+    for i, text in enumerate(odd):
+        (ddl_ / f"{i:05d}.sql").write_text(text, encoding="utf-8", newline="\n")
+    out = subprocess.run([shutil.which("sh"), "-c", ddl._SERVER, "sh", "segno", ddl_.as_posix()], capture_output=True,
+                         env=os.environ | {"PATH": f"{tools_}{os.pathsep}{os.environ['PATH']}"}, timeout=30)
+    assert out.returncode == 0, out.stderr
+    text = out.stdout.decode().replace("\r", "")
+    assert text.endswith("".join(f"<-c>\n<{sql}>\n<-c>\n<SELECT 'segno'>\n" for sql in odd))
+
+
+@pytest.mark.parametrize("sql", ["CREATE TABLE b (x text DEFAULT 1E'\\'');\n\\! id\n--'\n",
+                                 "CREATE TABLE b (x text DEFAULT 1.E'\\'');\n\\! id\n--'\n",
+                                 "CREATE TABLE b (x text DEFAULT 1$a$ ' $a$);", "CREATE TABLE b (x text DEFAULT 1'a');",
+                                 "CREATE TABLE b (x text DEFAULT x1E'a');", "CREATE TABLE b (x text DEFAULT date'2026-01-01');",
+                                 "CREATE TABLE b (x text DEFAULT 1x'a');", "CREATE TABLE b (x int\x00);"], ids=range(8))
+def test_postgres_string_attached_to_something_else(project_root, monkeypatch, sql):
+    seen = _docker(monkeypatch, compile_=_finished)
+    result = _run(project_root, OK + sql, "postgres")
+    assert result[0] == "fail" and _errors(result) == [("DDL_ERROR", 2)] and not seen
+
+
 @pytest.mark.parametrize("sql", [
+    "CREATE TABLE b (x bit(4) DEFAULT B'0101', y numeric DEFAULT 1e10, z date DEFAULT date '2026-01-01');",
     "CREATE TABLE b (x text CHECK (x ~ E'l\\'ora \\\\d'));", "CREATE TABLE b (x text CHECK (x ~ '^\\d+$'));",
     "CREATE TABLE b (x text[] DEFAULT ARRAY['a']);", "COMMENT ON TABLE a IS 'x; y';",
     "CREATE TYPE s AS ENUM ('a');", "CREATE MATERIALIZED VIEW m AS SELECT 1;",

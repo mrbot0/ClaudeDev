@@ -4,6 +4,8 @@ risposta per ogni categoria STRIDE e, dove ci sono dati personali, LINDDUN.
 Una cella contiene gli ID delle minacce o `n/a: <motivo>`. Lo script controlla che nulla sia stato
 saltato e che cella e minaccia dicano la stessa cosa; non giudica se l'analisi è giusta."""
 
+import hashlib
+import json
 import re
 from pathlib import Path
 
@@ -111,7 +113,8 @@ def check(root: Path, arg: str) -> tuple[str, dict, list[Detail]]:
                                         f"{clip(', '.join(lost))}")
     accepted, pending = _accepted(root, doc, threats)
     extra = {"elements": len(elements), "flows": len(flows), "boundary_flows": boundary[:1000],
-             "threats": len(threats), "accepted": accepted[:1000], "pending_acceptance": pending[:1000]}
+             "threats": len(threats), "accepted": accepted[:1000], "pending_acceptance": pending[:1000],
+             "acceptance_lines": [acceptance_line(n, threats[n]) for n in accepted[:1000]]}
     return "fail" if doc.details.error_total else "pass", extra, doc.details.result()
 
 
@@ -236,13 +239,20 @@ def _cell(doc: Document, row: Row, name: str, category: str, declared: dict, cit
             cited[threat].add((name, category))
 
 
-def _consent(root: Path, approval: str, threat: str) -> None:
+def acceptance_line(name: str, row: Row) -> str:
+    """La riga che l'utente approva: l'impronta lega il sì alla minaccia com'è scritta ora."""
+    content = [sorted(split_list(row["Elementi"])), sorted(split_list(row["Categorie"])),
+               " ".join(row["Minaccia"].split()), row["P"], row["I"]]
+    digest = hashlib.sha256(json.dumps(content, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return f"accept risk: {name} {digest[:12]}"
+
+
+def _consent(root: Path, approval: str, line: str) -> None:
     """Solleva se `approval` non è il sì dell'utente a questo rischio: un'`action` con la sua riga nella
     domanda. Un'`approval` chiuderebbe la fase. Non si usa `approvals.missing_lines`, che rifiuta una voce già
     in un commit: vale per un'azione da eseguire una volta, mentre questo documento si ricontrolla nel tempo."""
     approvals.require_approved(root, approval, answer="approve", kinds=("action",))
     question = read_entry(paths.area_path(root, "approvazioni") / f"{approval}.md")[0].get("question")
-    line = f"accept risk: {threat}"
     if line not in [row.strip() for row in str(question or "").splitlines()]:
         raise AvtError("APPROVAL_MISMATCH", f"la domanda di {approval} non contiene, da sola su una riga, `{line}`",
                        status="fail")
@@ -271,12 +281,13 @@ def _accepted(root: Path, doc: Document, threats: dict[str, Row]) -> tuple[list[
         if row["Approvazione"] == PENDING:
             pending.append(name)
             doc.details.add(Detail("APPROVAL_PENDING", "warning", f"{name}: l'utente non ha ancora "
-                                   "accettato il rischio", f"{doc.where}:{row.line}"))
+                                   f"accettato il rischio; riga da approvare: `{acceptance_line(name, threats[name])}`",
+                                   f"{doc.where}:{row.line}"))
         elif not _APPROVAL.fullmatch(row["Approvazione"]):
             doc.bad(row.line, f"{name}: «Approvazione» vale APR-nnnn o «{PENDING}»")
         else:
             try:
-                _consent(root, row["Approvazione"], name)
+                _consent(root, row["Approvazione"], acceptance_line(name, threats[name]))
             except AvtError as exc:
-                doc.error(exc.code, row.line, f"{name}: {clip(exc.message)}")
+                doc.error(exc.code, row.line, f"{name}: {clip(exc.message, 300)}")
     return accepted, pending

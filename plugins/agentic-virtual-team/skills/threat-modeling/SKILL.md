@@ -67,7 +67,7 @@ P × I da 15 in su: la contromisura entra nella prima versione. Da 8 a 14: requi
 
 ## 6. Rischi accettati
 
-Accetta solo l'utente. Tu scrivi `rischio accettato` come contromisura e la riga in `Rischi accettati` con motivo, responsabile (una persona o un ruolo del progetto, mai un agente) e `Approvazione`: `in attesa` finché l'utente non risponde, poi l'ID `APR-nnnn`. Chiedila tramite il manager come `action`, mai come `approval` di fase: il sì a un rischio non chiude l'architettura. La domanda spiega la minaccia e contiene, da sola su una riga per ogni rischio, `accept risk: M-06`. Lo script apre l'approvazione e pretende quella riga e la risposta `approve`. Dopo il sì non riusare l'ID per un'altra minaccia; se la minaccia cambia, chiedi di nuovo. Un rischio in attesa dà `pass` con un avviso: riportalo tra le domande aperte, la fase non si chiude come se fosse deciso.
+Accetta solo l'utente. Tu scrivi `rischio accettato` come contromisura e la riga in `Rischi accettati` con motivo, responsabile (una persona o un ruolo del progetto, mai un agente) e `Approvazione`: `in attesa` finché l'utente non risponde, poi l'ID `APR-nnnn`. Chiedila tramite il manager come `action`, mai come `approval` di fase: il sì a un rischio non chiude l'architettura. La domanda spiega la minaccia e contiene, da sola su una riga per ogni rischio, la riga stampata dallo script (`acceptance_lines`, e l'avviso `APPROVAL_PENDING`), per esempio `accept risk: M-06 4f99a4448b95`: copiala identica, non comporla. Lo script apre l'approvazione e pretende quella riga e la risposta `approve`. L'impronta viene da elementi, categorie, descrizione, P e I: se uno cambia, il sì non vale più (`APPROVAL_MISMATCH`) e si chiede di nuovo. Limite: la voce può essere già in un commit, quindi lo script non dice da quale ramo arriva il sì. Un rischio in attesa dà `pass` con un avviso: riportalo tra le domande aperte, la fase non si chiude come se fosse deciso.
 
 ## 7. Formato di `modello-minacce.md`
 
@@ -110,4 +110,4 @@ Se lo script manca o dà `not_run`, dichiaralo nel report e percorri a mano le d
 
 ## Riferimenti
 
-- `references/esempio-modello-minacce.md`: modello completo, valido per `threat-coverage.py` in un progetto in cui `APR-0001` è un'`action` approvata con la riga `accept risk: M-06`.
+- `references/esempio-modello-minacce.md`: modello completo, valido per `threat-coverage.py` in un progetto in cui `APR-0001` è un'`action` approvata con la riga `accept risk: M-06 4f99a4448b95`.

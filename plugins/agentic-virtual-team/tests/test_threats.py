@@ -6,6 +6,7 @@ import pytest
 from avt import approvals, threats
 from conftest import PLUGIN_ROOT
 
+LINE = "accept risk: M-06 4f99a4448b95"
 SCRIPT = "skills/threat-modeling/scripts/threat-coverage.py"
 EXAMPLE = (PLUGIN_ROOT / "skills/threat-modeling/references/esempio-modello-minacce.md").read_text(encoding="utf-8")
 
@@ -16,7 +17,7 @@ def accepted(project_root):
     _approval(project_root, "approve")
 
 
-def _approval(root, answer, kind="action", line="accept risk: M-06"):
+def _approval(root, answer, kind="action", line=LINE):
     (root / "domanda.md").write_text(
         f"---\nquestion: |\n  Accetti che resti questo rischio?\n  {line}\noptions:\n"
         "- {id: approve, label: Sì, consequences: resta}\n- {id: altro, label: Altro, consequences: si riparla}\n"
@@ -49,7 +50,7 @@ def test_the_example_of_the_skill_passes(project_root):
     status, extra, details = _check(project_root)
     assert (status, details) == ("pass", [])
     assert extra == {"elements": 3, "flows": 2, "boundary_flows": ["F-01"], "threats": 7,
-                     "accepted": ["M-06"], "pending_acceptance": []}
+                     "accepted": ["M-06"], "pending_acceptance": [], "acceptance_lines": [LINE]}
 
 
 SF01 = next(line for line in EXAMPLE.split("\n") if line.startswith("| F-01 | n/a: vedi M-01"))
@@ -133,18 +134,52 @@ def test_pending_acceptance_is_reported(project_root):
 
 
 @pytest.mark.parametrize("answer,kind,line,code", [
-    ("approve", "action", "accept risk: M-06", None), (None, "action", "accept risk: M-06", "APPROVAL_PENDING"),
-    ("reject", "action", "accept risk: M-06", "APPROVAL_NEGATIVE"),
-    ("altro", "action", "accept risk: M-06", "APPROVAL_NEGATIVE"),
-    ("approve", "approval", "accept risk: M-06", "APPROVAL_NOT_FOUND"),  # il sì alla fase non basta
-    ("approve", "action", "accept risk: M-05", "APPROVAL_MISMATCH"),
-    ("approve", "action", "accept risk: M-061", "APPROVAL_MISMATCH"),
-    ("approve", "action", "non accept risk: M-06", "APPROVAL_MISMATCH")])
+    ("approve", "action", LINE, None), (None, "action", LINE, "APPROVAL_PENDING"),
+    ("reject", "action", LINE, "APPROVAL_NEGATIVE"), ("altro", "action", LINE, "APPROVAL_NEGATIVE"),
+    ("approve", "approval", LINE, "APPROVAL_NOT_FOUND"),  # il sì alla fase non basta
+    ("approve", "action", "accept risk: M-06", "APPROVAL_MISMATCH"),
+    ("approve", "action", LINE.replace("6", "5", 1), "APPROVAL_MISMATCH"),
+    ("approve", "action", LINE + "0", "APPROVAL_MISMATCH"),
+    ("approve", "action", "non " + LINE, "APPROVAL_MISMATCH")])
 def test_acceptance_needs_the_answer_of_the_user(project_root, answer, kind, line, code):
     model = _change("APR-0001", _approval(project_root, answer, kind, line))
     result = _check(project_root, model)
     assert result[0] == ("fail" if code else "pass")
     assert _errors(result) == ([(code, _line(model, "APR-0002"))] if code else [])
+
+
+@pytest.mark.parametrize("old,new", [
+    ("| E-01, E-02 | Rilevabilità | La reg", "| E-01 | Rilevabilità | La reg"),
+    ("| Rilevabilità | La reg", "| Rilevabilità, I | La reg"), ("rivela se un'email ha", "rivela se un telefono ha"),
+    ("già un account | 3 | 2 |", "già un account | 4 | 2 |"), ("già un account | 3 | 2 |", "già un account | 3 | 5 |")])
+def test_changed_threat_needs_a_new_answer(project_root, old, new):
+    result = _check(project_root, _change(old, new))
+    assert "APPROVAL_MISMATCH" in [code for code, _ in _errors(result)]
+    line = result[1]["acceptance_lines"][0]
+    assert line != LINE and any(line in d.message for d in result[2] if d.code == "APPROVAL_MISMATCH")
+
+
+def test_spacing_and_other_columns_do_not_change_the_line(project_root):
+    text = _change("| E-01, E-02 | Rilevabilità | La registrazione rivela", "| E-02,E-01 | Rilevabilità |  La  registrazione rivela")
+    assert _check(project_root, text.replace("Titolare del prodotto", "Direzione"))[0] == "pass"
+
+
+def test_pending_risk_prints_the_line_to_approve(project_root):
+    status, extra, details = _check(project_root, _change("| APR-0001 |", "| in attesa |"))
+    assert status == "pass" and extra["acceptance_lines"] == [LINE] and LINE in details[0].message
+
+
+@pytest.mark.parametrize("text,at", [("<!-->\n\n", None), ("<!--->\n", None), ("<!-- a\n-->\n<!--\n", 3),
+                                     ("<!-->\n<!-- --\n", 2)])
+def test_html_comments_as_in_commonmark(project_root, text, at):
+    # in coda: una freccia `-->` del diagramma chiuderebbe il commento
+    result = _check(project_root, EXAMPLE + text)
+    assert _errors(result) == ([("PARSE_ERROR", EXAMPLE.count("\n") + at)] if at else [])
+    assert at or _check(project_root, text + EXAMPLE)[0] == "pass"
+
+
+def test_the_skill_quotes_the_line_of_the_example():
+    assert f"`{LINE}`" in (PLUGIN_ROOT / "skills/threat-modeling/SKILL.md").read_text(encoding="utf-8")
 
 
 def test_acceptance_does_not_approve_the_phase(project_root):

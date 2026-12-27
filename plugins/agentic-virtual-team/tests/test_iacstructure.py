@@ -274,6 +274,31 @@ def test_computed_secret_is_declared(iac, value):
     assert not any("Segreta1" in d.message for d in result[2])
 
 
+@pytest.mark.parametrize("text", [
+    'locals {\n  secrets = { db = "Segreta1" }\n}', 'locals {\n  api_keys = {\n    "mail" = "Segreta1"\n  }\n}',
+    'locals {\n  db_credentials = { user = "app", pin = "Segreta1" }\n}', 'locals {\n  credentials = ["Segreta1"]\n}',
+    'variable "tokens" {\n  default = { ci = { a = "Segreta1" } }\n}',
+    'locals {\n  secrets = [{ name = "X", value = "Segreta1" }]\n}'])
+def test_written_values_in_a_map_of_secrets_are_declared(iac, text):
+    _add(iac, DEV, text)
+    result = _check(iac)
+    assert (result[0], _codes(result, "warning")) == ("not_run", ["IAC_NOT_EVALUATED"])
+    assert not any("Segreta1" in d.message for d in result[2])
+
+
+@pytest.mark.parametrize("text", [
+    'locals {\n  secrets = { db = var.db, name = "ordini/db", mail_arn = "arn:x" }\n}',
+    'locals {\n  secrets = [{ name = "DB_PASSWORD", valueFrom = "arn:x" }]\n  credentials = file("chiave.json")\n}'])
+def test_references_in_a_map_of_secrets(iac, text):
+    _add(iac, DEV, text)
+    assert _check(iac)[2] == []
+
+
+def test_password_in_a_map_of_secrets_is_an_error(iac):
+    _add(iac, DEV, 'locals {\n  secrets = { db_password = "Segreta1" }\n}')
+    assert _codes(_check(iac)) == ["SECRET_LITERAL"]
+
+
 def test_tfvars_are_searched_for_secrets(iac):
     _add(iac, "ambienti/sviluppo/dev.tfvars", 'regione = "eu"\ndb_password = "Segreta1"')
     result = _check(iac)

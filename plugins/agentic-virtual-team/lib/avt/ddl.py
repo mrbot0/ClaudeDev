@@ -5,7 +5,7 @@ Lo schema è un dato non fidato e contiene solo definizioni: ogni istruzione fuo
 `_DEFINITION` è un errore e niente viene eseguito. Il testo si divide con le regole lessicali del motore
 scelto, perché ciò che per uno è una stringa per l'altro può essere un comando. SQLite gira in un
 processo figlio con tempo massimo (`ddlworker.py`); il contenitore di PostgreSQL non ha rete, ha tetti di
-memoria e CPU e vede solo una copia del file, in sola lettura."""
+memoria e CPU, il disco in sola lettura e vede solo una copia delle istruzioni."""
 
 import json
 import re
@@ -34,6 +34,7 @@ _POSTGRES = re.compile(r"(?P<skip>[ \t\r\n\f\v]+|--[^\n\r]*)|(?P<comment>/\*)"
                        rf"|(?P<dollar>\$(?P<tag>(?:{_ID}(?:{_ID}|[0-9])*)?)\$.*?(?P<d_end>\$(?P=tag)\$|\Z))"
                        r"""|(?P<text>'[^']*(?P<s_end>'|\Z)|"[^"]*(?P<q_end>"|\Z))"""
                        rf"|(?P<end>;)|(?P<word>{_ID}(?:{_ID}|[0-9$])*)|(?P<other>.)", re.S)
+_JOINED = re.compile(r"[A-Za-z0-9_$.\x80-\U0010ffff]")
 _COMMENT = re.compile(r"/\*|\*/")
 _TRIGGER = re.compile(r"CREATE TRIGGER\b")
 _TRANSACTION = re.compile(r"(BEGIN|COMMIT)(?: TRANSACTION)?(?: ;)?")
@@ -47,12 +48,15 @@ _DEFINITION = {
                            r"|DROP (?:TABLE|INDEX|(?:MATERIALIZED )?VIEW|TRIGGER|FUNCTION|POLICY|TYPE|DOMAIN|SEQUENCE|SCHEMA))\b"),
 }
 _IMAGE = re.compile(r"postgres:[\w.-]+")
-_PSQL_ERROR = re.compile(r"^psql:/ddl/schema\.sql:(\d+): (?:ERROR|FATAL|error):\s*(.*)$", re.M)
-# `$1` è il segno di fine: con `set -e` si stampa solo se psql è arrivato in fondo senza errori
-_SERVER = ("set -e; initdb -D /tmp/avt -U postgres -A trust -E UTF8 --locale=C >/dev/null; "
+_SERVER_ERROR = re.compile(r"^ERROR:\s+(.*)(?:\nLINE (\d+):)?", re.M)
+# Ogni istruzione arriva a psql con `-c`: va al server com'è, senza che psql cerchi i suoi comandi.
+# Dopo ognuna si stampa il segno `$1`: quanti segni, tante istruzioni riuscite.
+_SERVER = ("set -e; mark=$1; dir=$2; initdb -D /tmp/avt -U postgres -A trust -E UTF8 --locale=C >/dev/null; "
            "pg_ctl -D /tmp/avt -o \"-c listen_addresses='' -k /tmp\" -l /tmp/avt.log -w start >/dev/null; "
-           "psql -X -q -A -t -h /tmp -U postgres -v ON_ERROR_STOP=1 -f /ddl/schema.sql >/dev/null; "
-           "printf '%s\\n' \"$1\"")
+           "set --; for file in \"$dir\"/*.sql; do set -- \"$@\" -c \"$(cat \"$file\")\" -c \"SELECT '$mark'\"; done; "
+           "exec psql -X -q -A -t -h /tmp -U postgres -v ON_ERROR_STOP=1 \"$@\"")
+# limiti degli argomenti di un processo Linux: 128 KiB l'uno, con un margine sul totale
+_MAX_ARGUMENT, _MAX_ARGUMENTS, _MAX_STATEMENTS = 120_000, 500_000, 2_000
 
 _Outcome = tuple[str, dict, list[Detail]]
 
@@ -65,6 +69,8 @@ class _Unreadable(Exception):
 
 def _tokens(text: str, engine: str) -> Iterator[tuple[str, str, int, int, int]]:
     """(genere, testo, inizio, fine, riga) di ciò che non è spazio o commento."""
+    if "\x00" in text:
+        raise _Unreadable(text.count("\n", 0, text.index("\x00")) + 1, "Carattere NUL")
     pattern = _POSTGRES if engine == "postgres" else _SQLITE
     pos, line, last = 0, 1, ""
     while pos < len(text):
@@ -79,6 +85,8 @@ def _tokens(text: str, engine: str) -> Iterator[tuple[str, str, int, int, int]]:
                 kind = "skip"
             elif "" in (groups["e_end"], groups["d_end"], groups["s_end"], groups["q_end"]):
                 raise _Unreadable(line, "Stringa, nome o blocco $$ non chiuso")
+            elif kind in ("escaped", "dollar", "text") and _attached(text, pos):
+                raise _Unreadable(line, "Stringa attaccata a ciò che la precede: metti uno spazio")
             elif match.group() == "\\":  # \i, \!, \q: li esegue psql, non il database
                 raise _Unreadable(line, "Comando di psql (\\): in uno schema va solo SQL")
             elif last == "escaped" and match.group()[0] == "'":  # continua con le regole di E''
@@ -88,6 +96,14 @@ def _tokens(text: str, engine: str) -> Iterator[tuple[str, str, int, int, int]]:
             last = kind
         line += text.count("\n", pos, end)
         pos = end
+
+
+def _attached(text: str, pos: int) -> bool:
+    """La stringa che comincia a `pos` tocca una cifra, un punto o un nome: dopo `1E'` psql può leggere una
+    stringa diversa dalla nostra. Restano ammessi i prefissi `B`, `N` e `X` da soli."""
+    if text[pos] == "'" and pos and text[pos - 1] in "bBnNxX":
+        pos -= 1
+    return pos > 0 and bool(_JOINED.match(text[pos - 1]))
 
 
 def _comment_end(text: str, pos: int, line: int) -> int:
@@ -205,7 +221,12 @@ def _remove(name: str, folder: Path) -> list[Detail]:
                    f"docker ps -a --filter name={name}")]
 
 
-def _postgres(where: str, text: str) -> _Outcome:
+def _postgres(where: str, found: list[tuple[int, str, str]]) -> _Outcome:
+    sizes = [len(sql.encode("utf-8")) for _, sql, _ in found]
+    if max(sizes) > _MAX_ARGUMENT or sum(sizes) > _MAX_ARGUMENTS or len(sizes) > _MAX_STATEMENTS:
+        return "not_run", {"engine": "postgres"}, [Detail(
+            "INPUT_TOO_LARGE", "warning", f"Per PostgreSQL al massimo {_MAX_STATEMENTS} istruzioni, {_MAX_ARGUMENT} byte "
+            f"l'una e {_MAX_ARGUMENTS} in tutto: dividi lo schema", where)]
     with tempfile.TemporaryDirectory(prefix="avt-ddl-") as tmp:
         folder = Path(tmp)
         info = tools.run(["docker", "info", "--format", "{{.ServerVersion}}"], folder, 30.0)
@@ -216,29 +237,33 @@ def _postgres(where: str, text: str) -> _Outcome:
         image = next((i for i in listed.stdout.split() if _IMAGE.fullmatch(i) and listed.returncode == 0), None)
         if image is None:
             return _unavailable("nessuna immagine «postgres» sulla macchina (lo script non la scarica)")
-        copy = folder / "schema.sql"
-        copy.write_text(f"{text}\n;\n", encoding="utf-8", newline="\n")
+        for number, (_, sql, _) in enumerate(found):
+            copy = folder / f"{number:05d}.sql"
+            copy.write_text(sql, encoding="utf-8", newline="")
+            copy.chmod(0o644)
         folder.chmod(0o755)  # nel contenitore legge l'utente postgres
-        copy.chmod(0o644)
         name, mark = f"avt-ddl-{secrets.token_hex(6)}", f"avt-{secrets.token_hex(16)}"
         try:
             run = tools.run(["docker", "run", "--rm", "--name", name, "--pull", "never", "--network", "none",
                              "--memory", "512m", "--memory-swap", "512m", "--cpus", "1", "--pids-limit", "200",
                              "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "postgres",
+                             "--read-only", "--tmpfs", "/tmp:rw,size=256m,mode=1777",
                              "--volume", f"{folder.as_posix()}:/ddl:ro", "--entrypoint", "sh", image, "-c",
-                             _SERVER, "sh", mark], folder, DOCKER_TIMEOUT_S)
+                             _SERVER, "sh", mark, "/ddl"], folder, DOCKER_TIMEOUT_S)
         finally:
             left = _remove(name, folder)
     extra = {"engine": image}
-    failure = _PSQL_ERROR.search(run.stderr)
     if run.timed_out:
         return "error", extra, [Detail("TOOL_TIMEOUT", "error", f"Oltre {DOCKER_TIMEOUT_S:g} secondi",
                                        where), *left]
-    if run.returncode == 3 and failure:  # psql: errore nel file, con ON_ERROR_STOP
-        status, extra, details = _failed(where, [(int(failure.group(1)), failure.group(2))], extra)
+    done = run.stdout.split().count(mark)
+    failure = _SERVER_ERROR.search(run.stderr)
+    if run.returncode == 1 and failure and done < len(found):
+        line = found[done][0] + int(failure.group(2) or 1) - 1
+        status, extra, details = _failed(where, [(line, failure.group(1))], extra)
         return status, extra, details + left
-    if run.returncode != 0 or mark not in run.stdout.split():
-        reason = run.stderr.strip() or "il contenitore non è arrivato in fondo al file"
+    if run.returncode != 0 or done != len(found):
+        reason = run.stderr.strip() or "il contenitore non ha eseguito tutte le istruzioni"
         return "error", extra, [Detail("TOOL_ERROR", "error", clip(redact(reason)), where), *left]
     return "pass", extra, left
 
@@ -251,4 +276,4 @@ def check(root: Path, arg: str, engine: str) -> _Outcome:
         return _failed(where, errors, {"engine": engine})
     if all(_TRANSACTION.fullmatch(head) for _, _, head in found):
         return "not_run", {"engine": engine}, [Detail("NO_SQL_STATEMENTS", "warning", "Nessuna definizione", where)]
-    return _postgres(where, text) if engine == "postgres" else _sqlite(where, found)
+    return _postgres(where, found) if engine == "postgres" else _sqlite(where, found)
