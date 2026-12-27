@@ -128,8 +128,8 @@ def test_total_deadline_shared_by_all_tools(project_root):
     _project(project_root, {"python": [{"name": "s1", "command": SLOW},
                                        {"name": "s2", "command": SLOW}]})
     t0 = time.monotonic()
-    status, details, results = run_level1(project_root, [_py(project_root)], timeout_s=1.5)
-    assert time.monotonic() - t0 < 2.7  # per-tool timeouts would need >= 3 s
+    status, details, results = run_level1(project_root, [_py(project_root)], timeout_s=4)
+    assert time.monotonic() - t0 < 7.5  # per-tool timeouts would need >= 8 s
     assert status == Status.ERROR and len(results) == 2
     assert all(r["output"] == "TOOL_TIMEOUT" for r in results)
     assert [d.code for d in details] == ["TOOL_TIMEOUT", "TOOL_TIMEOUT"]

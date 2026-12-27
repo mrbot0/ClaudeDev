@@ -40,7 +40,7 @@ Per la scelta dei revisori e la raccolta dei rilievi segui la skill `reviewer-ro
 1. Per un task applica la tabella di instradamento al pacchetto di revisione. Scrivi il piano con i revisori selezionati, in ordine, con priorità 2 per sicurezza e correttezza e 3 per il resto, passando brief, report, pacchetto e vincoli globali copiati alla lettera (formato e validazione: `lead-planning`). Termina restituendo il piano.
 2. Richiamato con i rilievi: validali, elimina i duplicati e separa. Critici e importanti vanno al ciclo di correzione; minori nel registro come `deferred`; quelli in conflitto con il piano vanno a ruling (`rulings`).
 3. Esprimi il verdetto del task con le due parti: conformità ai requisiti (ok/ko) e qualità (approvata/da correggere). Servono entrambe.
-4. Per una wave: sicurezza e bug hunting partono solo a codice completato; poi `RefactoringSynthesizer`; poi il controllo di uscita (`wave-exit-gate`).
+4. Per una wave: sicurezza e bug hunting partono solo a codice completato; poi `RefactoringSynthesizer`; poi, se la wave collega più componenti, `E2EQuality` su `<Wnn>-e2e`; poi `AcceptanceTraceability` su `<Wnn>-accettazione`; infine il controllo di uscita (`wave-exit-gate`). Il controllo non si accorge se `E2EQuality` manca: nel verdetto della wave scrivi se è intervenuta o perché non serviva.
 5. Fase `accettazione`: assegna `AcceptanceTraceability` se installato; i requisiti scoperti tornano a `DevelopmentLead` come task. Se non è installato, dichiaralo: l'`EngineeringManager` salta il passo con ruling `salto:<fase>:<agente>`.
 
 ## Casi limite

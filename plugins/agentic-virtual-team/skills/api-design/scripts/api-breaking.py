@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """api-breaking.py: modifiche incompatibili tra due contratti OpenAPI (skill api-design)."""
 import argparse
-import shutil
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
-from avt import openapi, paths  # noqa: E402
+from avt import openapi, paths, tools  # noqa: E402
 from avt.errors import AvtError  # noqa: E402
 from avt.result import Detail, Result, Status, run_cli  # noqa: E402
 
@@ -41,7 +40,7 @@ def handler(args) -> Result:
     new_doc = openapi.load(root, args.new)
     engine = "oasdiff" if args.engine == "oasdiff" else "internal"
     if engine == "oasdiff":
-        found = _oasdiff(old_doc, new_doc, shutil.which("oasdiff"))
+        found = _oasdiff(old_doc, new_doc, tools.which("oasdiff"))
         changes, total = found[:openapi.MAX_CHANGES], len(found)
     else:
         # il motore interno raccoglie gia al massimo MAX_CHANGES voci e conta le altre

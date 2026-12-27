@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,68 @@ NUCLEUS_AGENTS: list[str] = [
     "testing-regression",
     "security-sast",
     "refactoring-synthesizer",
+    # fase 2A
+    "acceptance-traceability",
+    "api-engineer",
+    "cloud-platform-engineer",
+    "data-engineer",
+    "dependency-manager",
+    "dev-environment",
+    "dynamic-security-testing",
+    "e2e-quality",
+    "integration-engineer",
+    "mobile-engineer",
+    "security-engineer",
+    "test-data",
+    # fase 2B
+    "accessibility-ux",
+    "architecture-design-pattern",
+    "cicd-release",
+    "compliance-regulatory",
+    "data-encoding-format",
+    "database-optimizer",
+    "debugging-rca",
+    "doc-api-contract",
+    "git-branch-conflict",
+    "induction-algorithmic",
+    "integration-dependencies",
+    "knowledge-security",
+    "language-interoperability",
+    "legacy-modernization",
+    "localization",
+    "performance-profiling",
+    "pr-git-ops",
+    "resource-concurrency",
+    # fase 2C
+    "domain-modeling",
+    "feature-research",
+    "iac-architect",
+    "knowledge-curator",
+    "mail-archive-analyst",
+    "oversight-monitor",
+    "prototyping",
+    "risk-register",
+    "technology-advisor",
+    "threat-modeling",
+    "ux-design",
+    # fase 2D
+    "ci-pipeline-engineer",
+    "cloud-cost-finops",
+    "container-orchestration",
+    "delivery-lead",
+    "deployment-orchestrator",
+    "incident-response",
+    "infrastructure-provisioning",
+    "observability-sre",
+    "supply-chain-security",
+    "support-triage",
+    "technical-writer",
+    # fase 2E
+    "porting-lead",
+    "code-porting",
+    "platform-porting",
+    "database-porting",
+    "port-equivalence-verifier",
 ]
 NUCLEUS_SKILLS: list[str] = [
     "deterministic-checks",
@@ -80,9 +143,72 @@ NUCLEUS_SKILLS: list[str] = [
     "regression-testing",
     "review-security-sast",
     "patch-synthesis",
+    # fase 2A
+    "acceptance-traceability",
+    "api-engineering",
+    "cloud-platform",
+    "data-engineering",
+    "dependency-management",
+    "dev-environment",
+    "dynamic-security-testing",
+    "e2e-integration-testing",
+    "integration-engineering",
+    "mobile-engineering",
+    "security-engineering",
+    "test-data",
+    # fase 2B
+    "branch-conflicts",
+    "doc-api-sync",
+    "pr-gitops",
+    "review-accessibility",
+    "review-algorithms",
+    "review-architecture",
+    "review-cicd",
+    "review-compliance",
+    "review-concurrency",
+    "review-data-encoding",
+    "review-database",
+    "review-integrations",
+    "review-interop",
+    "review-known-vulnerabilities",
+    "review-legacy",
+    "review-localization",
+    "review-performance",
+    "root-cause-analysis",
+    # fase 2C
+    "domain-modeling",
+    "external-knowledge",
+    "feature-research",
+    "frontend-libraries",
+    "iac-architecture",
+    "mail-analysis",
+    "oversight",
+    "prototyping",
+    "risk-register",
+    "technology-advisory",
+    "threat-modeling",
+    "ux-design",
+    # fase 2D
+    "ci-pipeline",
+    "containers-k8s",
+    "deployment-strategy",
+    "finops",
+    "incident-response",
+    "infrastructure-as-code",
+    "observability-sre",
+    "release-gate",
+    "supply-chain",
+    "support-triage",
+    "technical-writing",
+    # fase 2E
+    "code-porting",
+    "database-porting",
+    "platform-porting",
+    "port-equivalence",
+    "porting-plan",
 ]
-FULL = ["new-project", "feature", "fix", "review", "ingest-docs", "status", "resume"]
-STUBS = ["port", "release", "mail", "studio", "business", "browser", "calibrate", "local-mode"]
+FULL = ["new-project", "feature", "fix", "review", "release", "port", "ingest-docs", "mail", "status", "resume"]
+STUBS = ["studio", "business", "browser", "calibrate", "local-mode"]
 COMMANDS = FULL + STUBS
 
 AGENT_FILES = sorted((PLUGIN_ROOT / "agents").glob("*.md"))
@@ -102,6 +228,17 @@ def test_skill(path):
 
 def test_agents_match_expected():
     assert {p.stem for p in AGENT_FILES} == set(NUCLEUS_AGENTS)
+
+
+@pytest.mark.parametrize("path", sorted((PLUGIN_ROOT / "skills/orchestrate-flow/references/flows").glob("*.md")),
+                         ids=lambda p: p.stem)
+def test_flow_pages_mark_missing_agents(path):
+    """Il manager salta solo gli agenti segnati "(non nel nucleo)": il segno deve dire il vero."""
+    installed = {p.stem.replace("-", "") for p in AGENT_FILES}
+    text = path.read_text(encoding="utf-8")
+    wrong = [name for name, mark in re.findall(r"`([A-Z][A-Za-z]+)`(,? ?\(?non nel nucleo)?", text)
+             if (name.lower() in installed) == bool(mark)]
+    assert wrong == []
 
 
 def test_skills_match_expected():
@@ -135,7 +272,7 @@ def test_stub_commands(name):
     assert meta.get("disable-model-invocation") is True and "non è ancora disponibile" in body
 
 
-@pytest.mark.parametrize("name", [n for n in FULL if n != "status"])
+@pytest.mark.parametrize("name", [n for n in FULL if n not in ("status", "mail")])
 def test_flow_commands_load_manager_skills(name):
     _, body = pc.parse_frontmatter(PLUGIN_ROOT / "skills" / name / "SKILL.md")
     for s in ("team-protocol", "orchestrate-flow", "team-scheduler"):

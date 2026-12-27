@@ -2,7 +2,9 @@ import pytest
 import yaml
 
 from avt.agents import SECURITY
-from avt.config import load_models, load_parameters, load_project, load_yaml
+from avt.config import (
+    load_models, load_parameters, load_project, load_yaml, migration_commands, tool_versions,
+)
 from avt.errors import AvtError
 
 
@@ -179,4 +181,52 @@ def test_load_yaml_hostile_is_config_invalid(tmp_path, data):
     p.write_bytes(data)
     with pytest.raises(AvtError) as exc:
         load_yaml(p)
+    assert exc.value.code == "CONFIG_INVALID"
+
+
+def test_migration_commands():
+    assert migration_commands({}) is None
+    assert migration_commands({"checks": None}) is None
+    assert migration_commands({"checks": {"level3": []}}) is None
+    assert migration_commands({"checks": {"migrations": {}}}) is None
+    commands = {"apply": ["alembic", "upgrade", "head"], "rollback": ["alembic", "downgrade", "-1"]}
+    out = migration_commands({"checks": {"migrations": commands}})
+    assert out == commands and out["apply"] is not commands["apply"]
+
+
+@pytest.mark.parametrize("value", [
+    "alembic upgrade head", ["alembic"], {"apply": ["a"]}, {"rollback": ["a"]},
+    {"apply": ["a"], "rollback": []}, {"apply": "a b", "rollback": ["a"]},
+    {"apply": ["a", 1], "rollback": ["a"]}, {"apply": ["a", ""], "rollback": ["a"]},
+    {"apply": ["a\x00"], "rollback": ["a"]}, {"apply": [["a"]], "rollback": ["a"]},
+    {"apply": ["a"], "rollback": ["a"], "rolback": ["a"]},
+])
+def test_migration_commands_invalid(value):
+    with pytest.raises(AvtError) as exc:
+        migration_commands({"checks": {"migrations": value}})
+    assert exc.value.code == "CONFIG_INVALID" and "checks.migrations" in exc.value.message
+
+
+def test_tool_versions():
+    assert tool_versions({}) == {}
+    assert tool_versions({"environment": None}) == {}
+    assert tool_versions({"environment": {"versions": None}}) == {}
+    assert tool_versions({"environment": {"versions": {"python": "3.10", "node": 22}}}) == {
+        "python": "3.10", "node": "22"}
+
+
+@pytest.mark.parametrize("value", [
+    ["python"], {"python": 3.10}, {"python": True}, {"python": None}, {"python": ""},
+    {"python": "3.12\n"}, {"python": "x" * 65}, {"../python": "3"}, {"-c": "3"}, {3: "3"},
+    {"python": 10 ** 31}, {"python": 10 ** 5000}, {"python": -3},
+], ids=range(13))
+def test_tool_versions_invalid(value):
+    with pytest.raises(AvtError) as exc:
+        tool_versions({"environment": {"versions": value}})
+    assert exc.value.code == "CONFIG_INVALID" and "environment.versions" in exc.value.message
+
+
+def test_tool_versions_environment_not_a_map():
+    with pytest.raises(AvtError) as exc:
+        tool_versions({"environment": ["versions"]})
     assert exc.value.code == "CONFIG_INVALID"

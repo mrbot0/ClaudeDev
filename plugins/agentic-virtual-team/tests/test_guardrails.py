@@ -347,3 +347,12 @@ def test_fifo_argument(project_root, run_script):
         code, out = run_script(*args)
         assert code == 1 and out["status"] == "fail"
         assert out["details"][0]["code"] == "INPUT_UNREADABLE"
+
+
+def test_guardrail_script_uses_the_active_profile(run_script, project_root, local_parameter):
+    _write(project_root, "a.diff", _diff("a.py", [f"class A{i}Base(ABC):" for i in range(2)]))
+    code, out = run_script(GUARD, "check", "--diff", "a.diff")
+    assert code == 0, out
+    local_parameter("guardrails.max_new_abstractions", 1)
+    code, out = run_script(GUARD, "check", "--diff", "a.diff")
+    assert code == 1 and out["details"][0]["code"] == "TOO_MANY_ABSTRACTIONS"

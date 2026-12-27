@@ -6,9 +6,24 @@ import time
 import traceback
 from dataclasses import asdict, dataclass, field
 from enum import Enum
+from pathlib import Path
 from typing import Callable
 
 from .errors import AvtError
+from .redact import redact
+
+
+def print_crash(exc: BaseException) -> None:
+    """Dove è nato un errore imprevisto, su stderr: tipo e posizioni nel codice. Non il messaggio, che
+    può contenere il testo di un file letto."""
+    seen: BaseException | None = exc
+    for _ in range(10):
+        if seen is None:
+            return
+        print(type(seen).__name__, file=sys.stderr)
+        for frame in traceback.extract_tb(seen.__traceback__)[-20:]:
+            print(f"  {Path(frame.filename).name}:{frame.lineno} {frame.name}", file=sys.stderr)
+        seen = seen.__cause__ or seen.__context__
 
 
 class Status(str, Enum):
@@ -64,7 +79,7 @@ def _emit(result: Result) -> None:
     data = json.dumps(result.to_dict(), ensure_ascii=False, default=str)
     out = sys.stdout
     try:
-        out.buffer.write((data + "\n").encode("utf-8"))
+        out.buffer.write((data + "\n").encode("utf-8", "replace"))  # un surrogato isolato -> ?
         out.buffer.flush()
     except AttributeError:  # stdout senza buffer binario (es. cattura dei test)
         out.write(data + "\n")
@@ -105,9 +120,9 @@ def run_cli(tool: str, version: str, parser: argparse.ArgumentParser,
                 status = Status.ERROR
             result = _error_result(tool, version, e.code, e.message, status)
         except Exception as e:  # noqa: BLE001
-            traceback.print_exc(file=sys.stderr)
+            print_crash(e)
             result = _error_result(tool, version, "INTERNAL_ERROR",
-                                   f"errore interno: {type(e).__name__}: {e}")
+                                   f"errore interno: {type(e).__name__}: {redact(str(e)[:4000])[:300]}")
     finally:
         parser.error = original_error  # type: ignore[method-assign]
     result.duration_ms = int((time.perf_counter() - start) * 1000)

@@ -45,20 +45,22 @@ Uscita: `by_agent`, `by_model` e `tasks` (task con evento `start` nel periodo). 
 | `escalation_rate` | task con almeno un `escalate` / task iniziati |
 | `duration_s` | media, sui task completati, dei secondi tra il primo `start` e il primo `complete` |
 | `tokens`, `tokens_per_task` | token di `budget.json` (stesso periodo) e token / task iniziati |
-| `escaped` | difetti di `stato/difetti-attribuiti.json` attribuiti all'agente (tra i `reviewers`, o campo `agent`) o, per modello, al modello del task dello sviluppatore |
+| `escaped` | difetti di `stato/difetti-attribuiti.json` attribuiti all'agente (è il `developer` o uno dei `reviewers`; nelle voci scritte a mano vale anche `agent`) o, per modello, al modello del task dello sviluppatore |
 | `findings`, `false_positive_rate` | solo per agente: rilievi del revisore e (rilievi `rejected` + `parked` con "errore del revisore" nella `resolution`) / rilievi del revisore |
 
 Denominatore zero: `first_pass`, `avg_fix_rounds`, `escalation_rate`, `duration_s` e `tokens_per_task` valgono `null` (nessun dato, non zero); `false_positive_rate` vale `0.0` se il revisore non ha rilievi. Un `null` significa "non misurabile": non trattarlo come 0.
 
-`NO_ESCAPE_DATA` (`warning`): manca `stato/difetti-attribuiti.json`, quindi `escaped` vale 0 senza che il dato sia stato misurato. Il file è una lista di attribuzioni nella forma dell'uscita di `attribute-escapes.py` (`[{"defect", "task", "developer", "reviewers"}]`, oppure `{"attributions": [...]}`); lo scrive il manager o l'agente a mano. Un file non leggibile dà `fail` con `INPUT_INVALID`. `MSEL_NOT_FOUND` (`warning`): un `start` cita una scelta del modello che non esiste.
+`NO_ESCAPE_DATA` (`warning`): manca `stato/difetti-attribuiti.json`, quindi `escaped` vale 0 senza che il dato sia stato misurato. Il file è una lista di attribuzioni nella forma dell'uscita di `attribute-escapes.py` (`[{"defect", "task", "developer", "reviewers"}]`, oppure `{"attributions": [...]}`); lo scrive `attribute-escapes.py --record`. Un file non leggibile dà `fail` con `INPUT_INVALID`. `MSEL_NOT_FOUND` (`warning`): un `start` cita una scelta del modello che non esiste.
 
 ## Attribuire i difetti sfuggiti
 
 Un difetto sfuggito va attribuito all'agente che avrebbe dovuto vederlo, incrociando tipo di file, tabella dei revisori e revisioni effettuate. Parti da un file JSON con i difetti, una lista di `{"id", "description", "found_in", "files": [...]}` (`files` sono percorsi relativi alla radice del progetto). File assente o JSON non valido: `fail` con `INPUT_INVALID`. Per ogni difetto lo script prende il task più recente nei registri il cui `start` ha tra i `files=` uno dei file del difetto (lo sviluppatore) e applica la tabella dei revisori a quei file. Uscita: `attributions: [{"defect", "task", "developer", "reviewers"}]`.
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/skills/team-evaluation/scripts/attribute-escapes.py" --root "${CLAUDE_PROJECT_DIR}" --defects <difetti.json>
+python "${CLAUDE_PLUGIN_ROOT}/skills/team-evaluation/scripts/attribute-escapes.py" --root "${CLAUDE_PROJECT_DIR}" --defects <difetti.json> --record
 ```
+
+Con `--record` le attribuzioni si registrano in `stato/difetti-attribuiti.json` (campo `recorded` dell'uscita), da cui le legge `metrics.py`: un difetto già registrato si sostituisce, gli altri restano. Senza `--record` lo script non scrive nulla. Registra prima di calcolare le metriche.
 
 Regole di attribuzione:
 
@@ -87,6 +89,6 @@ Non hai lo strumento `Write`: scrivi solo tramite gli script. Il report finale l
 | Script | Comando | Cosa fa | Codici |
 |---|---|---|---|
 | `metrics.py` | `[--wave W] [--flow F]` | calcola le metriche dai registri, dai rilievi e dal budget | `NO_ESCAPE_DATA`, `FLOW_MISMATCH`, `INPUT_INVALID`, `MSEL_NOT_FOUND` |
-| `attribute-escapes.py` | `--defects F` | attribuisce i difetti sfuggiti | `UNATTRIBUTED` (difetto senza agente responsabile chiaro), `INPUT_INVALID` |
+| `attribute-escapes.py` | `--defects F [--record]` | attribuisce i difetti sfuggiti e, con `--record`, li registra per `metrics.py` | `UNATTRIBUTED` (difetto senza agente responsabile chiaro), `INPUT_INVALID` |
 
 Se uno script restituisce `not_run`, dichiara nel report quali metriche non sono state calcolate: non è mai un successo.

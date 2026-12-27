@@ -15,7 +15,7 @@ Quando si esegue una wave: dall'assegnazione dei task fino alla sequenza post-co
 
 ## 1. Un agente nuovo per task
 
-Ogni task va a un agente nuovo, mai con la cronologia di altri task nel prompt. Il prompt di lancio contiene solo: ID del task, `model` e `model_selection` restituiti da `scheduler.py start`, sha base (HEAD al lancio, da `git rev-parse HEAD`), versione del contesto, brief del task, interfacce, vincoli globali della wave e percorso della fetta di contesto. Estrai il brief:
+Ogni task va a un agente nuovo, mai con la cronologia di altri task nel prompt. Il prompt di lancio contiene solo: ID del task, `model` e `model_selection` restituiti da `scheduler.py start`, sha base (HEAD al lancio, da `git rev-parse HEAD`), versione del contesto, brief del task, interfacce, vincoli globali della wave, convenzioni del progetto riportate da `BestPracticeIdiomatic` nel `summary` e percorso della fetta di contesto. Estrai il brief:
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/wave-execution/scripts/task-brief.py" --root "${CLAUDE_PROJECT_DIR}" <file-wave> <task>

@@ -10,16 +10,18 @@ from avt.result import Detail
 LEAD_GROUPS: dict[str, frozenset[str]] = {
     "ProductLead": frozenset({"prodotto", "business"}),
     "ArchitectureLead": frozenset({"architettura"}),
-    "DevelopmentLead": frozenset({"sviluppo", "specialisti"}),
+    "DevelopmentLead": frozenset({"sviluppo", "specialisti", "porting"}),
     "QualityLead": frozenset({"qualita"}),
     "DeliveryLead": frozenset({"rilascio"}),
     "PortingLead": frozenset({"porting"}),
 }
 SHARED_GROUPS = frozenset({"pool", "contesto", "browser", "studio"})
 LEAD_EXTRA: dict[str, frozenset[str]] = {
-    "ArchitectureLead": frozenset({"CloudPlatformEngineer"}),
-    "QualityLead": frozenset({"TechnicalWriter"}),
-    "DeliveryLead": frozenset({"PlaywrightTest", "OnPremInfrastructure"}),
+    "ArchitectureLead": frozenset({"CloudPlatformEngineer", "CloudCostFinOps"}),
+    "DevelopmentLead": frozenset({"CIPipelineEngineer", "ContainerOrchestration", "InfrastructureProvisioning"}),
+    "QualityLead": frozenset({"TechnicalWriter", "SupplyChainSecurity"}),
+    "PortingLead": frozenset({"WavePlanner"}),
+    "DeliveryLead": frozenset({"PlaywrightTest", "DynamicSecurityTesting", "OnPremInfrastructure"}),
 }
 PROTECTED_TASK_TYPES = frozenset({"design", "final_review"})
 _NEVER_ASSIGNED_GROUPS = frozenset({"manager", "supervisione"})
@@ -101,6 +103,41 @@ def _reachable(graph: dict[str, list[str]], start: str) -> set[str]:
     return seen
 
 
+def _phase_order(rows: list[dict], phase: str) -> list[Detail]:
+    """Assegnazioni con l'ID della fase: l'ordine lo dà `step` (stesso numero = in parallelo) o, se
+    nessuna ce l'ha, quello dell'elenco."""
+    out, steps, pairs = [], {}, set()
+    with_step = [a for a in rows if a.get("step") is not None]
+    if with_step and len(with_step) != len(rows):
+        out.append(_err("PLAN_INVALID", "'step' va su tutte le assegnazioni della fase o su nessuna", phase))
+    for a in rows:
+        step, agent = a.get("step"), a.get("agent")
+        if a.get("depends_on"):
+            out.append(_err("PLAN_INVALID", f"{agent}: tra agenti della stessa fase l'ordine si scrive "
+                            "con 'step', non con 'depends_on'", phase))
+        if step is None:
+            key = (agent, str(a.get("done_when")))
+            if key in pairs:
+                out.append(_err("PLAN_INVALID", f"Assegnazione ripetuta: {agent} con lo stesso "
+                                "done_when", phase))
+            pairs.add(key)
+            continue
+        if not isinstance(step, int) or isinstance(step, bool) or step < 1:
+            out.append(_err("PLAN_INVALID", f"{agent}: 'step' deve essere un intero da 1 in su", phase))
+            continue
+        agents, owner = steps.setdefault(step, (set(), {}))
+        if agent in agents:
+            out.append(_err("PLAN_INVALID", f"{agent} compare due volte nel passo {step}", phase))
+        agents.add(agent)
+        files = a["files"] if isinstance(a.get("files"), list) else []
+        for name in dict.fromkeys(map(str, files)):
+            other = owner.setdefault(name, agent)
+            if other != agent:
+                out.append(_err("FILE_OVERLAP_PARALLEL",
+                                f"{other} e {agent} toccano {name} nello stesso passo {step}", phase))
+    return out
+
+
 def validate(root: Path, plan: dict, lead: str) -> list[Detail]:
     details: list[Detail] = []
     if plan.get("lead") != lead:
@@ -117,6 +154,7 @@ def validate(root: Path, plan: dict, lead: str) -> list[Detail]:
     wave = None
     wave_failed = False
     seen: set[str] = set()
+    phase, phase_rows = plan.get("phase"), []
     for i, a in enumerate(assignments):
         if not isinstance(a, dict):
             details.append(_err("PLAN_INVALID", f"assignments[{i}] non è una mappa", None))
@@ -137,7 +175,10 @@ def validate(root: Path, plan: dict, lead: str) -> list[Detail]:
             details.append(_err("PLAN_INVALID", f"Campi mancanti: {', '.join(missing)}", where))
         if not a.get("done_when"):
             details.append(_err("MISSING_DONE_WHEN", "done_when assente o vuoto", where))
-        if task:
+        shared = bool(task) and task == phase  # gli agenti di una fase ne condividono l'ID
+        if shared:
+            phase_rows.append(a)
+        elif task:
             if task in seen:
                 details.append(_err("PLAN_INVALID", f"ID di task ripetuto: {task}", where))
             seen.add(task)
@@ -157,7 +198,7 @@ def validate(root: Path, plan: dict, lead: str) -> list[Detail]:
             elif ttype and not task_type_allowed(models, agent, str(ttype)):
                 details.append(_err("TASK_TYPE_NOT_ALLOWED",
                                     f"Tipo di compito {ttype!r} non ammesso per {agent}", where))
-        if not task:
+        if not task or shared:
             continue
         if isinstance(a.get("files"), list):
             files_by_task[task] = [str(f) for f in a["files"]]
@@ -173,6 +214,7 @@ def validate(root: Path, plan: dict, lead: str) -> list[Detail]:
                 details.extend(_err("PLAN_INVALID", f"Task {task} nel file di wave: {problem}", task)
                                for problem in wave.tasks[task].problems)
 
+    details.extend(_phase_order(phase_rows, phase))
     for comp in _cycles(graph):
         details.append(_err("DEPENDENCY_CYCLE", f"Ciclo di dipendenze: {' -> '.join(comp)}",
                             comp[0]))

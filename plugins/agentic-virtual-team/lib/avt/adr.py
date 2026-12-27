@@ -1,15 +1,15 @@
-"""ADR (decisioni di architettura): creazione, elenco e sostituzione (H11)."""
+"""ADR (decisioni di architettura): creazione, elenco, attivazione e sostituzione (H11)."""
 
 import re
 from pathlib import Path
 
-from avt import clock, links
-from avt.entries import EntryTooLarge, read_entry, render_entry, validate_entry, write_entry
+from avt import approvals, clock, links
+from avt.entries import fits, read_entry, too_many_nodes, validate_entry, write_entry
 from avt.errors import AvtError
 from avt.ids import ID_PATTERN, next_id
 from avt.locking import atomic_write_text, file_lock
 from avt.paths import area_path
-from avt.options import MAX_NODES, count_nodes
+from avt.options import MAX_NODES
 from avt.requirements import MAX_INPUT_BYTES
 from avt.result import Detail
 from avt.text import clip
@@ -171,12 +171,43 @@ def _load(folder: Path, adr_id: str) -> tuple[Path, dict, str]:
         meta, body = read_entry(path)
     except (AvtError, UnicodeError) as exc:
         raise AvtError("ADR_UNREADABLE", f"ADR illeggibile: {adr_id} ({exc})") from None
-    if count_nodes(meta, MAX_NODES) > MAX_NODES:
+    if too_many_nodes(meta):
         raise AvtError("ADR_UNREADABLE",
                        f"Il frontmatter di {adr_id}.md supera {MAX_NODES} nodi (alias a cascata?)")
     if meta.get("id") != adr_id:
         raise AvtError("ADR_UNREADABLE", f"L'id nel frontmatter di {adr_id}.md non coincide")
     return path, meta, body
+
+
+def _check_writable(meta: dict, body: str, root: Path) -> None:
+    """La voce riscritta è valida e non supera `MAX_INPUT_BYTES`; altrimenti nessuna scrittura."""
+    problems = validate_entry(meta, root)
+    if problems:
+        raise AvtError("ADR_UNREADABLE", problems[0].message)
+    if not fits(meta, body, MAX_INPUT_BYTES):
+        raise AvtError("INPUT_TOO_LARGE",
+                       f"La voce riscritta supera {MAX_INPUT_BYTES} byte: nessun file modificato",
+                       "fail")
+
+
+def activate(root: Path, adr_id: str, approval_id: str) -> None:
+    """`adr_id` passa da `proposed` ad `active`, con l'approvazione dell'utente in `user_approved`."""
+    check_id(adr_id)
+    folder = area_path(root, "adr")
+    if not folder.is_dir():
+        raise AvtError("ADR_NOT_FOUND", f"ADR inesistente: {adr_id}", "fail")
+    with file_lock(folder / ".adr"):
+        path, meta, body = _load(folder, adr_id)
+        status = meta.get("status")
+        if status == "superseded":
+            raise AvtError("ADR_ALREADY_SUPERSEDED", f"{adr_id} è già sostituito.", "fail")
+        if status != "proposed":
+            raise AvtError("ADR_ACTIVE_IMMUTABLE",
+                           f"{adr_id} è {clip(status)!r}: si attiva solo un ADR proposed.", "fail")
+        approvals.require_approved(root, approval_id)
+        updated = {**meta, "status": "active", "user_approved": approval_id}
+        _check_writable(updated, body, root)
+        write_entry(path, updated, body)
 
 
 def supersede(root: Path, old: str, new: str) -> None:
@@ -203,18 +234,8 @@ def supersede(root: Path, old: str, new: str) -> None:
         old_updated = {**old_meta, "status": "superseded", "superseded_by": new}
         new_updated = {**new_meta,
                        "supersedes": [*(previous or []), *([] if old in (previous or []) else [old])]}
-        for meta in (old_updated, new_updated):
-            problems = validate_entry(meta, root)
-            if problems:
-                raise AvtError("ADR_UNREADABLE", problems[0].message)
-        try:
-            for meta, body in ((old_updated, old_body), (new_updated, new_body)):
-                if len(render_entry(meta, body, MAX_INPUT_BYTES).encode("utf-8")) > MAX_INPUT_BYTES:
-                    raise EntryTooLarge
-        except EntryTooLarge:
-            raise AvtError("INPUT_TOO_LARGE",
-                           f"La voce riscritta supera {MAX_INPUT_BYTES} byte: nessun file modificato",
-                           "fail") from None
+        _check_writable(old_updated, old_body, root)
+        _check_writable(new_updated, new_body, root)
         original = old_path.read_text(encoding="utf-8")
         write_entry(old_path, old_updated, old_body)
         try:

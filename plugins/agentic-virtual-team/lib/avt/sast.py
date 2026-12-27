@@ -18,6 +18,7 @@ from pathlib import Path
 from avt import config, diffs, guardrails, paths, practice_rules, practices, tools
 from avt.errors import AvtError
 from avt.links import is_link, is_link_info
+from avt.redact import redact
 from avt.result import Detail
 from avt.text import MAX_DETAILS, cap_details, clip
 
@@ -349,7 +350,7 @@ def _fault(run: tools.ToolRun, tool: str, timeout_s: float):
 
 
 def _tool_error(message: str, code: str = "TOOL_ERROR"):
-    return "error", [Detail(code, "error", clip(message))], []
+    return "error", [Detail(code, "error", clip(redact(message)))], []
 
 
 def _rel_of(raw, work: Path) -> str:
@@ -424,7 +425,7 @@ def _semgrep_result(run: tools.ToolRun, work: Path, timeout_s: float, counts: di
     found = _Findings()
     for item in results:
         if not isinstance(item, dict):
-            continue
+            return _tool_error("uscita di semgrep con un risultato malformato")
         extra = item.get("extra") if isinstance(item.get("extra"), dict) else {}
         start = item.get("start") if isinstance(item.get("start"), dict) else {}
         severity = SEMGREP_SEVERITY.get(str(extra.get("severity", "")).upper(), "minor")
@@ -438,11 +439,16 @@ def _semgrep_result(run: tools.ToolRun, work: Path, timeout_s: float, counts: di
             continue
         serious += 1
         first = error if first is None else first
+    if run.returncode == 1 and not found.total and not serious:
+        return _tool_error(f"semgrep uscito con 1 senza risultati: {detail}")
+    scanned = data["paths"].get("scanned") if isinstance(data.get("paths"), dict) else None
+    # per chi confronta i file letti con quelli copiati (`resilience`)
+    counts["paths"] = {_rel_of(p, work) for p in scanned} if isinstance(scanned, list) else set()
     details = found.result()
     if serious:
         text = first.get("message") if isinstance(first, dict) else first
         details.append(Detail("TOOL_ERROR", "error",
-                              f"semgrep ha segnalato {serious} errori: {clip(text)}"))
+                              f"semgrep ha segnalato {serious} errori: {clip(redact(str(text)))}"))
     if warned:
         details.append(Detail("TOOL_WARNINGS", "warning",
                               f"semgrep ha segnalato {warned} avvisi (file non analizzati del "

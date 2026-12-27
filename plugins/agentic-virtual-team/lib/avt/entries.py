@@ -9,8 +9,10 @@ from avt.clock import iso, parse_iso
 from avt.errors import AvtError
 from avt.ids import ID_PATTERN
 from avt.locking import atomic_write_text
+from avt.options import MAX_NODES, PARSE_ERRORS, count_nodes, parse
 from avt.paths import AREAS, GENERAL_AREAS, area_path
 from avt.result import Detail
+from avt.text import clip
 
 TYPES = {
     "decision", "ruling", "lesson", "knowledge", "practice", "source", "context",
@@ -24,7 +26,7 @@ SIGNALS = {"test_failure", "review_rejected", "rollback", "incident",
 SEVERITIES = {"critical", "important", "minor"}
 FINDING_STATUSES = {"open", "addressed", "parked", "rejected", "deferred"}
 BOARD_KINDS = {"announce", "claim", "release", "decision_ref", "question", "answer", "sync"}
-APPROVAL_KINDS = {"approval", "notification"}
+APPROVAL_KINDS = {"approval", "action", "notification"}
 RISK_CATEGORIES = {"technology", "vendor", "schedule", "security", "data", "people", "cost"}
 
 
@@ -55,12 +57,12 @@ def read_entry(path: Path) -> tuple[dict, str]:
         raise AvtError("SCHEMA_INVALID", f"Frontmatter mancante o non chiuso: {path}")
     head, body = parts
     try:
-        meta = yaml.safe_load(head)
-    except yaml.YAMLError as exc:
-        raise AvtError("SCHEMA_INVALID", f"Frontmatter YAML non valido: {path} ({exc})") from None
+        meta = parse(head)  # come `safe_load`, con un tetto alle chiavi di fusione
     except RecursionError:
         raise AvtError("SCHEMA_INVALID",
                        f"Frontmatter YAML annidato troppo in profondità: {path}") from None
+    except PARSE_ERRORS as exc:  # anche un valore impossibile, come la data 2026-02-30
+        raise AvtError("SCHEMA_INVALID", f"Frontmatter YAML non valido: {path} ({exc})") from None
     if meta is None:
         meta = {}
     if not isinstance(meta, dict):
@@ -106,6 +108,19 @@ def render_entry(meta: dict, body: str = "", limit: int | None = None) -> str:
     return f"---\n{dumped}---\n{body}"
 
 
+def too_many_nodes(meta: dict) -> bool:
+    """Il frontmatter supera `MAX_NODES` nodi, alias contati per intero ma mai espansi."""
+    return count_nodes(meta, MAX_NODES) > MAX_NODES
+
+
+def fits(meta: dict, body: str, limit: int) -> bool:
+    """La voce scritta da `write_entry` sta in `limit` byte."""
+    try:
+        return len(render_entry(meta, body, limit).encode("utf-8")) <= limit
+    except EntryTooLarge:
+        return False
+
+
 def write_entry(path: Path, meta: dict, body: str = "") -> None:
     """Scrive una voce in modo atomico (`---`, YAML, `---`, corpo)."""
     atomic_write_text(Path(path), render_entry(meta, body))
@@ -142,7 +157,7 @@ def _need(meta: dict, field: str, out: list) -> bool:
 
 def _need_enum(meta: dict, field: str, allowed: set, out: list) -> None:
     if _need(meta, field, out) and not _in(meta[field], allowed):
-        out.append(_bad(field, f"valore non ammesso {meta[field]!r}; attesi: {sorted(allowed)}"))
+        out.append(_bad(field, f"valore non ammesso {clip(meta[field])!r}; attesi: {sorted(allowed)}"))
 
 
 def _need_bool(meta: dict, field: str, out: list) -> None:
@@ -162,15 +177,29 @@ def _need_scale(meta: dict, field: str, out: list) -> None:
         out.append(_bad(field, "intero da 1 a 5"))
 
 
+def line_problem(meta: dict) -> str | None:
+    """Che cosa non va nel campo `line` di un rilievo (None se va bene): serve un intero da 1 in
+    su; `null` vale solo per le categorie `*-design`, che non hanno una riga."""
+    line = meta.get("line")
+    if line is None:
+        category = meta.get("category")
+        if isinstance(category, str) and category.endswith("-design"):
+            return None
+        return "manca la riga (ammesso null solo per le categorie *-design)"
+    if not _is_int(line) or line < 1:
+        return f"serve un intero maggiore o uguale a 1, non {clip(line)!r}"
+    return None
+
+
 def _common(meta: dict, out: list) -> None:
     version = meta.get("schema_version")
     if not _is_int(version) or version != 1:
         out.append(_bad("schema_version", "deve essere 1"))
     entry_id = meta.get("id")
     if not isinstance(entry_id, str) or not ID_PATTERN.match(entry_id):
-        out.append(_bad("id", f"formato non valido {entry_id!r}"))
+        out.append(_bad("id", f"formato non valido {clip(entry_id)!r}"))
     if not _in(meta.get("type"), TYPES):
-        out.append(_bad("type", f"tipo non ammesso {meta.get('type')!r}"))
+        out.append(_bad("type", f"tipo non ammesso {clip(meta.get('type'))!r}"))
     if meta.get("level") not in ("project", "general"):
         out.append(_bad("level", "deve essere 'project' o 'general'"))
     _need(meta, "author", out)
@@ -214,11 +243,12 @@ def _specific(meta: dict, out: list) -> None:
         _need(meta, "reviewer", out)
         _need_enum(meta, "severity", SEVERITIES, out)
         _need(meta, "file", out)
-        if not _is_int(meta.get("line")) or meta["line"] < 1:
-            out.append(_bad("line", "intero maggiore o uguale a 1"))
+        problem = line_problem(meta)
+        if problem:
+            out.append(_bad("line", problem))
         _need_evidence(meta, out)
         if not _in(meta.get("status"), FINDING_STATUSES):
-            out.append(_bad("status", f"valore non ammesso {meta.get('status')!r}"))
+            out.append(_bad("status", f"valore non ammesso {clip(meta.get('status'))!r}"))
     elif t == "board":
         _need_enum(meta, "kind", BOARD_KINDS, out)
         _need(meta, "text", out)
@@ -250,7 +280,7 @@ def validate_entry(meta: dict, root: Path | None = None) -> list[Detail]:
             for ref in sup:
                 if not isinstance(ref, str) or find_entry(root, ref) is None:
                     out.append(Detail("ID_NOT_FOUND", "error",
-                                      f"Voce sostituita inesistente: {ref}", "supersedes"))
+                                      f"Voce sostituita inesistente: {clip(ref)}", "supersedes"))
     return out
 
 

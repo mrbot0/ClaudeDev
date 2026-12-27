@@ -597,3 +597,11 @@ def test_load_still_reads_other_malformed_names(project_root):
     with pytest.raises(AvtError) as exc:
         findings.load(project_root)
     assert exc.value.code == "FINDING_INVALID"
+
+
+def test_dedupe_distance_follows_the_active_profile(project_root, run_script, local_parameter):
+    a = _store(project_root, 1, line=10)
+    b = _store(project_root, 2, line=18)
+    local_parameter("findings.near_line_distance", 8)
+    code, out = run_script(DEDUPE, "--task", "W03-T02")
+    assert code == 0 and out["pairs"] == [{"id": b, "duplicate_of": a}]

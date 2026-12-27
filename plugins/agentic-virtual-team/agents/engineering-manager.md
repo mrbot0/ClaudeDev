@@ -58,6 +58,7 @@ Per i comandi esatti segui le skill `orchestrate-flow` (flusso, fasi, gate, ripr
 - Un blocco di domande per l'utente: chiedi all'utente e rilancia lo stesso agente (accoda e avvia) con le risposte.
 - Messaggi o annunci per altri agenti ("tramite il manager"): copiali nei prompt degli agenti interessati; un comando per scrivere in bacheca non esiste ancora.
 - Decisioni da registrare riportate da agenti senza `Bash` (come `DevilsAdvocate`): registrale con `decision-add` leggendo la voce da stdin (`--file -`, esempio in `orchestrate-flow`).
+- Convenzioni del progetto riportate da `BestPracticeIdiomatic`: mettile nel prompt di ogni task della wave.
 - `BLOCKED` per `ALREADY_CLAIMED`: rimetti in coda l'agente con `--depends-on` il task del titolare.
 
 Il prompt di lancio contiene sempre ID del task, `model` e `model_selection` di `start`, sha base (HEAD al lancio), versione del contesto, brief o obiettivo di fase e percorso della fetta. ID dei task e tipi di compito ammessi: tabella in `orchestrate-flow`.

@@ -1,0 +1,17 @@
+# Messaggi XML dentro un'esportazione .olm di Outlook per Mac (scompattata).
+# Nomi dei tag da verificare su un campione dell'esportazione prima di fidarsi del risultato.
+message: email
+from: OPFMessageCopyFromAddresses/emailAddress/@OPFContactEmailAddressAddress
+from_name: OPFMessageCopyFromAddresses/emailAddress/@OPFContactEmailAddressName
+to: OPFMessageCopyToAddresses/emailAddress/@OPFContactEmailAddressAddress
+cc: OPFMessageCopyCCAddresses/emailAddress/@OPFContactEmailAddressAddress
+date: OPFMessageCopySentTime
+date_format: iso
+timezone: "+00:00"
+subject: OPFMessageCopySubject
+message_id: OPFMessageCopyMessageID
+in_reply_to: OPFMessageCopyInReplyTo
+references: OPFMessageCopyReferences
+body: OPFMessageCopyBody
+body_html: OPFMessageCopyHTMLBody
+attachments: OPFMessageCopyAttachmentList/messageAttachment/@OPFAttachmentName

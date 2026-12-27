@@ -106,7 +106,7 @@ def _strip_comments(text: str) -> str:
             out.append(text[pos:])
             break
         out.append(text[pos:start])
-        end = text.find("-->", start + 4)
+        end = text.find("-->", start + 2)  # `<!-->` e `<!--->` sono commenti interi
         stop = len(text) if end < 0 else end + 3
         out.append("\n" * text.count("\n", start, stop))
         if end < 0:

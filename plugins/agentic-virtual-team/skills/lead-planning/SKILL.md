@@ -17,11 +17,11 @@ Leggi l'obiettivo di fase e la fetta di contesto (`team-protocol`). Se manca un'
 
 ## 2. Scegli gli agenti
 
-Scegli agenti del tuo gruppo o del pool. L'agente deve esistere ed essere ammesso per il tuo gruppo; il validatore lo controlla (`AGENT_UNKNOWN`, `AGENT_NOT_IN_GROUP`).
+Scegli agenti del tuo gruppo o del pool. L'agente deve esistere ed essere ammesso per il tuo gruppo; il validatore lo controlla (`AGENT_UNKNOWN`, `AGENT_NOT_IN_GROUP`). Per i task di sviluppo parti dall'agente suggerito nel file di wave, scelto con la tabella "Agente suggerito" di `wave-planning`.
 
 ### Chi puoi assegnare
 
-Il tuo gruppo, più il pool, `contesto`, `browser` e `studio`. Gruppi propri: `ProductLead` prodotto e business; `ArchitectureLead` architettura; `DevelopmentLead` sviluppo e specialisti; `QualityLead` qualità; `DeliveryLead` rilascio; `PortingLead` porting. Eccezioni: `ArchitectureLead` può assegnare `CloudPlatformEngineer`; `QualityLead` `TechnicalWriter`; `DeliveryLead` `PlaywrightTest` e `OnPremInfrastructure`. Nessun responsabile assegna un altro responsabile né `OversightMonitor`.
+Il tuo gruppo, più il pool, `contesto`, `browser` e `studio`. Gruppi propri: `ProductLead` prodotto e business; `ArchitectureLead` architettura; `DevelopmentLead` sviluppo e specialisti; `QualityLead` qualità; `DeliveryLead` rilascio; `PortingLead` porting. Eccezioni: `ArchitectureLead` può assegnare `CloudPlatformEngineer` e `CloudCostFinOps`; `DevelopmentLead` `CIPipelineEngineer`, `ContainerOrchestration`, `InfrastructureProvisioning` e il gruppo porting; `PortingLead` `WavePlanner`; `QualityLead` `TechnicalWriter` e `SupplyChainSecurity`; `DeliveryLead` `PlaywrightTest`, `DynamicSecurityTesting` e `OnPremInfrastructure`. Nessun responsabile assegna un altro responsabile né `OversightMonitor`.
 
 ## 3. Scegli il tipo di compito, non il modello
 
@@ -33,7 +33,7 @@ Per ogni assegnazione indica `task_type`. Il modello non lo fissi tu: lo sceglie
 
 ## 4. Dipendenze e file disgiunti
 
-- Indica `depends_on` per ogni task che aspetta un altro.
+- In una wave indica `depends_on` per ogni task che aspetta un altro; in una fase usa `step` (sezione 5).
 - I task senza dipendenze reciproche devono toccare file disgiunti. Due task che toccano lo stesso file non partono insieme.
 - Lavori piccoli e uguali (la stessa correzione su più file) vanno a **un solo** agente in un'unica assegnazione.
 - Ogni assegnazione ha `done_when`: un criterio di fine verificabile.
@@ -62,7 +62,22 @@ assignments:
     done_when: "controllo di uscita del task"
 ```
 
-ID di task: `Wnn-Tnn` oppure `Wnn-<nome>` (per esempio `W03-review`). Salva il piano dove ti indica l'obiettivo di fase (di norma in `stato/`).
+ID di task in una wave: `Wnn-Tnn` oppure `Wnn-<nome>` (per esempio `W03-review`), ognuno una sola volta.
+
+**Piano di una fase** (`requisiti`, `architettura`, `piano`...): tutte le assegnazioni hanno come `task` l'ID della fase, uguale a `phase`. Il gate conta solo quello. L'ordine lo dà `step`: numeri uguali partono insieme, il passo successivo aspetta che il precedente sia concluso. `depends_on` qui non si usa. Lo stesso agente può tornare in un passo dopo:
+
+```yaml
+schema_version: 1
+lead: ArchitectureLead
+phase: architettura
+assignments:
+  - {task: architettura, step: 1, agent: ArchitectureModeling, task_type: design, done_when: "modello e ADR proposti"}
+  - {task: architettura, step: 1, agent: DomainModeling, task_type: design, done_when: "domain-check.py pass"}
+  - {task: architettura, step: 2, agent: DevilsAdvocate, task_type: design, done_when: "obiezioni scritte"}
+  - {task: architettura, step: 3, agent: ArchitectureModeling, task_type: design, done_when: "obiezioni integrate"}
+```
+
+ Salva il piano dove ti indica l'obiettivo di fase (di norma in `stato/`).
 
 ## 6. Valida
 
@@ -80,4 +95,4 @@ Restituisci il contratto di stato come dice `team-protocol`: `task` è l'ID dell
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `validate-assignment.py validate <piano.yaml> --lead L` | controlla agenti, gruppi, tipi di compito, cicli, file disgiunti, criteri di fine | `AGENT_UNKNOWN`, `AGENT_NOT_IN_GROUP`, `TASK_TYPE_NOT_ALLOWED`, `DEPENDENCY_CYCLE`, `FILE_OVERLAP_PARALLEL`, `MISSING_DONE_WHEN`, `PLAN_INVALID` (file assente, YAML non valido, campi mancanti o non testuali, `lead` diverso, ID ripetuto, problemi del task nel file di wave) |
+| `validate-assignment.py validate <piano.yaml> --lead L` | controlla agenti, gruppi, tipi di compito, cicli, file disgiunti, criteri di fine | `AGENT_UNKNOWN`, `AGENT_NOT_IN_GROUP`, `TASK_TYPE_NOT_ALLOWED`, `DEPENDENCY_CYCLE`, `FILE_OVERLAP_PARALLEL`, `MISSING_DONE_WHEN`, `PLAN_INVALID` (file assente, YAML non valido, campi mancanti o non testuali, `lead` diverso, ID di wave ripetuto, `step` non valido, problemi del task nel file di wave) |

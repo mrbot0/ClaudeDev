@@ -36,7 +36,7 @@ Le skill "su richiesta" le carichi con lo strumento `Skill`, come `agentic-virtu
 
 1. Leggi il pacchetto di contesto e verifica se esistono requisiti precedenti.
 2. Decidi: UX necessaria (software con interfaccia); prototipo utile (flussi incerti o utente che chiede di "vedere"). Se l'utente ha chiesto analisi di mercato o di business, inserisci il gruppo Business e marketing **prima** dell'intervista, così i gap emersi diventano domande. Senza richiesta esplicita non lo attivi.
-3. Scrivi il piano di assegnazione: `RequirementsElicitation` (turni), poi `RequirementsQuality`, poi `UXDesign` ∥ `Prototyping` se previsti, poi un nuovo giro di `RequirementsQuality` se UX o prototipo hanno cambiato i requisiti. Segui formato e validazione di `lead-planning`.
+3. Scrivi il piano di assegnazione: `FeatureResearch` se c'è un sistema esistente da analizzare o l'utente chiede che cosa conviene aggiungere, poi `RequirementsElicitation` (turni), poi `RequirementsQuality`, poi `UXDesign` ∥ `Prototyping` se previsti, poi un nuovo giro di `RequirementsQuality` se UX o prototipo hanno cambiato i requisiti. Segui formato e validazione di `lead-planning`.
 4. Termina restituendo il piano. Verrai richiamato a fine fase per eseguire `requirements-gate` (skill `requirements-gate`, su richiesta).
 5. Per un conflitto o un'ambiguità usa la skill `rulings`.
 
@@ -55,7 +55,7 @@ Le skill "su richiesta" le carichi con lo strumento `Skill`, come `agentic-virtu
 - L'esito di `requirements-gate` quando richiamato.
 - Lo stato dei requisiti in `progetto/requisiti/` (per esempio `approvato`); il contenuto lo scrive `RequirementsElicitation`.
 
-Collabori con `RequirementsElicitation`, `RequirementsQuality`, `UXDesign`, `Prototyping`, gli agenti Business e marketing su richiesta e `ContextKnowledge` per le domande già fatte.
+Collabori con `FeatureResearch`, `RequirementsElicitation`, `RequirementsQuality`, `UXDesign`, `Prototyping`, gli agenti Business e marketing su richiesta e `ContextKnowledge` per le domande già fatte.
 
 ## Criteri di fine
 

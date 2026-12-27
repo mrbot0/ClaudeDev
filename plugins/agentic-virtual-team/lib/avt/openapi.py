@@ -5,10 +5,8 @@ import subprocess
 from pathlib import Path
 from urllib.parse import unquote
 
-import yaml
-
 from .errors import AvtError
-from .options import MAX_NODES, count_nodes
+from .options import MAX_NODES, PARSE_ERRORS, TooManyNodes, count_nodes, parse
 from .requirements import MAX_INPUT_BYTES
 from .result import Detail
 from .text import MAX_TEXT_CHARS, clip as _clip
@@ -18,37 +16,6 @@ METHODS = ("get", "put", "post", "delete", "patch", "head", "options", "trace")
 TOOL_TIMEOUT = 120
 _PATH_PARAM = re.compile(r"\{([^{}]+)\}")
 _SUCCESS = re.compile(r"^2(\d\d|XX)$", re.IGNORECASE)
-
-
-class _TooManyNodes(yaml.YAMLError):
-    """Le chiavi di fusione (`<<`) copiano piu di `MAX_NODES` coppie."""
-
-
-class _Loader(yaml.SafeLoader):
-    """`SafeLoader` con un tetto alle coppie delle mappe: `<<` copia quelle della mappa riferita,
-    e una cascata di alias le moltiplica prima che `count_nodes` possa contarle."""
-
-    def __init__(self, stream):
-        super().__init__(stream)
-        self._pairs = 0
-
-    def flatten_mapping(self, node):
-        super().flatten_mapping(node)
-        self._pairs += len(node.value)
-        if self._pairs > MAX_NODES:
-            raise _TooManyNodes(f"oltre {MAX_NODES} coppie nelle mappe")
-
-
-# errori di `parse` su un testo non valido: PyYAML lascia uscire anche quelli di un valore che non
-# corrisponde al suo tag (`!!int ""`, `!!bool x`, `!!timestamp x`) o e fuori scala (OverflowError)
-PARSE_ERRORS = (yaml.YAMLError, RecursionError, ValueError, LookupError, AttributeError, TypeError,
-                ArithmeticError)
-
-
-def parse(data: str | bytes):
-    """Il valore YAML (o JSON) di `data`, senza controllarne la forma: solleva `PARSE_ERRORS`. I
-    byte si decodificano dal BOM (UTF-8 o UTF-16; UTF-8 se manca)."""
-    return yaml.load(data, Loader=_Loader)  # sottoclasse di SafeLoader
 
 
 def contract_path(root: Path, arg: str) -> Path:
@@ -71,7 +38,7 @@ def load(root: Path, arg: str) -> dict:
                        status="fail") from exc
     try:
         data = parse(text)
-    except _TooManyNodes as exc:
+    except TooManyNodes as exc:
         raise AvtError("INPUT_TOO_LARGE",
                        f"{arg}: {exc} (alias a cascata?): non viene elaborato",
                        status="fail") from exc
@@ -338,10 +305,11 @@ def check_argv(argv: list[str]) -> None:
 def run_tool(argv: list[str], cwd: str | None = None) -> str:
     """Unico punto che lancia un processo (`cwd` facoltativo). Uscita 0 senza testo = nessun rilievo
     (stringa vuota); uscita 0 o 1 con testo si restituisce; altro o tempo scaduto -> `TOOL_FAILED`."""
+    from avt.tools import child_env  # import tardivo: tools importa questo modulo
     check_argv(argv)
     try:
         proc = subprocess.run(argv, shell=False, timeout=TOOL_TIMEOUT, capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", cwd=cwd)
+                              text=True, encoding="utf-8", errors="replace", cwd=cwd, env=child_env())
     except subprocess.TimeoutExpired as exc:
         raise AvtError("TOOL_FAILED", f"{Path(argv[0]).name} oltre {TOOL_TIMEOUT} s: interrotto",
                        status="error") from exc
@@ -425,9 +393,39 @@ def _params(doc, item, op, path: str) -> dict[tuple, dict]:
     return found
 
 
-def _type_of(schema):
+MAX_TYPES = 20  # i tipi di JSON Schema sono 7: il resto di una lista piu lunga non conta
+
+
+def _types_of(schema) -> tuple[str, ...]:
+    """Tipi ammessi da uno schema: `type` testuale o lista (OpenAPI 3.1); `nullable: true` (3.0)
+    vale `null`. Vuoto = nessun vincolo."""
     kind = schema.get("type") if isinstance(schema, dict) else None
-    return kind if isinstance(kind, str) else None
+    kinds = kind[:MAX_TYPES] if isinstance(kind, list) else [kind]
+    found = dict.fromkeys(k for k in kinds if isinstance(k, str))
+    if found and schema.get("nullable") is True:
+        found["null"] = None
+    return tuple(found)
+
+
+def _types_break(old: tuple, new: tuple, request: bool) -> bool:
+    """Una richiesta non deve perdere tipi, una risposta non deve aggiungerne."""
+    if not old or not new:
+        return False
+    return bool(set(old) - set(new)) if request else bool(set(new) - set(old))
+
+
+def _types_text(types: tuple) -> str:
+    return _clip("|".join(_clip(t) for t in types))
+
+
+def _enum_of(schema):
+    """`{chiave: valore}` dei valori scalari di `enum`, None senza `enum`. La chiave distingue
+    `true` da `1` ma non `1` da `1.0`, come JSON; mappe e liste non si confrontano."""
+    values = schema.get("enum")
+    if not isinstance(values, list):
+        return None
+    return {("bool" if isinstance(v, bool) else "", v): v
+            for v in values if not isinstance(v, (dict, list, set))}
 
 
 def _required(schema) -> set:
@@ -449,14 +447,15 @@ def _charge(budget: dict, amount: int = 1) -> None:
 
 
 def _flatten(doc, node, budget: dict, cache: dict):
-    """`(tipo, {nome: [definizioni]}, obbligatorie, [items])` di uno schema con i membri di `allOf`
-    uniti (iterativo, ogni nodo una volta, risultato in cache, ogni membro nuovo addebitato al budget).
+    """`(tipi, {nome: [definizioni]}, obbligatorie, [items], enum)` di uno schema con i membri di
+    `allOf` uniti, per `enum` i valori comuni (iterativo, ogni nodo una volta, risultato in cache,
+    ogni membro nuovo addebitato al budget).
     Le definizioni di una proprieta si deduplicano per nodo risolto prima di ogni prodotto.
     `oneOf`/`anyOf` non si confrontano."""
     hit = cache.get(id(node))
     if hit is not None:
         return hit
-    kind, props, required, items = None, {}, set(), []
+    kind, props, required, items, enum = (), {}, set(), [], None
     prop_ids: dict[str, set] = {}
     item_ids: set = set()
     stack, seen = [node], set()
@@ -466,9 +465,13 @@ def _flatten(doc, node, budget: dict, cache: dict):
         if not isinstance(current, dict) or id(current) in seen:
             continue
         seen.add(id(current))
+        values = _enum_of(current)
         if isinstance(raw, dict) and "$ref" in raw:
-            _charge(budget)  # i membri inline sono gia contati dal tetto dei nodi del documento
-        kind = kind or _type_of(current)
+            # i membri inline sono gia contati dal tetto dei nodi del documento
+            _charge(budget, 1 + len(values or ()))
+        kind = kind or _types_of(current)
+        if values is not None:
+            enum = values if enum is None else {k: v for k, v in enum.items() if k in values}
         for name, value in _props(current).items():
             ids = prop_ids.setdefault(name, set())
             rid = id(resolve(doc, value))
@@ -483,7 +486,7 @@ def _flatten(doc, node, budget: dict, cache: dict):
         members = current.get("allOf")
         if isinstance(members, list):
             stack.extend(reversed(members))
-    cache[id(node)] = (kind, props, required, items)
+    cache[id(node)] = (kind, props, required, items, enum)
     return cache[id(node)]
 
 
@@ -492,6 +495,7 @@ MAX_NAME_CHARS = MAX_TEXT_CHARS
 
 _COMPONENT = "#/components/schemas/"
 MAX_CHANGES = 1000
+MAX_ENUM_SHOWN = 5
 
 
 def _local_ref(raw):
@@ -517,9 +521,51 @@ def _media_with_boundary(doc, content, boundary):
     for media, body in content.items():
         here = _local_ref(body) or boundary
         body = resolve(doc, body)
-        if isinstance(body, dict):
-            out[str(media)] = (body.get("schema"), here)
+        out[str(media)] = (body.get("schema") if isinstance(body, dict) else None, here)
     return out
+
+
+def _unresolved(doc, node) -> bool:
+    """Vero per un `$ref` che non si risolve (esterno, inesistente o circolare): del suo contenuto
+    non si sa nulla."""
+    node = resolve(doc, node)
+    return isinstance(node, dict) and "$ref" in node
+
+
+def _media_name(media: str) -> str:
+    """Media type senza parametri e in minuscolo: `Text/CSV; charset=utf-8` -> `text/csv`."""
+    return media.split(";", 1)[0].strip().lower()
+
+
+class _MediaTypes:
+    """I media type del contratto nuovo, cercati per nome esatto, poi senza parametri e
+    maiuscole, poi per intervallo (`text/*`, `*/*`) che comprende quello vecchio. In una risposta
+    basta anche il contrario: un intervallo vecchio precisato in un tipo e compatibile."""
+
+    def __init__(self, media: dict, request: bool):
+        self.media, self.request = media, request
+        self._names: dict | None = None  # costruiti solo se un nome esatto manca
+        self._ranges: dict = {}          # intervallo -> primo tipo che ne fa parte
+
+    def find(self, media: str):
+        if media in self.media:
+            return self.media[media]
+        if self._names is None:
+            self._names = {}
+            for key, value in self.media.items():
+                name = _media_name(key)
+                self._names.setdefault(name, value)
+                for wider in self._wider(name):
+                    self._ranges.setdefault(wider, value)
+        name = _media_name(media)
+        for wanted in (name, *self._wider(name)):
+            if wanted in self._names:
+                return self._names[wanted]
+        return None if self.request else self._ranges.get(name)
+
+    @staticmethod
+    def _wider(name: str) -> tuple[str, str]:
+        return f"{name.split('/', 1)[0]}/*", "*/*"
 
 
 class _PairGraph:
@@ -564,12 +610,17 @@ class _PairGraph:
     def _expand(self, key, o, n, request):
         budget = self.budget
         _charge(budget)
-        o_type, o_props, o_req, o_items = _flatten(self.old_doc, o, budget, self.flat_old)
-        n_type, n_props, n_req, n_items = _flatten(self.new_doc, n, budget, self.flat_new)
+        o_types, o_props, o_req, o_items, o_enum = _flatten(self.old_doc, o, budget, self.flat_old)
+        n_types, n_props, n_req, n_items, n_enum = _flatten(self.new_doc, n, budget, self.flat_new)
         own, pairs = [], []
-        if o_type and n_type and o_type != n_type:
-            own.append(("TYPE_CHANGED", (), (o_type, n_type)))  # testo reso solo se mostrato
-        else:
+        if _types_break(o_types, n_types, request):
+            own.append(("TYPE_CHANGED", (), (o_types, n_types)))  # testo reso solo se mostrato
+        if not o_types or not n_types or set(o_types) & set(n_types):
+            if request and o_enum and n_enum is not None:
+                _charge(budget, len(o_enum))
+                gone = [value for ident, value in o_enum.items() if ident not in n_enum]
+                if gone:
+                    own.append(("REQUEST_ENUM_VALUE_REMOVED", (), gone))
             if request:
                 own.extend(("REQUEST_PROPERTY_REQUIRED_ADDED", (("p", name),), "")
                            for name in sorted(n_req - o_req))
@@ -674,7 +725,11 @@ class _PairGraph:
             parts.append("[]" if name is None else (f".{name}" if parts else name))
         place = "".join(parts)
         if rule == "TYPE_CHANGED":
-            return f"{place or '(radice)'}: {_clip(tail[0])} -> {_clip(tail[1])}"
+            return f"{place or '(radice)'}: {_types_text(tail[0])} -> {_types_text(tail[1])}"
+        if rule == "REQUEST_ENUM_VALUE_REMOVED":
+            shown = ", ".join(_clip(value) for value in tail[:MAX_ENUM_SHOWN])
+            more = f" e altri {len(tail) - MAX_ENUM_SHOWN}" if len(tail) > MAX_ENUM_SHOWN else ""
+            return f"{place or '(radice)'} non accetta piu {shown}{more}"
         if rule == "REQUEST_PROPERTY_REQUIRED_ADDED":
             return f"{place} e ora obbligatoria"
         return f"{place} non e piu nella risposta"
@@ -728,12 +783,23 @@ def breaking_internal(old: dict, new: dict) -> tuple[list[dict], int]:
     new_paths = ({_normalized(str(p)) for p in new["paths"]}
                  if isinstance(new.get("paths"), dict) else set())
 
-    def compare(old_media, new_media, request, prefix, method, key, shown):
+    def compare_schema(old_raw, new_raw, request, boundary, prefix, method, key, shown):
+        root = graph.add_root(old_raw, new_raw, request, boundary)
+        if root is not None:
+            jobs.append((method, key, shown, _clip(prefix), root))
+
+    def compare(old_media, new_node, request, prefix, removed, method, key, shown):
+        """`new_node` e il corpo o la risposta nuova; `removed(media)` segnala un media type tolto."""
+        content = new_node.get("content") if isinstance(new_node, dict) else None
+        known = not _unresolved(new, new_node) and not _unresolved(new, content)
+        new_media = _MediaTypes(_media_with_boundary(new, content, None), request)
         for media, (schema, boundary) in old_media.items():
-            if media in new_media:
-                root = graph.add_root(schema, new_media[media][0], request, boundary)
-                if root is not None:
-                    jobs.append((method, key, shown, _clip(prefix(media)), root))
+            match = new_media.find(media)
+            if match is not None:
+                compare_schema(schema, match[0], request, boundary, prefix(media),
+                               method, key, shown)
+            elif known:
+                removed(media)
 
     for method, old_key, old_item, old_op in _iter_operations(old):
         old_key = str(old_key)
@@ -764,11 +830,14 @@ def breaking_internal(old: dict, new: dict) -> tuple[list[dict], int]:
                 emit("PARAM_REQUIRED_ADDED", pkey,
                      f"il parametro {name} ({_clip(pkey[1])}) e ora obbligatorio")
             if before is not None:
-                a = _type_of(resolve(old, before.get("schema")))
-                b = _type_of(resolve(new, param.get("schema")))
-                if a and b and a != b:
+                a = _types_of(resolve(old, before.get("schema")))
+                b = _types_of(resolve(new, param.get("schema")))
+                if _types_break(a, b, True):
                     emit("TYPE_CHANGED", pkey,
-                         f"il parametro {name} passa da {_clip(a)} a {_clip(b)}")
+                         f"il parametro {name} passa da {_types_text(a)} a {_types_text(b)}")
+                else:
+                    compare_schema(before.get("schema"), param.get("schema"), True, None,
+                                   f"parametro {name}", method, key, shown)
 
         old_body = resolve(old, old_op.get("requestBody"))
         new_body = resolve(new, new_op.get("requestBody"))
@@ -776,11 +845,13 @@ def breaking_internal(old: dict, new: dict) -> tuple[list[dict], int]:
             was_required = isinstance(old_body, dict) and old_body.get("required") is True
             if new_body.get("required") is True and not was_required:
                 emit("REQUEST_BODY_REQUIRED", None, "il corpo della richiesta e ora obbligatorio")
-            if isinstance(old_body, dict):
-                compare(_media_with_boundary(old, old_body.get("content"),
-                                             _local_ref(old_op.get("requestBody"))),
-                        _media_with_boundary(new, new_body.get("content"), None),
-                        True, lambda media: media, method, key, shown)
+        if isinstance(old_body, dict):
+            compare(_media_with_boundary(old, old_body.get("content"),
+                                         _local_ref(old_op.get("requestBody"))),
+                    new_body, True, lambda media: media,
+                    lambda media: emit("REQUEST_MEDIA_REMOVED", media,
+                                       f"il corpo della richiesta non accetta piu {_clip(media)}"),
+                    method, key, shown)
 
         old_resp = resolve(old, old_op.get("responses"))
         new_resp = resolve(new, new_op.get("responses"))
@@ -801,8 +872,11 @@ def breaking_internal(old: dict, new: dict) -> tuple[list[dict], int]:
                 continue
             compare(_media_with_boundary(old, before.get("content"),
                                          _local_ref(raw) or resp_boundary),
-                    _media_with_boundary(new, after.get("content"), None),
-                    False, lambda _media, _c=str(code): _c, method, key, shown)
+                    after, False, lambda _media, _c=str(code): _c,
+                    lambda media, _c=str(code): emit(
+                        "RESPONSE_MEDIA_REMOVED", (_c, media),
+                        f"la risposta {_clip(_c)} non offre piu {_clip(media)}"),
+                    method, key, shown)
 
     graph.compute_reach()
     # prima i rilievi sui confini condivisi (la causa), poi le voci delle operazioni
@@ -933,10 +1007,11 @@ def trace_full(doc: dict, reqs) -> tuple[list[dict], list[Detail], dict]:
     """Collega le operazioni ai requisiti. Ritorna gli endpoint (`method`, `path`,
     `requirements`, al massimo MAX_TRACE_LISTED_IDS; al massimo MAX_TRACE_ENDPOINTS, gli altri si contano nel dettaglio
     TRACE_TRUNCATED) e i rilievi: ENDPOINT_WITHOUT_REQ e REQ_WITHOUT_ENDPOINT (error);
-    UNDEFINED_ID (una volta per ID) e CONTRACT_INVALID (warning; una sola voce per tutte le
-    operazioni oltre MAX_TRACE_IDS ID distinti). Al massimo MAX_TRACE_DETAILS
+    UNDEFINED_ID (ID non definito o rimosso, una volta per ID) e CONTRACT_INVALID (warning; una
+    sola voce per tutte le operazioni oltre MAX_TRACE_IDS ID distinti). Al massimo MAX_TRACE_DETAILS
     errori e MAX_TRACE_DETAILS avvisi, piu un riepilogo coi totali veri."""
-    defined = {r.id for r in reqs.requirements}
+    active = {r.id for r in reqs.requirements if r.active}
+    removed = {r.id for r in reqs.requirements if not r.active} - active
     cited: set[str] = set()
     cache: dict = {}
     endpoints: list[dict] = []
@@ -958,7 +1033,7 @@ def trace_full(doc: dict, reqs) -> tuple[list[dict], list[Detail], dict]:
                        "L'operazione non cita nessun requisito", where)
         for rid in ids:
             cited.add(rid)
-            if rid not in defined:
+            if rid not in active:
                 seen = undefined.setdefault(rid, [where, 0])
                 seen[1] += 1
         if len(endpoints) < MAX_TRACE_ENDPOINTS:
@@ -973,7 +1048,8 @@ def trace_full(doc: dict, reqs) -> tuple[list[dict], list[Detail], dict]:
                      f"ognuna si considerano i primi {MAX_TRACE_IDS}", crowded[0])
     for rid, (where, count) in undefined.items():
         warnings.add("UNDEFINED_ID", "warning",
-                     f"{rid} non e definito nel documento dei requisiti "
+                     f"{rid} {'e rimosso' if rid in removed else 'non e definito'} "
+                     "nel documento dei requisiti "
                      f"(citato da {count} operazioni)", where)
     for req in reqs.requirements:
         if req.active and _API.search(req.field("Interfaccia")) and req.id not in cited:

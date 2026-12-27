@@ -1,5 +1,6 @@
 """Lettura dei file di configurazione e dei parametri calibrati."""
 
+import re
 from pathlib import Path
 
 import yaml
@@ -13,6 +14,7 @@ from avt.defaults import (
 )
 from avt.errors import AvtError
 from avt.requirements import MAX_INPUT_BYTES
+from avt.text import clip
 
 
 def load_yaml(path: Path) -> dict:
@@ -51,6 +53,121 @@ def load_project(root: Path) -> dict:
     data = load_yaml(path)
     data.setdefault("profile", "cloud")
     return data
+
+
+def migration_commands(project: dict) -> dict[str, list[str]] | None:
+    """`checks.migrations` di project.yaml: `{"apply": argv, "rollback": argv}`, un comando per
+    chiave come lista di argomenti (mai una riga di shell); `None` se non e configurato."""
+    checks = project.get("checks")
+    raw = checks.get("migrations") if isinstance(checks, dict) else None
+    if raw is None or raw == {}:
+        return None
+    keys = ("apply", "rollback")
+    if not isinstance(raw, dict) or set(raw) != set(keys) or not all(
+            isinstance(raw[k], list) and raw[k]
+            and all(isinstance(a, str) and a and "\x00" not in a for a in raw[k])
+            for k in keys):
+        raise AvtError("CONFIG_INVALID",
+                       "checks.migrations deve essere {apply, rollback}: due comandi scritti come "
+                       "liste non vuote di testi, per esempio [alembic, upgrade, head].")
+    return {k: list(raw[k]) for k in keys}
+
+
+_TOOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+_MAX_VERSION_CHARS = 64
+
+
+def tool_versions(project: dict) -> dict[str, str]:
+    """`environment.versions` di project.yaml: strumento -> versione richiesta, `{}` se manca.
+    Un numero con la virgola e rifiutato: YAML legge `3.10` come 3.1. Un intero enorme anche."""
+    environment = project.get("environment")
+    if environment is None:
+        return {}
+    if not isinstance(environment, dict):
+        raise AvtError("CONFIG_INVALID", "environment deve essere una mappa.")
+    raw = environment.get("versions")
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise AvtError("CONFIG_INVALID",
+                       "environment.versions deve essere una mappa strumento -> versione.")
+    versions = {}
+    for name, value in raw.items():
+        if not isinstance(name, str) or not _TOOL_NAME.fullmatch(name):
+            raise AvtError("CONFIG_INVALID",
+                           f"environment.versions: nome di strumento non valido: {clip(name)}")
+        if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 10 ** 18:
+            value = str(value)
+        if (not isinstance(value, str) or not value.strip() or not value.isprintable()
+                or len(value) > _MAX_VERSION_CHARS):
+            raise AvtError("CONFIG_INVALID",
+                           f"environment.versions.{name}: serve la versione come testo tra "
+                           f"virgolette, per esempio \"3.12\", non {clip(value)}")
+        versions[name] = value.strip()
+    return versions
+
+
+_MAX_LAYERS = 20
+_MAX_LAYER_GLOBS = 10
+_MAX_TOTAL_GLOBS = 50  # ogni file si confronta con tutti
+_MAX_GLOB_CHARS = 200
+_MAX_GLOB_WILDCARDS = 3  # il confronto costa una potenza del loro numero
+
+
+def _layer_glob_ok(glob) -> bool:
+    return (isinstance(glob, str) and 0 < len(glob) <= _MAX_GLOB_CHARS and glob.isprintable()
+            and not set("\\{}[]").intersection(glob)
+            and not {"", ".", ".."}.intersection(glob.split("/"))
+            and len(re.findall(r"\*\*|\*", glob)) <= _MAX_GLOB_WILDCARDS and glob.count("**") <= 2)
+
+
+def architecture_layers(project: dict) -> list[dict]:
+    """`architecture.layers` di project.yaml: strati `{name, globs}` dall'alto al basso, `[]` se
+    manca. Uno strato importa solo se stesso e quelli dopo di lui."""
+    architecture = project.get("architecture")
+    if architecture is None:
+        return []
+    if not isinstance(architecture, dict):
+        raise AvtError("CONFIG_INVALID", "architecture deve essere una mappa.")
+    raw = architecture.get("layers")
+    if raw is None or raw == []:
+        return []
+    if not isinstance(raw, list) or not 2 <= len(raw) <= _MAX_LAYERS:
+        raise AvtError("CONFIG_INVALID", "architecture.layers deve essere una lista di strati "
+                       f"{{name, globs}}, da 2 a {_MAX_LAYERS}.")
+    layers: list[dict] = []
+    for i, layer in enumerate(raw, 1):
+        if not isinstance(layer, dict) or set(layer) != {"name", "globs"}:
+            raise AvtError("CONFIG_INVALID",
+                           f"architecture.layers, voce {i}: servono solo name e globs.")
+        name, patterns = layer["name"], layer["globs"]
+        if (not isinstance(name, str) or not name.strip() or len(name) > 64
+                or not name.isprintable() or any(name == seen["name"] for seen in layers)):
+            raise AvtError("CONFIG_INVALID", f"architecture.layers, voce {i}: name deve essere un "
+                           "testo di al massimo 64 caratteri, diverso dagli altri.")
+        if (not isinstance(patterns, list) or not 1 <= len(patterns) <= _MAX_LAYER_GLOBS
+                or not all(_layer_glob_ok(g) for g in patterns)):
+            raise AvtError("CONFIG_INVALID", f"architecture.layers, voce {i}: globs deve essere una "
+                           f"lista da 1 a {_MAX_LAYER_GLOBS} percorsi relativi alla radice, con la "
+                           f"barra /, al massimo {_MAX_GLOB_WILDCARDS} caratteri jolly ciascuno "
+                           "(** al massimo due volte) e senza {} o [], per esempio src/dati/**.")
+        layers.append({"name": name, "globs": list(patterns)})
+    if sum(len(layer["globs"]) for layer in layers) > _MAX_TOTAL_GLOBS:
+        raise AvtError("CONFIG_INVALID",
+                       f"architecture.layers: al massimo {_MAX_TOTAL_GLOBS} globs in tutto.")
+    return layers
+
+
+def active_profile(root: Path | None) -> str:
+    """Il `profile` di project.yaml; `cloud` senza progetto o senza file."""
+    if root is None:
+        return "cloud"
+    try:
+        return str(load_project(root).get("profile") or "cloud")
+    except AvtError as exc:
+        if exc.code == "CONFIG_MISSING":
+            return "cloud"
+        raise
 
 
 TIERS = ("haiku", "sonnet", "opus")

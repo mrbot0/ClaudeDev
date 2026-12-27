@@ -18,8 +18,8 @@ def handler(args) -> Result:
     root = paths.project_root(args.root)
     if args.command == "append":
         for item in args.field:
-            if "=" not in item:
-                raise AvtError("ARGS_INVALID", f"--field richiede k=v: {item!r}")
+            if not item.strip():
+                raise AvtError("ARGS_INVALID", "--field non può essere vuoto")
         line = ledger.append(root, args.task, args.event, list(args.field))
         return Result(TOOL, VERSION, Status.PASS,
                       f"Evento {args.event} registrato per {args.task}", [],

@@ -8,7 +8,7 @@ import posixpath
 import re
 from pathlib import Path
 
-from avt import links, requirements, waves
+from avt import flows, links, portgate, requirements, waves
 from avt.errors import AvtError
 from avt.requirements import MAX_INPUT_BYTES, Document
 from avt.result import Detail
@@ -210,6 +210,7 @@ def validate(root: Path, waves_: list[waves.Wave], doc: Document, max_tasks: int
     graph = _graph(waves_)
     defined = requirements.defined_ids(doc)
     cited: set[str] = set()
+    port = flows.is_port(root)
 
     for ring in cycles(waves_):
         out.append(Detail("DEPENDENCY_CYCLE", "error",
@@ -220,6 +221,14 @@ def validate(root: Path, waves_: list[waves.Wave], doc: Document, max_tasks: int
         if raw is not None and (not isinstance(raw, list) or not all(isinstance(d, str) for d in raw)):
             out.append(Detail("WAVE_INVALID", "error",
                               f"{wave.id}: depends_on deve essere un elenco di ID di wave", where))
+        problem = portgate.problem(root, wave)
+        if problem:
+            out.append(Detail("WAVE_INVALID", "error", f"{wave.id}: {problem}", where))
+        ported = [t.id for t in wave.tasks.values() if "codeporting" in (t.agent or "").casefold()]
+        if port and not problem and len(ported) > len(set(wave.meta.get("port_modules") or [])):
+            out.append(Detail("WAVE_INVALID", "warning", f"{wave.id}: {len(ported)} task di CodePorting e "
+                              f"{len(set(wave.meta.get('port_modules') or []))} moduli in port_modules. Se un modulo manca "
+                              "dall'elenco, il gate della wave non lo controlla", where))
         for dep in dict.fromkeys(_deps(wave)):
             if dep not in by_id:
                 out.append(Detail("DEPENDENCY_UNKNOWN", "error",

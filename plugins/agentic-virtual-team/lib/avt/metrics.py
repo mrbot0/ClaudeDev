@@ -6,6 +6,7 @@ from pathlib import Path
 from . import budget, clock, findings, flows, ledger, models, paths, routing
 from .diffs import FileChange
 from .errors import AvtError
+from .locking import atomic_write_text, file_lock
 from .result import Detail
 
 ESCAPES_FILE = "difetti-attribuiti.json"
@@ -70,12 +71,8 @@ def _tasks(rows: list[dict], details: list[Detail], root: Path) -> dict[str, dic
     return {k: v for k, v in tasks.items() if v["agent"] and v["model"]}
 
 
-def _escapes(root: Path, wave: str | None, details: list[Detail]) -> list[dict]:
-    path = paths.area_path(root, "stato") / ESCAPES_FILE
-    if not path.is_file():
-        details.append(Detail("NO_ESCAPE_DATA", "warning",
-                              f"Nessun dato sui difetti sfuggiti ({ESCAPES_FILE}): escaped = 0"))
-        return []
+def _read_escapes(path: Path) -> list[dict]:
+    """Le attribuzioni registrate: una lista, o una mappa con la lista in `attributions`."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -86,6 +83,16 @@ def _escapes(root: Path, wave: str | None, details: list[Detail]) -> list[dict]:
     if not isinstance(data, list) or not all(isinstance(x, dict) for x in data):
         raise AvtError("INPUT_INVALID", f"{path.name}: attesa una lista di attribuzioni.",
                        status="fail")
+    return data
+
+
+def _escapes(root: Path, wave: str | None, details: list[Detail]) -> list[dict]:
+    path = paths.area_path(root, "stato") / ESCAPES_FILE
+    if not path.is_file():
+        details.append(Detail("NO_ESCAPE_DATA", "warning",
+                              f"Nessun dato sui difetti sfuggiti ({ESCAPES_FILE}): escaped = 0"))
+        return []
+    data = _read_escapes(path)
     return [x for x in data if wave is None or str(x.get("task") or "").startswith(f"{wave}-")]
 
 
@@ -158,8 +165,8 @@ def compute(root: Path, wave: str | None, flow: str | None) -> tuple[dict, list[
     for item in _escapes(root, wave, details):
         reviewers = item.get("reviewers") if isinstance(item.get("reviewers"), list) else []
         names = {r for r in reviewers if isinstance(r, str)}
-        if isinstance(item.get("agent"), str):
-            names.add(item["agent"])
+        # `developer` lo scrive `attribute`; `agent` è ammesso nelle attribuzioni scritte a mano
+        names.update(item[k] for k in ("developer", "agent") if isinstance(item.get(k), str))
         for name in names:
             by_agent.setdefault(name, _blank())["escaped"] += 1
         task = tasks.get(str(item.get("task")))
@@ -195,6 +202,19 @@ def load_defects(path: Path) -> list[dict]:
                            f"{path.name}: difetto {i + 1} senza `id` testuale o senza `files` "
                            "(lista di percorsi).", status="fail")
     return data
+
+
+def record(root: Path, attributions: list[dict]) -> Path:
+    """Registra le attribuzioni in `stato/difetti-attribuiti.json`, che `compute` legge: quelle di
+    un difetto già presente si sostituiscono, le altre restano."""
+    path = paths.area_path(root, "stato", create=True) / ESCAPES_FILE
+    with file_lock(path):
+        new = {a["defect"] for a in attributions}
+        kept = [a for a in (_read_escapes(path) if path.is_file() else [])
+                if a.get("defect") not in new]
+        atomic_write_text(path, json.dumps({"attributions": kept + attributions},
+                                           ensure_ascii=False, indent=2) + "\n")
+    return path
 
 
 def attribute(root: Path, defects: list[dict]) -> tuple[list[dict], list[Detail]]:

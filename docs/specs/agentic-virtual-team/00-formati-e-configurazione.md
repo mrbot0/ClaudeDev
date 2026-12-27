@@ -25,7 +25,7 @@ Tutti i valori negli esempi sono sintetici.
 
 ### 1.2 Identificativi
 
-Ogni voce ha un ID univoco nel proprio ambito. Il numero è progressivo, a 4 cifre, assegnato da `memory.py next-id <tipo>` (mai a mano, per evitare collisioni tra agenti in parallelo: il comando usa un lock).
+Ogni voce ha un ID univoco nel proprio ambito. Il numero è progressivo, ad almeno 4 cifre ASCII, assegnato da `memory.py next-id <tipo>` (mai a mano, per evitare collisioni tra agenti in parallelo: il comando usa un lock).
 
 | Prefisso | Tipo | Ambito | Esempio |
 |---|---|---|---|
@@ -39,6 +39,7 @@ Ogni voce ha un ID univoco nel proprio ambito. Il numero è progressivo, a 4 cif
 | `KNW` | voce di conoscenza esterna | generale | `KNW-0230` |
 | `BPR` | buona pratica del catalogo | generale | `BPR-0051` |
 | `SRC` | documento sorgente letto | progetto | `SRC-0008` |
+| `RS` | ricerca esterna: domanda, fonti, risposta (3.13) | progetto | `RS-0004` |
 | `CTX` | versione del pacchetto di contesto | progetto | `CTX-0006` |
 | `RSK` | rischio | progetto | `RSK-0009` |
 | `W` + `T` | wave e task | progetto | `W03`, `W03-T02` |
@@ -51,6 +52,8 @@ Ogni voce ha un ID univoco nel proprio ambito. Il numero è progressivo, a 4 cif
 | `BLIM`, `BPAG`, `BPRC`, `BRUN` | limiti, modello di pagina, procedura, esecuzione dell'operatore del browser | memoria dell'operatore | `BPRC-0003` |
 
 Gli ID non vengono mai riusati, nemmeno dopo l'obsolescenza della voce.
+
+I contatori stanno in `stato/ids.json` (progetto) e in `config/ids.json` della memoria generale (`GLES`, `KNW`, `BPR`). Requisiti, ADR e rilievi portano il contatore oltre l'ID più alto già presente nei file, anche se scritto a mano. Un prefisso non previsto dà `PREFIX_UNKNOWN`.
 
 ### 1.3 Percorsi
 
@@ -70,15 +73,27 @@ Gli ID non vengono mai riusati, nemmeno dopo l'obsolescenza della voce.
 │   ├── contesto/
 │   │   ├── fonti/                     # SRC-nnnn.md (documenti normalizzati)
 │   │   ├── manifest.json              # elenco dei documenti letti
-│   │   ├── pacchetti/                 # CTX-nnnn.md + indice
-│   │   └── intake/                    # domande e risposte di contesto
+│   │   ├── indice-codice.json         # file e simboli del codice (repo-index.py)
+│   │   ├── pacchetti/                 # CTX-nnnn.md + indice; bozza-v<N>.md (sezione 3.7)
+│   │   ├── ricerche/                  # RS-nnnn.json (sezione 3.13)
+│   │   └── intake/                    # progetto.json (tipo), registro.jsonl (domande e risposte)
 │   ├── stato/
 │   │   ├── scheduler.json             # coda e agenti attivi (sezione 8)
+│   │   ├── flusso.json                # flusso in corso e fatti di runtime (sezione 10)
+│   │   ├── ids.json                   # contatori degli ID (sezione 1.2)
+│   │   ├── budget.json                # consumo di token per compito
+│   │   ├── supervisione/halt.json     # fermo del flusso: se esiste non parte nessun agente
+│   │   ├── supervisione/              # anche gli audit per fase e per wave e fermi.jsonl (storia dei fermi)
 │   │   ├── approvazioni/              # APR-nnnn.md
 │   │   ├── in-lavorazione.json        # chi lavora su cosa (sezione 6.4)
 │   │   ├── modelli/                   # MSEL-nnnn.json (sezione 15.5)
 │   │   ├── locks/                     # prenotazioni dei file (sezione 6.3)
-│   │   └── wave/                      # registri e report delle wave
+│   │   ├── rilascio/<esito>/          # <impronta>[-<piattaforma>].json: esiti per artefatto (sbom, sbom-scan, signature, smoke, rollback)
+│   │   ├── rilasci.jsonl              # registro dei rilasci (solo release-record.py)
+│   │   ├── terraform/                 # piani salvati: non versionati
+│   │   ├── porting/                   # <modulo>.json: risultati di diff-harness.py
+│   │   ├── incidenti/, supporto/      # appunti di lavoro su incidenti e segnalazioni
+│   │   └── wave/                      # registri, report, pacchetti di revisione, esiti degli strumenti (sezione 5)
 │   ├── bacheca/                       # BRD-nnnn.md (solo aggiunta)
 │   ├── rilievi/                       # FND-nnnn.md
 │   ├── lezioni/                       # LES-nnnn.md
@@ -86,9 +101,12 @@ Gli ID non vengono mai riusati, nemmeno dopo l'obsolescenza della voce.
 │   ├── conoscenza/                    # copia di lavoro delle voci KNW e BPR usate
 │   ├── calibrazione/                  # sovrascritture di progetto (sezione 12)
 │   ├── browser/                       # memoria dell'operatore per questo progetto
-│   └── mail/                          # archivi di posta analizzati (sezione 16)
+│   └── mail/                          # archivi di posta analizzati (sezione 16): non versionati, ogni archivio ha un .gitignore con `*`
 ├── docs/
 │   ├── waves/                         # 00-indice.md, wave-NN-<nome>.md
+│   ├── runbook/, postmortem/          # IncidentResponse
+│   ├── supporto/                      # SupportTriage
+│   ├── utente/                        # TechnicalWriter
 │   └── riepilogo-progetto.md          # mantenuto da DecisionScribe
 └── ...
 
@@ -102,6 +120,8 @@ Gli ID non vengono mai riusati, nemmeno dopo l'obsolescenza della voce.
 ```
 
 Una voce = un file. Ogni cartella di voci ha un `_indice.md` rigenerato da `memory.py reindex` (mai modificato a mano).
+
+Il percorso della memoria generale si può sostituire con la variabile `AVT_GENERAL_MEMORY` (sezione 7.3).
 
 ---
 
@@ -129,7 +149,7 @@ Ogni voce è un file Markdown con frontmatter YAML. Campi comuni a tutti i tipi:
 Regole:
 - **Proprietario**: solo l'agente proprietario dell'area (tabella 14.1 del documento principale) crea voci con `status: active`; gli altri creano voci `status: proposed` che il proprietario accetta (`active`) o rifiuta (`rejected`, con motivo).
 - **Mai cancellare**: una voce superata diventa `obsolete` o `superseded`, con `obsolete_reason` o `superseded_by`.
-- **Validazione**: `memory.py validate <file>` controlla campi, tipi, valori ammessi, esistenza degli ID citati. Una voce non valida non viene scritta.
+- **Validazione**: `memory.py validate <file>` controlla campi, tipi, valori ammessi, esistenza degli ID in `supersedes`. `created` deve avere il fuso orario. Una voce non valida non viene scritta.
 
 ---
 
@@ -236,6 +256,8 @@ rule_tested: true                    # provata su esempi giusti e sbagliati
 severity: important                  # critical | important | minor
 ```
 
+`rule_file` è relativo alla cartella che contiene il catalogo (`.team-memory/conoscenza/` oppure la memoria generale) e deve restare dentro `buone-pratiche/`: file regolare, nessun collegamento. A parità di ID la voce del progetto vince su quella generale.
+
 ### 3.6 Fonte normalizzata (`SRC`) e manifest
 
 Frontmatter della fonte:
@@ -256,6 +278,8 @@ status: active                       # active | superseded (nuova versione del d
 unreadable_reason: null              # es. "protetto da password"
 ```
 
+Una fonte nuova con lo stesso `original_path` e contenuto diverso sostituisce la precedente: la nuova riceve `supersedes`, la vecchia passa a `superseded` con `superseded_by`. Un documento contenuto in un archivio ha `format: zip-member`.
+
 Ancore nel corpo, usate dalle citazioni:
 
 ```markdown
@@ -266,7 +290,19 @@ Ancore nel corpo, usate dalle citazioni:
 | Voce | Importo |
 ```
 
-Formato delle citazioni nei pacchetti di contesto: `[S:SRC-0007 p.12]`, `[S:SRC-0003 Costi!B7]`, `[S:SRC-0009 slide 4]`.
+| Ancora | Documento | Titolo |
+|---|---|---|
+| `p<N>` | pagina di un PDF | `## Pagina N` |
+| `<Foglio>!<Cella>` | cella non vuota di un foglio di calcolo o CSV, prima della riga della tabella | `## Foglio <nome>` |
+| `slide<N>` | diapositiva | `## Slide N` |
+| `par<N>` | paragrafo di DOCX, Markdown, testo, HTML, email | nessuno |
+
+L'ancora sta da sola sulla riga. Il testo di un'ancora va dalla riga seguente all'ancora successiva; ancore consecutive condividono lo stesso testo; se un'ancora è ripetuta vale la prima. Il testo sospetto è preceduto dalla riga `> [!avviso] testo sospetto segnalato da injection-scan`.
+
+Formato delle citazioni, ovunque si citi una fonte: `[S:SRC-nnnn <ancora>]`, es. `[S:SRC-0007 p.12]`, `[S:SRC-0003 Costi!B7]`, `[S:SRC-0009 slide 4]`.
+- `p.12` e `p 12` valgono `p12`, `slide 4` vale `slide4`, `par 3` vale `par3`; le altre ancore si scrivono identiche.
+- Più citazioni nella stessa parentesi si separano con `;`: `[S:SRC-0007 p.12; SRC-0003 Costi!B7]`.
+- Una citazione malformata è un errore segnalato, mai ignorata.
 
 `contesto/manifest.json`:
 
@@ -277,15 +313,18 @@ Formato delle citazioni nei pacchetti di contesto: `[S:SRC-0007 p.12]`, `[S:SRC-
     {
       "id": "SRC-0007",
       "original_name": "Capitolato tecnico v3.pdf",
+      "original_path": "input/capitolato-v3.pdf",
       "sha256": "9b1c…",
       "format": "pdf",
       "read_at": "2026-10-17T18:05:11+02:00",
       "status": "active",
-      "completeness": {"pages_total": 42, "pages_extracted": 42, "empty_ratio": 0.02}
+      "completeness": {"pages_total": 42, "pages_extracted": 42, "empty_ratio": null}
     }
   ]
 }
 ```
+
+Nel manifest `empty_ratio` resta `null`: il valore calcolato è solo nell'uscita di `completeness.py`.
 
 ### 3.7 Pacchetto di contesto (`CTX`)
 
@@ -304,6 +343,29 @@ affected_agents: [BackendEngineer, DataEngineer, DatabaseOptimizer]
 ```
 
 Corpo: sezioni fisse `Sintesi del progetto`, `Vincoli`, `Glossario`, `Decisioni approvate`, `Contratti`, `Indice del codice`, `Domande aperte`, `Contraddizioni`. Le fette per agente (`slice.py`) sono estratti di queste sezioni e non vengono salvate: si rigenerano.
+
+**Bozza** (`contesto/pacchetti/bozza-v<N>.md`): la scrive `ContextKnowledge`; `N` è la versione più alta esistente più 1.
+
+```markdown
+---
+delta_summary: "Aggiunta decisione database (DEC-0042)"
+affected_agents: [BackendEngineer, DataEngineer]
+---
+
+## Sintesi del progetto
+## Vincoli
+## Glossario
+## Domande aperte
+## Contraddizioni
+```
+
+`pack-build.py build --version <N>` completa la bozza e scrive il `CTX`:
+- `Decisioni approvate`: le `DEC` e `RUL` attive, una riga ciascuna;
+- `Contratti`: i file di `progetto/contratti/`, ognuno in un blocco di codice (oltre 1 MB solo elencati);
+- `Indice del codice`: file e simboli per cartella di primo livello;
+- frontmatter: `author: ContextKnowledge`, `status: active`, `version`, `previous` (`null` per il primo) e `built_from`, con le fonti citate nella bozza.
+
+Il pacchetto corrente è quello con `version` più alta.
 
 ### 3.8 Voce della bacheca (`BRD`)
 
@@ -343,11 +405,17 @@ duplicate_of: null                   # impostato da dedupe-findings.py
 
 Regola: `evidence` è obbligatoria; senza prova il rilievo non viene accettato da `findings.py validate`.
 
+- `id`, `type`, `created` e `schema_version` li assegna lo script; `status` parte da `open`.
+- `line: null` è ammesso solo se `category` termina con `-design` (rilievi sul progetto, non su una riga).
+- `resolution` è obbligatoria per `parked` e `rejected`: `<decisione> — <motivo>`, su una riga, al massimo 1000 caratteri.
+- `duplicate_of` punta sempre al primo rilievo del gruppo, mai a un altro duplicato.
+- **Rilievo bloccante**: `status: open`, `duplicate_of` nullo, `severity` `critical` o `important`.
+
 ### 3.10 Approvazione o notifica (`APR`)
 
 ```yaml
 type: approval
-kind: approval                       # approval | notification
+kind: approval                       # approval | action | notification
 phase: architettura
 requested_by: EngineeringManager
 prepared_by: ProjectReporter
@@ -359,11 +427,20 @@ options:
   - id: B
     label: "Monolite modulare"
     consequences: "Più semplice da gestire, scala verticale fino a NFR-0004"
+  - id: reject                       # obbligatoria in ogni approvazione
+    label: "Respingi"
+    consequences: "La fase resta aperta e l'architettura si rivede"
 recommendation: B
 answer: B                            # null finché l'utente non risponde
 answered_at: 2026-10-17T20:02:00+02:00
 notes: null
 ```
+
+Servono almeno 2 opzioni con `id` univoco, `label` e `consequences`; `recommendation` è uno degli `id`. Un messaggio di approvazione contiene sempre l'opzione di rifiuto con `id: reject`.
+
+`action` è il sì a una sola azione chiesta da un agente (scansione completa, aggiornamento major): ha le stesse regole di `approval`, ma il gate di fase non la conta. La accettano solo i controlli che confrontano la domanda con l'azione esatta: `zap-run.py`, `deps-update.py`, `approval.py check`, `flow-halt.py clear`, `threat-coverage.py`, `terraform-run.py plan`, `drift.py`, `release-record.py start`, `rollback-plan-check.py` e l'audit di supervisione. Una `approval` chiude soltanto la sua fase: budget, rischi accettati, ripresa di un flusso fermo e scansioni vogliono una `action`. `adr.py activate` vuole una `approval`.
+
+**Rilascio in produzione.** Vale un'`action`, oppure l'`approval` della fase `rilascio`, con la riga `deploy production: <versione> [<ambiente>] sha256:<impronta>` da sola nella domanda. La riga la prepara `release-checklist.py` (`approval_line`) e non si compone a mano. L'ambiente compare solo se le produzioni sono più d'una. L'impronta è lo sha256 dell'artefatto; con più artefatti è lo sha256 delle loro impronte distinte, ordinate e unite da un a capo. Il sì vale per un solo avvio: `release-record.py start` lo segna nel campo `used` dell'`APR`.
 
 ### 3.11 Rischio (`RSK`)
 
@@ -373,7 +450,7 @@ category: vendor                     # technology | vendor | schedule | security
 description: "L'API del fornitore pagamenti non ha ambiente sandbox stabile"
 probability: 3                       # 1-5
 impact: 4                            # 1-5
-score: 12                            # calcolato da risk.py (probabilità × impatto, pesi in parametri.yaml)
+score: 12                            # calcolato da risk.py (probabilità × impatto; soglia `risk.escalation_score`)
 mitigation: "Simulatore locale + test di contratto"
 plan_b: "Fornitore alternativo già valutato (DEC-0051)"
 owner: IntegrationEngineer
@@ -392,13 +469,42 @@ author: ArchitectureModeling
 created: 2026-10-17T19:40:00+02:00
 status: active                       # proposed | active | superseded
 requirements: [REQ-0014, REQ-0020, NFR-0004]
+supersedes: []                       # ADR che questa sostituisce
+superseded_by: null                  # ADR che l'ha sostituita
+user_approved: APR-0011              # la scrive `adr.py activate`; assente finché è proposed
 ---
+
+# ADR-0003 — Titolo
 
 ## Contesto
 ## Decisione
 ## Alternative considerate
 ## Conseguenze
 ```
+
+`adr.py new` crea l'ADR in stato `proposed`. `adr.py activate ADR-n --approval APR-m` lo rende `active`, solo con un'approvazione dell'utente già data. Un ADR non più `proposed` non si modifica: si sostituisce con `adr.py supersede <vecchio> --by <nuovo>`. Il nuovo deve essere ancora `proposed` e riceve `supersedes: [<vecchio>]`; il vecchio passa a `superseded` con `superseded_by: <nuovo>`.
+
+### 3.13 Ricerca (`RS`)
+
+File `contesto/ricerche/RS-nnnn.json`, scritto solo da `research-log.py`:
+
+```json
+{
+  "id": "RS-0004",
+  "question": "Il fornitore pagamenti ha un ambiente sandbox stabile?",
+  "reason": "Serve per scegliere come testare i pagamenti",
+  "decision_ref": "DEC-0051",
+  "opened": "2026-10-17T18:30:00+02:00",
+  "status": "open",
+  "sources": [],
+  "answer": null,
+  "closed": null
+}
+```
+
+- `status`: `open` | `closed`.
+- `decision_ref` ha la forma di un ID; la decisione può non esistere ancora.
+- La chiusura richiede almeno una fonte `http` o `https` e una risposta. Una ricerca chiusa non si riapre.
 
 ---
 
@@ -428,6 +534,7 @@ File: `.team-memory/progetto/requisiti/requisiti.md` (versioni precedenti in `re
 - **Criteri di accettazione:**
   - Dato un intervallo con 3 ordini, quando l'amministratore esporta, allora il file contiene 3 righe più l'intestazione.
   - Dato un intervallo senza ordini, quando esporta, allora riceve un file con la sola intestazione.
+- **Interfaccia:** API            <!-- facoltativo: API | UI | nessuna -->
 - **Fonti:** [S:SRC-0007 p.12]
 - **Stato:** approvato           <!-- bozza | da chiarire | approvato | rimosso -->
 ```
@@ -437,12 +544,19 @@ Requisito non funzionale:
 ```markdown
 ### NFR-0004 — Tempo di risposta dell'elenco ordini
 - **Categoria:** prestazioni     <!-- prestazioni | sicurezza | disponibilità | usabilità | accessibilità | privacy | manutenibilità | portabilità | conformità -->
-- **Misura:** 95° percentile ≤ 300 ms con 50 utenti contemporanei
+- **Misura:** 95° percentile del tempo di risposta ≤ 300 ms con 50 utenti contemporanei
 - **Come si verifica:** test di carico k6 in staging
 - **Stato:** approvato
 ```
 
 `req-doc.py validate` richiede: tutte le sezioni presenti, ID univoci e nel formato, ogni `REQ` con almeno un criterio di accettazione, ogni `NFR` con `Misura` contenente un numero e un'unità, e `Come si verifica`.
+
+Regole di scrittura:
+- **ID**: `REQ-nnnn` e `NFR-nnnn` con esattamente 4 cifre ASCII, nel titolo di livello 3 `### <ID> — <titolo>`; i `REQ` stanno in `Requisiti funzionali`, gli `NFR` in `Requisiti non funzionali`.
+- **Campi**: `- **Etichetta:** valore`; i commenti HTML si ignorano.
+- **`Interfaccia`** (facoltativo per il formato; chi raccoglie i requisiti lo compila sempre, perché con `UI` serve un flusso): con `API`, almeno un'operazione dei contratti deve citare il requisito.
+- **Termini di dominio**: si scrivono in corsivo (`*ordine*` o `_ordine_`) e devono comparire nel `Glossario`, come `- **Termine:** definizione` o in una tabella a 2 colonne.
+- **Rimozione**: un requisito rimosso resta nel documento con `Stato: rimosso`, seguito se serve dal motivo; il suo ID resta definito.
 
 ### 4.3 ID dei requisiti nel codice e nei test
 
@@ -453,6 +567,8 @@ Requisito non funzionale:
 ---
 
 ## 5. Wave
+
+**ID dei compiti.** Un compito di una wave è `Wnn-Tnn` (task del piano) o `Wnn-<nome>` in kebab-case minuscolo (es. `W03-review`, `W03-post-code`), con almeno 2 cifre ASCII. Fuori dalle wave il compito è l'ID della fase (es. `requisiti`). Un'altra forma dà `TASK_ID_INVALID`.
 
 ### 5.1 Indice delle wave (`docs/waves/00-indice.md`)
 
@@ -489,6 +605,7 @@ name: ordini
 depends_on: [W01, W02]
 requirements: [REQ-0010, REQ-0011, REQ-0012]
 max_parallel: 3
+port_modules: [ordini]               # solo flusso port: moduli portati, [] se nessuno; 01 §3.10
 status: planned                      # planned | in_progress | gate | done | blocked
 ---
 
@@ -496,8 +613,8 @@ status: planned                      # planned | in_progress | gate | done | blo
 Gestione degli ordini: creazione, elenco, esportazione.
 
 ## Riceve dalle wave precedenti
-- `db.session.get_session() -> Session` (W01-T03)
-- `auth.deps.require_role(role: str)` (W02-T01)
+- `db.session.get_session() -> Session` (W01-T03) [contratto: sessione-db-v1]
+- `auth.deps.require_role(role: str)` (W02-T01) [contratto: auth-v1]
 
 ## Vincoli globali
 (copiati da 00-indice.md)
@@ -510,7 +627,7 @@ Gestione degli ordini: creazione, elenco, esportazione.
 - **Agente:** BackendEngineer · **Complessità stimata:** 0.35 (sezione 15.3) · **Modello proposto:** sonnet
 - **File:** crea `src/ordini/export.py`; modifica `src/ordini/router.py`; test `tests/ordini/test_export.py`
 - **Interfacce:**
-  - Usa: `get_session()` (W01-T03), `require_role("admin")` (W02-T01)
+  - Usa: `get_session()` (W01-T03) [contratto: sessione-db-v1], `require_role("admin")` (W02-T01) [contratto: auth-v1]
   - Produce: `export_orders(start: date, end: date) -> Iterator[str]`
 - **Requisiti:** REQ-0012
 
@@ -526,6 +643,10 @@ Gestione degli ordini: creazione, elenco, esportazione.
 - requisiti REQ-0010..REQ-0012 coperti da test
 ````
 
+Ogni task ha il titolo `### Wnn-Tnn: Titolo` (valgono anche `—`, `–` e `-` come separatore) e i campi `Agente`, `File`, `Interfacce`, `Requisiti`.
+
+**Citazione dei contratti**: `[contratto: <nome>-vN]`, nome in kebab-case, rimanda a `progetto/contratti/<nome>-vN.<est>`. È obbligatoria in ogni voce di `Riceve dalle wave precedenti` e in ogni voce `Usa` prodotta da un task di un'altra wave. Se esiste una versione più alta del contratto citato, `contracts-check.py` la segnala.
+
 Il modello indicato nel file di wave è solo una **proposta**: quello effettivo lo sceglie `model-select.py` al momento dell'avvio (sezione 15), perché può cambiare con lo stato del lavoro (es. giri di correzione falliti).
 
 ### 5.3 Registro della wave (`stato/wave/W03.ledger.md`)
@@ -533,7 +654,7 @@ Il modello indicato nel file di wave è solo una **proposta**: quello effettivo 
 Una riga per evento, solo aggiunta, scritta da `progress.py` e `ledger.py`:
 
 ```
-2026-10-17T21:00:02+02:00 | W03-T02 | start | BackendEngineer | sonnet | MSEL-0120 | base=4f2a9c1
+2026-10-17T21:00:02+02:00 | W03-T02 | start | BackendEngineer | sonnet | MSEL-0120 | base=4f2a9c1 | files=src/ordini/export.py,src/ordini/router.py
 2026-10-17T21:06:40+02:00 | W03-T02 | step-done | 1 | test scritto
 2026-10-17T21:19:12+02:00 | W03-T02 | finish | DONE | commits=4f2a9c1..8d01b2e | tests=5/5
 2026-10-17T21:25:30+02:00 | W03-T02 | review | spec=ok | quality=changes | FND-0310,FND-0311
@@ -542,6 +663,16 @@ Una riga per evento, solo aggiunta, scritta da `progress.py` e `ledger.py`:
 ```
 
 Eventi ammessi: `start`, `step-done`, `finish`, `review`, `fix-round`, `escalate`, `parked`, `ruling`, `complete`, `blocked`. Dopo un'interruzione, un task con `complete` non viene mai rieseguito.
+
+Campi, separati da ` | `, dopo data, compito ed evento:
+
+| Evento | Campi |
+|---|---|
+| `start` | agente, modello, `MSEL` o `-`, `base=<commit o ->`, `files=<a,b>` |
+| `step-done` | numero del passo, nota |
+| `finish` | stato di 6.1, poi facoltativi `commits=<a>` o `commits=<a>..<b>` e `tests=<superati>/<totali>` |
+
+I commit sono da 7 a 40 cifre esadecimali minuscole. Un campo è una sola riga (anche per i separatori Unicode come U+2028) e non contiene ` | `. `scheduler.py start` scrive `# <ISO> | plan | W01-T01,W01-T02` al primo avvio di un lavoro della wave e ogni volta che l'elenco dei task nel file di wave è cambiato; l'audit usa quell'elenco. Non si scrive in `fix` e `review`. Le righe vuote o che iniziano con `#` si ignorano; una riga illeggibile dà `LEDGER_CORRUPT`.
 
 ### 5.4 Report del task (`stato/wave/W03-T02.report.md`)
 
@@ -553,6 +684,35 @@ Sezioni obbligatorie, controllate da `report-check.py`:
 4. `Scostamenti dal piano` — con motivo (vuoto = nessuno; `plan-drift.py` deve concordare)
 5. `Decisioni` — ID DEC/RUL registrati
 6. `Dubbi`
+
+Le sezioni sono titoli `##`, in quest'ordine. `Stato` contiene un solo stato. I file toccati ma non previsti vanno nominati in `Scostamenti dal piano`.
+
+### 5.5 Pacchetto di revisione (`stato/wave/W03-T02-8d01b2e.package.md`)
+
+Lo crea `review-package.py`; il nome è `<compito>-<primi 7 caratteri di head>.package.md`:
+
+````markdown
+# Pacchetto di revisione W03-T02
+- base: <sha>
+- head: <sha>
+
+## Commit
+(elenco dei commit)
+
+## Statistiche
+(file e righe cambiate)
+
+## Diff
+```diff
+(diff con 10 righe di contesto)
+```
+````
+
+`base` deve essere un antenato di `head`. Chi legge un diff (`route-reviewers.py`, `guardrail-check.py`, adattatori) accetta sia il pacchetto sia un diff unificato semplice.
+
+### 5.6 Esiti degli strumenti di wave (`stato/wave/<Wnn>.tools/<strumento>.json`)
+
+Un file per ogni strumento di livello 3, nel formato 7.1 con in più `level: 3`, `wave` e `run_at` (inizio dell'esecuzione). Prima di partire ogni strumento riceve un esito `not_run` con `RUN_INCOMPLETE`: un'interruzione non lascia mai un esito vecchio valido. Il gate della wave rifiuta gli esiti senza `run_at` o precedenti all'ultimo `complete` dei task della wave (`Wnn-Tnn`); quelli di `Wnn-review` e `Wnn-post-code` non contano.
 
 ---
 
@@ -604,7 +764,9 @@ assignments:
     done_when: "controllo di uscita del task"
 ```
 
-Il piano **non** fissa il modello: indica il tipo di compito e lascia la scelta a `model-select.py` (sezione 15). Validato da `validate-assignment.py` (agente esistente e del gruppo giusto o del pool, nessun ciclo, `task_type` ammesso per quell'agente, file disgiunti per i task senza dipendenze reciproche).
+In un piano di fase `task` è l'ID della fase per tutte le assegnazioni e `step` (intero da 1) ne dà l'ordine: numeri uguali partono insieme.
+
+Il piano **non** fissa il modello: indica il tipo di compito e lascia la scelta a `model-select.py` (sezione 15). Validato da `validate-assignment.py` (agente esistente e del gruppo giusto o del pool, nessun ciclo, `task_type` ammesso per quell'agente, file disgiunti per i task senza dipendenze reciproche). Un'assegnazione può avere un elenco `files` esplicito; altrimenti i file si leggono dal file di wave.
 
 ### 6.3 Prenotazioni dei file
 
@@ -666,18 +828,594 @@ Tutti gli script stampano su stdout **un solo** oggetto JSON:
 Regole:
 - `not_run` e `error` non valgono mai come `pass`: chi legge il risultato lo dichiara nel proprio report.
 - Messaggi diagnostici su stderr; stdout solo il JSON.
-- `details[].code` è un codice stabile in maiuscolo, documentato nel file di riferimento della skill.
+- `details[].code` è un codice stabile in maiuscolo, documentato nel catalogo 7.4 o nel file di specifica del gruppo.
+- `details[].severity` vale `error`, `warning` o `info`; i soli avvisi non trasformano un `pass` in `fail`.
+- Uno script può aggiungere altre chiavi di primo livello, descritte nella sua skill.
+- Argomenti errati danno `error` con `ARGS_INVALID`; un'eccezione imprevista dà `error` con `INTERNAL_ERROR`.
 - Gli script non chiedono input interattivi e non modificano file, salvo quelli con un comando esplicito di scrittura (`add`, `apply`, `claim`, `save`…).
 
 ### 7.2 Adattatori di strumenti esterni
 
 Un adattatore esegue lo strumento (es. Semgrep, actionlint), ne legge l'output nativo e lo converte nel formato 7.1. Se lo strumento non è installato restituisce `not_run`. Il nome dell'adattatore indica lo strumento (`semgrep-adapter.py`) o la funzione (`openapi-lint.py`).
 
+Tempo scaduto, uscita illeggibile, interruzione da segnale o codice di uscita non previsto danno `error`, mai `pass`. Semgrep usa solo regole locali, mai un registro in rete. Un insieme di file vuoto dà `not_run` con `NO_FILES`; se il diff contiene solo file binari o eliminati, l'esito è `pass` con lo stesso avviso.
+
 ### 7.3 Ambiente
 
 - Python ≥ 3.10, solo libreria standard, salvo le eccezioni dichiarate nel `requirements.txt` della skill (lettura dei documenti, OCR).
 - Percorsi passati come argomenti, mai dedotti dalla cartella corrente; la radice del progetto si passa con `--root` o con la variabile `AVT_PROJECT_ROOT`.
-- Nessuna rete, salvo gli script che la dichiarano (`registry-check.py`, `advisories.py`); senza rete restituiscono `not_run`.
+- Nessuna rete, salvo gli script che la dichiarano; senza rete restituiscono `not_run`. Oggi sono: `advisories.py`, `lock-verify.py`, `deps-update.py`, `infracost-adapter.py` e `devcontainer-build.py` (registri e servizi degli strumenti); `e2e-run.py`, `contract-test.py --provider-url`, `security-headers.py`, `zap-run.py`, `migration-dryrun.py` e i livelli 3 e 4 di `run-checks.py` (ambienti di prova del progetto, mai la produzione). `registry-check.py` interroga i registri pubblici ed `eol-check.py` `endoflife.date`; `proto-smoke.py` parla solo con la macchina locale.
+
+Variabili d'ambiente:
+
+| Variabile | Uso |
+|---|---|
+| `AVT_PROJECT_ROOT` | radice del progetto, se manca `--root` |
+| `AVT_GENERAL_MEMORY` | percorso della memoria generale |
+| `AVT_CHECK_TIMEOUT_S` | tempo massimo complessivo di un livello di controllo (sezione 9) |
+| `AVT_NOW`, `AVT_HOME` | solo per i test: ora corrente e cartella utente |
+
+**File in ingresso.** Regole per ogni file indicato come argomento. Eccezione, in sola lettura: il documento dei requisiti, i contratti, il modello dell'architettura, la cartella delle wave, i file di `options-score.py` e lo YAML di `findings.py add` possono stare anche fuori dalla radice; così la cartella di posta, solo con `mail-ingest.py --allow-outside`.
+- il percorso è relativo alla radice o assoluto, ma sempre dentro la radice (`INPUT_OUTSIDE_ROOT`);
+- nessun segmento è un collegamento e il file è regolare (`INPUT_UNREADABLE`); su Windows si rifiutano i nomi con `:` o che finiscono con punto o spazio;
+- la dimensione massima è 5 MiB (`INPUT_TOO_LARGE`); un file YAML ha al massimo 200.000 nodi, alias compresi;
+- il testo è UTF-8, con o senza BOM; `\r\n` vale `\n`;
+- un file assente dà il codice specifico dello script (es. `WAVES_NOT_FOUND`) o `INPUT_NOT_FOUND`.
+
+**Tetti dell'uscita.** Al massimo 1000 `details`, prima gli errori e poi gli avvisi, con `DETAILS_TRUNCATED` che dichiara gli omessi (è un errore se tra gli omessi ci sono errori). Il testo citato da un documento si taglia a 200 caratteri. La visita di una cartella si ferma a 10.000 voci (100.000 per la posta) e lo dichiara. L'uscita di uno strumento esterno si legge fino a 2 MiB per flusso.
+
+### 7.4 Catalogo dei codici
+
+Codici comuni e codici degli script. I codici che non compaiono qui sono definiti nel file di specifica del gruppo a cui appartiene lo script. Nella seconda colonna, `fail`, `error` e `not_run` indicano che lo script si ferma con quello stato; "rilievo" indica un dettaglio con severità `error` (di norma porta a `fail`), "avviso" un dettaglio `warning`, "nota" un dettaglio `info`.
+
+**Comuni: argomenti, configurazione, stato**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `ARGS_INVALID` | `error` | argomenti mancanti, incompatibili o fuori dai valori ammessi | tutti |
+| `INTERNAL_ERROR` | `error` | eccezione imprevista | tutti |
+| `ROOT_MISSING` | `error` | radice del progetto non indicata o inesistente | tutti |
+| `LIBRARY_MISSING` | `not_run` | PyYAML non installato per il Python in uso | tutti |
+| `CONFIG_MISSING` | `error` per `project.yaml`, `not_run` per `profiles.yaml` e `routing.yaml` | file di configurazione assente | chi legge `config/` |
+| `CONFIG_INVALID` | `error` | file di configurazione illeggibile o con valori non ammessi | chi legge `config/` o i parametri |
+| `CONFIG_EXISTS` | avviso | file già presente, non sovrascritto | `flow-profile.py init` |
+| `PARAMETER_INVALID` | `error` | parametro di calibrazione inutilizzabile | script che usano una soglia di 12.2 |
+| `STATE_CORRUPT` | `error` | file di stato illeggibile; non viene mai ricreato in automatico (eccezioni: `flusso.json` dà `CONFIG_INVALID`, `in-lavorazione.json` dà `SCHEMA_INVALID`) | chi legge `stato/`, manifest, intake, ricerche |
+| `STATE_LOCKED` | `error` | stato bloccato da un altro processo oltre l'attesa | chi scrive uno stato condiviso |
+| `PREFIX_UNKNOWN` | `error` | prefisso di ID non previsto in 1.2 | `memory.py next-id` |
+| `AREA_UNKNOWN` | `error` o `fail` | area di memoria sconosciuta o sbagliata per il tipo | `memory.py` |
+| `SCHEMA_INVALID` | `error`, `fail` o rilievo | voce che non rispetta le sezioni 2 e 3 | chi legge o scrive voci |
+
+**Comuni: file in ingresso e uscita**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `INPUT_NOT_FOUND` | `fail` | file indicato inesistente | chi legge un file indicato |
+| `INPUT_OUTSIDE_ROOT` | `fail` | percorso fuori dalla radice del progetto | chi legge un file indicato |
+| `INPUT_UNREADABLE` | `fail` | collegamento, file non regolare o testo non UTF-8 | chi legge un file indicato |
+| `ECOSYSTEM_UNSUPPORTED` | avviso, `not_run` | gestore di pacchetti riconosciuto ma non gestito (Maven, Gradle, NuGet, pnpm, yarn) | script delle dipendenze |
+| `DEPENDENCY_UNNAMED` | `info` o avviso | dipendenza senza nome del pacchetto (`info` per una cartella locale, avviso per un URL): non controllata | script delle dipendenze |
+| `INPUT_TOO_LARGE` | `fail` o rilievo | file oltre i tetti di 7.3 | chi legge un file indicato |
+| `INPUT_INVALID` | `fail` | contenuto che non ha la forma attesa | `options-score.py`, `findings.py`, diario, metriche |
+| `PATH_NOT_FOUND` | `fail` | file o cartella da esaminare inesistente | `ingest.py`, `repo-index.py`, `injection-scan.py` |
+| `PATH_OUTSIDE_ROOT` | `error` o `fail` | percorso da prenotare o indicizzare fuori dalla radice | `claims.py`, `repo-index.py` |
+| `FILE_SKIPPED` | avviso | file o cartella non esaminati, con il motivo | controlli, adattatori, scansioni di cartelle |
+| `FILE_TOO_LARGE` | avviso | file oltre il tetto: solo elencato o non letto | `repo-index.py`, `ingest.py` |
+| `FILE_UNREADABLE` | avviso | file illeggibile, escluso | `repo-index.py` |
+| `SYMLINK_SKIPPED` | avviso | collegamento non seguito | `repo-index.py`, `ingest.py` |
+| `WALK_TRUNCATED` | avviso; errore in `staleness.py` e `risk.py` | visita della cartella interrotta al tetto di voci | `run-checks.py`, livello 2; script delle dipendenze; `staleness.py`, `risk.py` |
+| `DETAILS_TRUNCATED` | avviso; rilievo se sono omessi errori | dettagli oltre il tetto omessi, con il totale | tutti |
+| `GIT_MISSING` | `not_run` | `git` non installato | `review-package.py` |
+| `GIT_FAILED` | `error` | comando `git` non riuscito | `review-package.py`, `plan-drift.py` |
+
+**Gruppo Manager: flussi, scheduler, revisori, metriche**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `CONDITION_RUNTIME` | avviso | condizione non valutabile: manca un fatto di runtime | `phase-gate.py` |
+| `FLOW_NOT_RECORDED` | `not_run` | manca `stato/flusso.json` | `phase-gate.py`, metriche |
+| `FLOW_MISMATCH` | `fail` | il flusso richiesto non è quello registrato | metriche |
+| `PLAN_INVALID` | rilievo | piano di assegnazione illeggibile o incompleto | `validate-assignment.py` |
+| `NOT_QUEUED` | `fail` | compito non presente in coda | `scheduler.py start`, `cancel` |
+| `NOT_ACTIVE` | `fail` | compito non attivo | `scheduler.py done` |
+| `CANCEL_ACTIVE` | `fail` | un compito attivo non si annulla | `scheduler.py cancel` |
+| `DEPENDENCY_PENDING` | `fail` | dipendenze non ancora soddisfatte | `scheduler.py start` |
+| `DEPENDENTS_BLOCKED` | avviso | compiti in coda che non potranno più partire | `scheduler.py cancel` |
+| `MSEL_NOT_FOUND` | `fail`; avviso nelle metriche | scelta del modello citata ma inesistente | `model-select.py`, metriche |
+| `NO_ESCAPE_DATA` | avviso | nessun dato sui difetti sfuggiti | metriche |
+| `DIFF_NOT_FOUND` | rilievo | file del diff inesistente | `route-reviewers.py` |
+| `DIFF_INVALID` | `fail` | il file non è un diff né un pacchetto di revisione | `route-reviewers.py`, `guardrail-check.py`, adattatori |
+| `MESSAGE_NOT_FOUND` | rilievo | messaggio da controllare inesistente | `report-check.py` di `project-reporting` |
+| `TASK_ID_INVALID` | `error`; `fail` in `review-package.py` | ID di compito fuori formato (sezione 5) | registro, `progress.py`, `plan-drift.py`, `review-package.py` |
+| `NO_WAVES` | `not_run` | nessun file di wave da controllare | `contracts-check.py` |
+| `NO_PRACTICE_BRIEF` | avviso | manca il foglio delle buone pratiche della wave | `task-brief.py` |
+
+**Gruppo Contesto e conoscenza**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `TYPE_NOT_SET` | `not_run` | tipo di progetto non registrato | intake |
+| `ITEM_UNKNOWN` | `fail` | voce assente dalla lista del tipo di progetto | intake |
+| `SOURCE_NOT_FOUND` | `fail` | fonte `SRC` inesistente | completezza, candidati di contraddizione |
+| `TRUNCATED` | avviso | tabella o testo tagliato ai tetti di conversione | `ingest.py` |
+| `DRAFT_MISSING` | `fail` | manca `bozza-v<N>.md` | `pack-build.py` |
+| `VERSION_INVALID` | `fail` | versione del pacchetto diversa dalla successiva | `pack-build.py` |
+| `CONTRACT_TOO_LARGE` | avviso | contratto oltre 1 MB: solo elencato | `pack-build.py` |
+| `INDEX_MISSING` | avviso | indice del codice assente | `pack-build.py` |
+| `PACK_NOT_FOUND` | `fail` | pacchetto `CTX` inesistente | delta, `cite-check.py`, `numbers-check.py` |
+| `MAX_TOKENS_INVALID` | `fail` | tetto di token della fetta non valido | `slice.py`, `memory.py read-slice` |
+| `CITATION_SUPERSEDED` | avviso | citazione di una fonte sostituita | `cite-check.py` |
+| `NUMBER_UNVERIFIED` | rilievo | numero senza citazione o con citazione non risolvibile | `numbers-check.py` |
+| `SUMMARY_NOT_FOUND` | rilievo | riepilogo da controllare inesistente | `summary-check.py` |
+| `SECTION_ORDER` | rilievo | sezioni fuori dall'ordine richiesto | `summary-check.py`, `req-doc.py`, `report-check.py` |
+| `RESEARCH_NOT_FOUND` | `fail` | ricerca `RS` inesistente | `research-log.py` |
+| `ALREADY_CLOSED` | `fail` | ricerca già chiusa | `research-log.py` |
+| `MCP_CONFIGURED` | nota | server MCP presente nella configurazione | `mcp-health.py` |
+| `MCP_NOT_VERIFIED` | avviso | server configurato, funzionamento non provato | `mcp-health.py` |
+
+**Gruppi Prodotto e Architettura**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `REQUIREMENTS_NOT_FOUND` | `fail` | documento dei requisiti inesistente | script `req-*`, tracciabilità, `wave-validate.py` |
+| `REQUIREMENTS_UNREADABLE` | `fail` | documento dei requisiti illeggibile | come sopra |
+| `ADR_ALREADY_SUPERSEDED` | `fail` | l'ADR è già stato sostituito | `adr.py activate`, `adr.py supersede` |
+| `ADR_UNREADABLE` | avviso in elenco, `error` in attivazione e sostituzione | ADR illeggibile | `adr.py` |
+| `MODEL_NOT_FOUND` | `fail` | modello di architettura inesistente | `arch-model-validate.py`, `trace-matrix.py` |
+| `MODEL_UNREADABLE` | `fail` | modello di architettura illeggibile | come sopra |
+| `ELEMENT_DUPLICATE` | rilievo | alias o elemento definito più volte nel modello | `arch-model-validate.py`, `domain-check.py`, `threat-coverage.py` |
+| `RATING_MISSING` | rilievo | manca il voto di un'opzione per un criterio | `options-score.py` |
+| `RATING_INVALID` | rilievo | voto diverso da un intero da 1 a 5 | `options-score.py` |
+| `RATING_UNWEIGHTED` | avviso | voto per un criterio senza peso | `options-score.py` |
+| `CONTRACT_NOT_FOUND` | `fail` | contratto inesistente | `openapi-lint.py`, `api-breaking.py`, `api-trace.py` |
+| `CONTRACT_INVALID` | `fail`; avviso per un'operazione con troppi ID | contratto illeggibile o non OpenAPI | come sopra |
+| `CONTRACT_FORMAT_UNSUPPORTED` | `not_run` | contratto AsyncAPI, non ancora supportato | come sopra |
+| `EXTERNAL_REF_PRESENT` | `not_run` | `$ref` non locale: lo strumento esterno non parte | `openapi-lint.py`, `api-breaking.py` |
+| `TOOL_NOT_FOUND` | `not_run` | `spectral` o `oasdiff` richiesto ma assente | `openapi-lint.py`, `api-breaking.py` |
+| `TOOL_FAILED` | `error` | strumento non avviabile, fuori tempo o con uscita illeggibile | `openapi-lint.py`, `api-breaking.py` |
+| `TRACE_TRUNCATED` | avviso | rilievi o operazioni oltre il tetto omessi, con i totali | `api-trace.py` |
+
+**Gruppo Sviluppo**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `WAVES_NOT_FOUND` | `fail` | nessun file di wave | `wave-validate.py`, `wave-graph.py`, `wave-size.py` |
+| `WAVE_NOT_FOUND` | `fail` | wave richiesta inesistente | `wave-gate.py`, `plan-drift.py`, fette di contesto |
+| `WAVE_INVALID` | rilievo o `fail` | file di wave che non rispetta 5.2 | script che leggono le wave |
+| `WAVE_INDEX_MISMATCH` | avviso | indice e file di wave non coincidono | `wave-validate.py` |
+| `DEPENDENCY_UNKNOWN` | rilievo; avviso in `wave-graph.py` | dipendenza da una wave inesistente | `wave-validate.py`, `wave-graph.py` |
+| `CODE_NOT_AVAILABLE` | `not_run` | codice non ancora scritto: rapporto non calcolabile | `wave-size.py` |
+| `REPORT_NAME` | motivo di `DRIFT_NOT_CHECKED` | nome del report diverso da `<compito>.report.md` | `report-check.py` di `dev-tracking` |
+| `DRIFT_CHECK_FAILED` | rilievo, `error` | confronto con il piano non riuscito | `report-check.py` di `dev-tracking` |
+| `DRIFT_NOT_CHECKED` | avviso | confronto con il piano non eseguito, con il motivo | `report-check.py` di `dev-tracking` |
+| `DRIFT_BASE_MISSING` | motivo di `DRIFT_NOT_CHECKED` | manca `base=` nel registro | `plan-drift.py` |
+| `TASK_UNPLANNED` | motivo di `DRIFT_NOT_CHECKED` | lavoro di livello wave (`Wnn-<nome>`) senza file dichiarati | `report-check.py` |
+| `DRIFT_COMMITS_MISSING` | motivo di `DRIFT_NOT_CHECKED` | manca `commits=` nel registro | `plan-drift.py` |
+| `NO_BUNDLE_FILES` | avviso, `not_run` | nessun file da misurare nella cartella di build | `bundle-size.py` |
+
+**Gruppo Qualità: controlli e strumenti esterni**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `NO_CHECKS_CONFIGURED` | avviso, `not_run` | nessuno strumento per il livello, o nessun comando dichiarato in `checks` | `run-checks.py`, `migration-dryrun.py`, `e2e-run.py`, `env-doctor.py`, `deps-update.py` |
+| `NO_RELATED_TESTS` | avviso | nessun test collegato ai file cambiati | `run-checks.py`, livello 2 |
+| `NO_TESTS_COLLECTED` | avviso | lo strumento non ha trovato test | `run-checks.py` |
+| `NO_PACKAGE_SOURCES` | avviso, `not_run` | nessun elenco di dipendenze da controllare | `run-checks.py` (`osv-scanner`) |
+| `WARNINGS_FOUND` | avviso | lo strumento ha dato solo avvisi | `run-checks.py` (`zap-baseline`) |
+| `RUN_INCOMPLETE` | avviso, `not_run` | esecuzione di livello 3 non conclusa (5.6) | `run-checks.py` |
+| `TOOL_UNKNOWN` | `error` | strumento non noto e senza `command` | `run-checks.py` |
+| `TOOL_ERROR` | rilievo, `error` | lo strumento è uscito con un errore proprio | `run-checks.py`, adattatori |
+| `TOOL_TIMEOUT` | rilievo, `error` | tempo massimo superato | `run-checks.py`, adattatori |
+| `TOOL_WARNINGS` | avviso | analisi parziale dichiarata dallo strumento | `semgrep-adapter.py` |
+| `NO_FILES` | avviso; `not_run`, oppure `pass` se solo binari o eliminati | nessun file da analizzare | adattatori |
+| `NO_RULES` | avviso, `not_run` | nessuna regola locale disponibile | `semgrep-adapter.py` |
+| `RULES_TRUNCATED` | avviso | regole oltre il tetto non usate | `semgrep-adapter.py` |
+| `RULES_UNAVAILABLE` | avviso | regole del catalogo non utilizzabili | `semgrep-adapter.py` |
+
+**Gruppo Qualità: rilievi e buone pratiche**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `FINDING_INVALID` | `error` | rilievo registrato illeggibile o non valido | `findings.py`, gate |
+| `FINDING_NOT_FOUND` | `fail` | rilievo inesistente | `findings.py set-status` |
+| `FINDING_IS_DUPLICATE` | `fail` | si aggiorna il primo del gruppo, non il duplicato | `findings.py set-status` |
+| `FINDING_SKIPPED` | avviso | rilievo illeggibile escluso | `findings.py list`, `dedupe-findings.py` |
+| `PRACTICE_INVALID` | avviso; `error` per la voce richiesta | buona pratica che non rispetta 3.5 | catalogo, `practice-rule.py` |
+| `PRACTICE_UNREADABLE` | avviso; `error` per la voce richiesta | buona pratica illeggibile | catalogo, `practice-rule.py` |
+| `PRACTICE_NOT_FOUND` | `fail` | buona pratica inesistente | `practice-rule.py` |
+| `CATALOG_TRUNCATED` | avviso | catalogo oltre il tetto di lettura | lettori del catalogo |
+| `PRACTICES_TRUNCATED` | avviso | buone pratiche omesse dal foglio | `practice-brief.py` |
+| `LESSONS_UNREADABLE` | avviso | lezioni non leggibili, foglio senza lezioni | `practice-brief.py` |
+| `OUTPUT_INVALID` | `error` | il percorso del foglio passa da un collegamento: nulla è scritto | `practice-brief.py` |
+| `RULE_FILE_INVALID` | `fail`; avviso in `semgrep-adapter.py` | `rule_file` assente, illeggibile o fuori da `buone-pratiche/` | `practice-rule.py`, `semgrep-adapter.py` |
+| `RULE_NOT_APPLICABLE` | `fail` | la pratica non è `mechanical`, o mancano regola, esempi o linguaggio per provarla | `practice-rule.py` |
+| `RULE_TEST_FAILED` | rilievo | la regola non distingue l'esempio giusto da quello sbagliato | `practice-rule.py` |
+
+**Gruppo Qualità: test Playwright**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `NO_TEST_FILES` | avviso, `not_run` | nessun file di test da controllare | `pw-lint.py` |
+| `NO_TESTS_RUN` | avviso, `not_run` | nessun test eseguito | `pw-run.py`, `pw-flaky.py`, `e2e-run.py`, `trace-tests.py` |
+| `RUN_ERROR` | rilievo | errore fuori dai singoli test | `pw-run.py`, `pw-flaky.py`, `e2e-run.py`, `trace-tests.py` |
+| `TEST_FLAKY` | avviso | test superato solo dopo una ripetizione | `pw-run.py` |
+| `TESTS_UNLISTED` | avviso; rilievo in `pw-flaky.py` | test oltre il tetto o non riconducibili all'elenco | `pw-run.py`, `pw-flaky.py` |
+| `TRACE_INVALID` | `fail` | traccia illeggibile o oltre i tetti | `pw-trace-summary.py` |
+| `LINES_SKIPPED` | avviso | righe della traccia non leggibili, saltate | `pw-trace-summary.py` |
+| `MEMBER_IGNORED` | avviso | file dell'archivio con percorso non sicuro, ignorato | `pw-trace-summary.py` |
+
+**Gruppo Sviluppo: API, integrazioni e dati**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `OPERATION_NOT_IMPLEMENTED` | rilievo | operazione del contratto senza rotta, in codice letto senza dubbi | `api-impl-check.py` |
+| `OPERATION_NOT_TESTED` | rilievo | nessun test chiama l'operazione | `api-impl-check.py` |
+| `OPERATION_NOT_VERIFIED` | avviso, `not_run` | operazione che lo script non sa giudicare o non può chiamare, con il motivo | `api-impl-check.py`, `contract-test.py` |
+| `NO_OPERATIONS` | avviso, `not_run` | nessuna operazione da controllare | `api-impl-check.py`, `contract-test.py` |
+| `EXAMPLE_NOT_CHECKED` | avviso | esempio che non si può confrontare con il suo schema | `contract-test.py` |
+| `NO_EXAMPLES` | avviso, `not_run` | il contratto non ha esempi | `contract-test.py` |
+| `NO_SAMPLES` | avviso, `not_run` | nessun messaggio di esempio nella cartella | `message-schema.py` |
+| `SCHEMA_KEYWORD_UNSUPPORTED` | avviso; nota in `gen-data.py` | parola chiave o formato dello schema non controllato | `contract-test.py`, `message-schema.py`, `gen-data.py` |
+| `NO_SQL_STATEMENTS` | avviso; `not_run` se nessun file ha istruzioni | file SQL senza istruzioni | `migration-safety.py` |
+| `SQL_UNREADABLE` | rilievo | SQL che non si divide in istruzioni in modo certo | `migration-safety.py` |
+| `SQL_UNCHECKED` | avviso | istruzione non riconosciuta: va letta da una persona | `migration-safety.py` |
+| `DYNAMIC_SQL` | avviso | SQL composto durante l'esecuzione o letto da altrove | `migration-safety.py` |
+
+**Gruppo Sviluppo: sicurezza e cloud**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `AUTHZ_MATRIX_MISSING` | avviso, `not_run` | il documento dei requisiti non ha la matrice ruoli × risorse | `authz-matrix.py` |
+| `AUTHZ_MATRIX_INVALID` | `fail` | matrice illeggibile o con righe o colonne ripetute | `authz-matrix.py` |
+| `AUTHZ_UNDECLARED` | avviso; rilievo se il testo della cella non si riconosce | cella vuota o coppia assente dalla matrice | `authz-matrix.py` |
+| `AUTHZ_CONFLICT` | rilievo | la matrice e un test si contraddicono | `authz-matrix.py` |
+| `AUTHZ_MARKER_INVALID` | avviso | dichiarazione `authz:` malformata o fuori da un test che gira | `authz-matrix.py` |
+| `PAGE_NOT_CHECKED` | avviso, `not_run` | la risposta non è la pagina attesa (reindirizzamento, errore) | `security-headers.py` |
+| `POLICY_UNRECOGNIZED` | rilievo | permesso in una forma non letta: mai trattato come sicuro | `iam-lint.py` |
+| `POLICY_NOT_CHECKED` | avviso | valore calcolato o riferimento da verificare a mano | `iam-lint.py` |
+| `POLICY_EMPTY` | avviso, `not_run` | nessuna politica nei file | `iam-lint.py` |
+| `PRIVILEGE_ESCALATION` | avviso | permesso con cui ci si può dare altri permessi | `iam-lint.py` |
+| `SERVICE_UNKNOWN` | avviso, `not_run` | servizio assente dalla tabella | `service-map.py` |
+| `COST_INCOMPLETE` | avviso, `not_run` | risorse senza prezzo: la stima è parziale | `infracost-adapter.py` |
+| `TOOL_NOT_CONFIGURED` | avviso, `not_run` | infracost senza chiave o configurazione | `infracost-adapter.py` |
+
+**Gruppo Sviluppo: dipendenze e ambiente**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `IMPORTS_NOT_CHECKED` | avviso; `not_run` in `import-rules.py` | importazioni non confrontate o non risolte, con il motivo | `deps-check.py`, `import-rules.py` |
+| `ADVISORY_EXCEPTIONS` | avviso, `not_run` | `osv-scanner.toml` esclude vulnerabilità: l'esito non può essere `pass` | `advisories.py` |
+| `UNSAFE_COMMAND` | avviso, `not_run` | il progetto farebbe eseguire codice o contattare un percorso di rete allo strumento, che non parte | script delle dipendenze, `devcontainer-build.py` |
+| `UPDATE_UNSUPPORTED` | avviso, `not_run` | aggiornamento non gestito per l'ecosistema | `deps-update.py` |
+| `UPDATE_FAILED` | `fail` | aggiornamento annullato: comando fallito o major non approvato nel lockfile | `deps-update.py apply` |
+| `PROPOSAL_STALE` | `fail` | manifest o lockfile cambiati dopo la proposta | `deps-update.py apply` |
+| `TREE_NOT_CLEAN` | `fail` | modifiche non salvate in un commit | `deps-update.py apply` |
+| `GIT_OPERATION_IN_PROGRESS` | `fail` | merge, rebase o simili in corso | `deps-update.py apply` |
+| `BRANCH_INVALID` | `fail` | ramo già esistente o nome non ammesso | `deps-update.py apply` |
+| `CLEANUP_INCOMPLETE` | avviso | cartella o contenitore di prova non rimosso | `deps-update.py`, `devcontainer-build.py`, `ddl-compile.py` |
+| `HOST_ACCESS` | avviso | il devcontainer chiede, o può chiedere, accesso alla macchina | `devcontainer-build.py` |
+| `DEVCONTAINER_NOT_FOUND` | avviso, `not_run` | nessun `devcontainer.json` | `devcontainer-build.py` |
+
+**Gruppo Qualità: end-to-end, accettazione, sicurezza dinamica, dati di prova**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `NO_TEST_REPORT` | avviso, `not_run` | il comando non usa `{report}`: non si sa se dei test sono girati | `e2e-run.py` |
+| `RESULTS_INVALID` | `fail` | risultati JUnit malformati o con DTD | `trace-tests.py`, `acceptance-report.py` |
+| `RESULTS_MISSING` | avviso, `not_run` | nessun file di risultati | `trace-tests.py` |
+| `RESULT_STALE` | avviso, `not_run`; `fail` se c'è un test rosso | risultati più vecchi dei test, o senza un test corrispondente | `trace-tests.py`, `acceptance-report.py` |
+| `NO_REQUIREMENTS` | avviso, `not_run` | documento senza requisiti attivi | `trace-tests.py` |
+| `CODE_NOT_INDICATED` | avviso | riga della matrice senza il codice che realizza il requisito | `acceptance-report.py` |
+| `SCAN_NEEDS_APPROVAL` | `fail` | la scansione completa richiede un'approvazione con la riga prevista | `zap-run.py` |
+| `SCAN_INSIGHT` | avviso | ZAP segnala un problema della scansione | `zap-run.py`, `dast-triage.py` |
+| `SCAN_VALIDITY_UNKNOWN` | avviso | la versione di ZAP non dice se la scansione è valida | `zap-run.py`, `dast-triage.py` |
+| `AUTH_MISSING` | avviso, `not_run` | variabile con la credenziale assente | `zap-run.py` |
+| `AUTH_NOT_VERIFIED` | avviso | accesso riuscito, o host contattati, non verificabili | `zap-run.py` |
+| `CREDENTIAL_EXPOSED` | rilievo | la credenziale di prova è arrivata a un host dal nome simile: va revocata | `zap-run.py` |
+| `REPORT_INVALID` | `fail` | rapporto di ZAP illeggibile | `dast-triage.py` |
+| `FINDINGS_TRUNCATED` | rilievo | avvisi oltre il tetto: non tutti sono diventati rilievi | `dast-triage.py` |
+| `FOLDER_NOT_IGNORED` | avviso | `stato/dast/`, `stato/e2e/` o l'archivio di posta ha un `.gitignore` diverso da `*`; oppure la registrazione o i casi di prova di un porting non sono ignorati da git | `zap-run.py`, `e2e-run.py`, `mail-ingest.py`, `input-capture.py` |
+| `OUTPUT_EXISTS` | `fail` | il file da scrivere esiste già | `gen-data.py`, `mail-ingest.py` |
+| `EDGE_CASE_SKIPPED` | nota | caso limite non ammesso dallo schema | `gen-data.py` |
+
+**Revisori: architettura e database**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `INDEX_STALE` | `not_run` | indice del codice assente, illeggibile, parziale o vecchio | `import-rules.py` |
+| `IMPORT_CYCLE` | rilievo; avviso se il ciclo è di soli tipi | ciclo di importazioni: uno per gruppo di file, con il percorso più corto | `import-rules.py` |
+| `LAYER_VIOLATION` | rilievo | uno strato importa uno strato sopra di lui | `import-rules.py` |
+| `LAYER_AMBIGUOUS` | rilievo | un file sta in più strati | `import-rules.py` |
+| `LAYER_UNKNOWN` | avviso | file in nessuno strato | `import-rules.py` |
+| `LAYER_EMPTY` | avviso; `not_run` se è vuoto tutto lo strato | uno strato, o uno dei suoi globs, non trova file | `import-rules.py` |
+| `LAYERS_NOT_CONFIGURED` | nota | strati non dichiarati: controllati solo i cicli | `import-rules.py` |
+| `SEQ_SCAN_LARGE` | rilievo | lettura sequenziale oltre `--rows` righe, sommando le partizioni | `explain-read.py` |
+| `NESTED_LOOP_LARGE` | rilievo | letture ripetute oltre `--rows` nel lato interno di un ciclo o in una sottoquery correlata | `explain-read.py` |
+| `ROWS_MISESTIMATED` | rilievo se le righe sono più del previsto e oltre 1000 in tutto, altrimenti avviso | stima ed effettivo distano di 10 volte o più | `explain-read.py` |
+| `PLAN_NOT_ANALYZED` | avviso, `not_run` senza rilievi | piano senza `ANALYZE` | `explain-read.py` |
+| `REMOTE_NOT_VISIBLE` | avviso, `not_run` senza rilievi | nodo remoto o personalizzato: il suo lavoro non si vede | `explain-read.py` |
+| `FORMAT_UNSUPPORTED` | `not_run`; in `i18n-check.py` avviso che porta a `not_run` | formato del file non gestito | `explain-read.py`, `i18n-check.py` |
+
+**Revisori: accessibilità e traduzioni**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `CONTRAST_TOO_LOW` | rilievo | rapporto sotto la soglia, senza arrotondare | `contrast.py` |
+| `COLOR_UNSUPPORTED` | avviso, `not_run` senza rilievi | colore che non è `#rgb`, `#rrggbb` o `rgb()` opaco | `contrast.py` |
+| `KEY_MISSING` | rilievo; avviso per una forma plurale diversa da `other` | chiave assente o traduzione vuota | `i18n-check.py` |
+| `KEY_EXTRA` | avviso | chiave che la base non ha | `i18n-check.py` |
+| `KEY_DUPLICATE` | rilievo | chiave ripetuta nello stesso file | `i18n-check.py` |
+| `PLACEHOLDER_MISMATCH` | rilievo; avviso per una forma plurale, un tipo cambiato o un nome perso nel ramo `other` | segnaposto diversi dalla base | `i18n-check.py` |
+| `ICU_INVALID` | rilievo | messaggio ICU non analizzabile | `i18n-check.py` |
+| `PLURAL_FORM_MISSING` | rilievo | manca la forma `other` | `i18n-check.py` |
+| `VALUE_NOT_TEXT` | rilievo; avviso se è nella base | valore non testuale | `i18n-check.py` |
+| `ENCODING_INVALID` | rilievo; `fail` se è la base | file non UTF-8 | `i18n-check.py` |
+| `MESSAGE_NOT_CHECKED` | avviso, `not_run` senza rilievi | messaggio che lo script non sa leggere con certezza | `i18n-check.py` |
+
+**Revisori: consegna**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `APPROVAL_COMMITTED` | `fail` | la voce, con o senza risposta, è già in un commit o nell'indice di git: serve un'approvazione nuova | `approval.py check`, `zap-run.py`, `deps-update.py apply`, `flow-halt.py clear` |
+| `COMMIT_INVALID` | rilievo | messaggio fuori dal formato Conventional Commits: nessuna versione proposta | `commit-lint.py`, `semver-bump.py` |
+| `NO_COMMITS` | avviso, `not_run` | intervallo vuoto | `commit-lint.py`, `semver-bump.py` |
+| `BUMP_UNCERTAIN` | avviso | un `revert` conta come patch, ma può essere incompatibile; il tag proposto esiste già o ce n'è uno più alto; il corpo di uno squash o di un merge elenca un commit con `!` | `semver-bump.py`, `commit-lint.py` (solo l'ultimo caso) |
+| `CONFLICT_MARKER` | rilievo | marcatore di conflitto rimasto nel file o nell'indice; `conflict-marker-size` vale da 4 a 20, ogni altro valore è `FILE_SKIPPED` e `not_run` | `conflict-check.py` |
+| `UNMERGED_PATH` | rilievo | percorso non unito secondo git | `conflict-check.py` |
+| `LOCKFILE_CONFLICT` | rilievo | lockfile in conflitto: si rigenera, non si unisce a mano | `conflict-check.py` |
+| `FILE_UNSUPPORTED` | avviso, `not_run` | nessuno strumento per quel tipo di file | `cicd-lint.py` |
+
+**Supervisione**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `AUDIT_MISSING` | avviso | la fase o la wave non ha un controllo di supervisione successivo all'ultimo lavoro; si segnala solo se il gate non ha errori | `phase-gate.py` |
+| `RULE_NOT_EVALUATED` | avviso | regola di 01 §5 non valutata per dati mancanti, con il motivo | `oversight-audit.py`, `anomaly-check.py` |
+| `VIOLATION_ACCEPTED` | nota | violazione già accettata dall'utente con l'`APR` citata | `oversight-audit.py` |
+| `VERSION_NOT_VERIFIED` | nota | rilascio in produzione approvato con una domanda che non dice versione e impronta, o senza registro | `oversight-audit.py` |
+| `HALT_REMOVED` | rilievo | fermo tolto senza la risposta dell'utente | `oversight-audit.py` |
+| `HALT_LOG_CORRUPT` | avviso | registro dei fermi illeggibile; l'audit lo riporta come `RULE_NOT_EVALUATED` | `flow-halt.py` |
+| `NOT_HALTED` | `fail` | il flusso non è fermo | `flow-halt.py` |
+| `APPROVAL_STALE` | `fail` | risposta precedente al fermo, già usata, annullata da una richiesta successiva o di un altro flusso | `flow-halt.py`, `rollback-plan-check.py`; nel messaggio di `PROD_APPROVAL_MISSING` |
+| `FACT_CONFLICT` | `fail` | fatto già registrato con un altro valore, o che toglierebbe un'approvazione | `flow-profile.py fact` |
+| `FLOW_OPEN` | `fail` | l'esecuzione corrente non è chiusa: lavori attivi (sempre), oppure coda, approvazioni di fase respinte o senza risposta, stato illeggibile (serve `--restart "<motivo>"`) | `flow-profile.py <flusso> --record` |
+| `FLOW_RESTARTED` | avviso; nell'audit regola importante | un'esecuzione abbandonata con `--restart` aveva ancora qualcosa di aperto | `flow-profile.py <flusso> --record`, `oversight-audit.py` |
+
+**Conoscenza, tecnologie, rischi**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `PACKAGE_NOT_FOUND` | `not_run` | pacchetto assente dal registro interrogato (può stare su un altro registro) | `registry-check.py` |
+| `PRIVATE_REGISTRY` | `not_run` | origine pubblica non provata: il nome non esce dalla macchina | `registry-check.py` |
+| `RESPONSE_INVALID` | `not_run` | risposta del registro non riconosciuta | `registry-check.py`, `eol-check.py` |
+| `NO_STABLE_VERSION` | rilievo | solo versioni di prova o ritirate | `registry-check.py` |
+| `PACKAGE_DEPRECATED` | avviso | pacchetto dichiarato superato da chi lo pubblica | `registry-check.py` |
+| `EOL_UNKNOWN` | `not_run` | prodotto, ciclo o data non riconosciuti: mai "supportato" | `eol-check.py` |
+| `SUPPORT_ENDED` | avviso | supporto attivo finito, restano le correzioni di sicurezza | `eol-check.py` |
+| `PRODUCT_DISCONTINUED` | avviso | prodotto non più realizzato | `eol-check.py` |
+| `VERSION_UNVERIFIED` | avviso | la versione indicata non è tra quelle note del ciclo | `eol-check.py` |
+| `RISK_INCOMPLETE` | rilievo | rischio senza un campo obbligatorio o con un segnaposto | `risk.py` |
+| `SCORE_MISMATCH` | avviso | punteggio scritto diverso da probabilità × impatto | `risk.py` |
+
+**Prodotto: interfaccia, prototipi, funzioni**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `UX_FLOW_INVALID` | rilievo | riga del documento dei flussi fuori dal formato | `flow-check.py` |
+| `SCREEN_NOT_DEFINED` | rilievo | schermata del diagramma senza la sua sezione | `flow-check.py` |
+| `INTERFACE_NOT_DECLARED` | avviso | requisito senza `Interfaccia`: non si sa se serve un flusso | `flow-check.py` |
+| `REQ_NOT_FOUND` | rilievo | ID citato ma assente, rimosso o scritto male | `flow-check.py`, `feature-gap.py`, `feedback.py` |
+| `START_FAILED` | rilievo o `fail` | il prototipo non parte o manca la pagina iniziale (anche il contenitore di `devcontainer-build.py`) | `proto-smoke.py` |
+| `NOT_RESPONDING` | rilievo | una pagina o un suo file non risponde | `proto-smoke.py` |
+| `LABEL_MISSING` | rilievo | manca l'etichetta PROTOTIPO come primo elemento di `<body>` | `proto-smoke.py` |
+| `PROTOTYPE_TOO_LARGE` | avviso | più file del limite `prototyping.max_files` | `proto-smoke.py` |
+| `FEATURE_MISSING` | rilievo | requisito senza alcuna funzione, con un inventario certo | `feature-gap.py` |
+| `FEATURE_NOT_VERIFIED` | avviso, `not_run` | come sopra, ma l'inventario ha dei dubbi | `feature-gap.py` |
+| `FEATURE_NOT_FOUND` | rilievo | la mappa cita un elemento che nel codice non c'è | `feature-gap.py` |
+| `FEATURE_NOT_REQUESTED` | avviso | funzione presente che nessun requisito chiede | `feature-gap.py` |
+| `MARKET_FEATURE_MISSING` | avviso | funzione che hanno tutti i concorrenti e il prodotto no | `feature-gap.py` |
+
+**Architettura: dominio, minacce, infrastruttura come codice**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `PARSE_ERROR` | rilievo | documento fuori dal formato fisso della skill, con la riga | `domain-check.py`, `threat-coverage.py`, `arch-model-validate.py` |
+| `SQL_UNCHECKED` | avviso | con Python precedente alla 3.12 alcuni nomi tra virgolette non sono verificati | `ddl-compile.py` |
+| `APPROVAL_MISMATCH` | rilievo o `fail` | l'approvazione non contiene la riga esatta richiesta | `threat-coverage.py`, `approval.py check`, `flow-halt.py` |
+| `PROVIDER_NOT_PINNED` | rilievo | versione del provider senza limite superiore | `iac-structure-check.py` |
+| `MODULE_NOT_PINNED` | rilievo | modulo senza versione fissata | `iac-structure-check.py` |
+| `MODULE_STRUCTURE` | rilievo | cartelle o file del modulo diversi dalla struttura attesa | `iac-structure-check.py` |
+| `STATE_NOT_PROTECTED` | rilievo | stato locale, senza blocco o non cifrato | `iac-structure-check.py` |
+| `ENVIRONMENTS_NOT_SEPARATED` | rilievo | ambienti con lo stesso stato o usati come moduli | `iac-structure-check.py` |
+| `TAGS_MISSING` | rilievo | mancano le etichette comuni | `iac-structure-check.py` |
+| `SECRET_LITERAL` | rilievo | segreto scritto nel file | `iac-structure-check.py` |
+| `IAC_NOT_EVALUATED` | avviso, `not_run` | valore o file che lo script non sa giudicare | `iac-structure-check.py` |
+
+**Rilascio: gate e registro**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `SBOM_MISSING` | `fail` | nessun elenco dei componenti valido per questo artefatto e versione | `release-checklist.py`, `release-record.py`, `sbom-scan.py` |
+| `SBOM_SCAN_MISSING` | `fail` | la ricerca delle vulnerabilità non è stata eseguita su questo artefatto | `release-checklist.py`, `release-record.py` |
+| `SBOM_SCAN_FAILED` | `fail` | l'ultima ricerca delle vulnerabilità non è `pass`: anche un `not_run` tiene chiuso il gate | `release-checklist.py`, `release-record.py` |
+| `SIGNATURE_INVALID` | `fail` | firma assente, non valida o di un'altra identità | `signature.py`, `release-checklist.py`, `release-record.py` |
+| `SMOKE_FAILED` | `fail` | controllo di salute in staging assente o non superato | `release-checklist.py`, `release-record.py` |
+| `ROLLBACK_PLAN_MISSING` | `fail` | piano di ritorno indietro assente | `rollback-plan-check.py`, `release-checklist.py` |
+| `ROLLBACK_PLAN_INCOMPLETE` | `fail` | piano senza una sezione, un comando o un dato obbligatorio | `rollback-plan-check.py` |
+| `ROLLBACK_NOT_TESTED` | `fail` | manca l'esito `rollback` per questi artefatti | `release-checklist.py` |
+| `ROLLBACK_NOT_TESTED_IN_STAGING` | `fail` | il piano non riporta una prova in staging valida per questi artefatti | `rollback-plan-check.py` |
+| `SIGNER_NOT_DECLARED`, `SIGNER_MISMATCH` | `fail` | `release.signer` manca, o la firma da registrare è di un altro | `signature.py`; il primo anche `release-checklist.py`, `release-record.py` |
+| `PLATFORMS_NOT_DECLARED` | `fail` | si rilascia un'immagine e `release.platforms` manca | `release-checklist.py`, `release-record.py` |
+| `BACKUP_NOT_VERIFIED` | `fail` | migrazione irreversibile e l'ultima prova di ripristino non è riuscita per questa versione | `rollback-plan-check.py`, `release-checklist.py`, `release-record.py` |
+| `MIGRATION_APPROVAL_MISSING` | `fail` | migrazione irreversibile senza il suo sì, o con un sì non più valido | `rollback-plan-check.py`, `release-checklist.py` |
+| `VERSION_NOT_DEPLOYED` | `fail` | versione non rilasciata bene in staging con gli stessi artefatti | `release-checklist.py`, `health-check.py` |
+| `PROD_APPROVAL_MISSING` | `fail` | manca un sì valido per questi artefatti; il messaggio dice perché | `release-checklist.py`, `release-record.py` |
+| `RELEASE_OPEN` | `fail` | un altro rilascio sullo stesso indirizzo, o in un ambiente non più dichiarato, non è concluso | `release-checklist.py`, `release-record.py` |
+| `RELEASE_NOT_OPEN` | `fail`; `not_run` in `canary-analysis.py` | nessun rilascio in corso a cui riferirsi | `release-record.py`, `canary-analysis.py` |
+| `RELEASE_NOT_FINISHED` | nota | rilascio in produzione mai concluso nel registro | `oversight-audit.py` |
+| `STATE_WRITE_FAILED` | `error` | lo stato non si è potuto scrivere: niente è stato registrato | `release-record.py` |
+
+**Rilascio: salute e canary**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `UNHEALTHY` | `fail` | un percorso di salute non dà la risposta dichiarata | `health-check.py` |
+| `ENDPOINTS_NOT_DECLARED` | `not_run` | nessun percorso di salute dichiarato | `health-check.py` |
+| `ERROR_RATE_EXCEEDED` | `fail` | errori oltre la soglia: si torna indietro | `canary-analysis.py` |
+| `LATENCY_EXCEEDED` | `fail` | latenza oltre la soglia: si torna indietro | `canary-analysis.py` |
+| `BASELINE_NOT_VERIFIED` | avviso | il registro non sa se la versione di confronto è quella in produzione | `canary-analysis.py` |
+| `BASELINE_UNHEALTHY` | `not_run` | la versione di confronto è già in errore | `canary-analysis.py` |
+| `NOT_ENOUGH_DATA` | `not_run` | troppo poche richieste per giudicare | `canary-analysis.py`, `slo-calc.py`, `load-test.py` |
+| `WINDOWS_NOT_COMPARABLE` | `not_run` | finestre di misura diverse | `canary-analysis.py`, `slo-calc.py` |
+| `METRICS_INVALID` | `not_run` | misure mancanti o impossibili | `canary-analysis.py`, `slo-calc.py` |
+
+**Catena di fornitura**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `SBOM_FAILED` | `error` | lo strumento non ha prodotto un elenco leggibile | `sbom.py` |
+| `SBOM_EMPTY` | `not_run` | elenco senza componenti: non vuol dire "nessuna vulnerabilità" | `sbom.py`, `sbom-scan.py` |
+| `SBOM_MISMATCH` | `fail` | l'elenco è di un altro artefatto | `sbom-scan.py` |
+| `COMPONENT_NOT_CHECKED` | `not_run` | componenti che lo scanner non sa controllare (per esempio i pacchetti rpm) | `sbom-scan.py` |
+| `VULN_DB_UNAVAILABLE` | `not_run` | database delle vulnerabilità non disponibile | `sbom-scan.py` |
+
+**Pipeline e contenitori**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `LINT_ERROR` | `fail`; avviso per i consigli di helm | errore di forma | `pipeline-lint.py`, `manifest-lint.py`, `docs-lint.py` |
+| `PLAINTEXT_SECRET` | `fail` | segreto scritto nel file | `secret-refs.py`, `k8s-policy.py` |
+| `UNKNOWN_SECRET_REF` | `fail` | segreto usato e non elencato nella documentazione | `secret-refs.py` |
+| `PROD_WITHOUT_APPROVAL_GATE` | `fail` | lavoro di produzione senza approvazione manuale | `secret-refs.py` |
+| `JOB_NOT_CLASSIFIED` | avviso, `not_run` | lavoro assente da `checks.pipelines` | `secret-refs.py` |
+| `JOB_MISCLASSIFIED` | `fail` | lavoro in `other` con un ambiente di produzione | `secret-refs.py` |
+| `APPROVAL_NOT_VERIFIABLE` | avviso, `not_run` | l'approvazione può esserci, ma il file non la prova | `secret-refs.py` |
+| `PIPELINE_NOT_EVALUATED` | avviso, `not_run` | parte della pipeline che lo script non sa giudicare | `pipeline-lint.py`, `secret-refs.py` |
+| `DRYRUN_FAILED` | `fail` | la prova a secco non è riuscita | `pipeline-dryrun.py` |
+| `DRYRUN_UNAVAILABLE` | `not_run` | nessuna prova a secco dichiarata, o in una forma non ammessa | `pipeline-dryrun.py` |
+| `RUNS_AS_ROOT` | `fail` | contenitore che può girare come root | `k8s-policy.py` |
+| `NO_RESOURCE_LIMITS` | `fail` | mancano le richieste di risorse o il limite di memoria | `k8s-policy.py` |
+| `NO_PROBES` | `fail` | mancano i controlli di salute | `k8s-policy.py` |
+| `PRIVILEGED` | `fail` | privilegi o accesso al nodo | `k8s-policy.py` |
+| `LATEST_TAG` | `fail` | immagine senza una versione fissa | `k8s-policy.py` |
+| `MANIFEST_NOT_EVALUATED` | avviso, `not_run` | risorsa o valore che lo script non sa giudicare | `k8s-policy.py`, `manifest-lint.py` |
+
+**Infrastruttura e costi**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `VALIDATE_ERROR` | `fail` | configurazione Terraform non valida | `terraform-run.py` |
+| `PLAN_DESTROYS_RESOURCES` | avviso | il piano distrugge o sostituisce una risorsa: uno per risorsa | `terraform-run.py` |
+| `PLAN_NOT_READ` | `not_run` | piano non letto per intero | `terraform-run.py` |
+| `PLAN_NEEDS_APPROVAL` | `fail` | ambiente di produzione, o che può esserlo, senza approvazione | `terraform-run.py`, `drift.py` |
+| `PROVIDER_UNAVAILABLE` | `not_run` | provider o moduli non scaricati | `terraform-run.py`, `drift.py` |
+| `BACKEND_NOT_COMPARED` | avviso | non si può confrontare lo stato con quello di produzione | `terraform-run.py`, `drift.py` |
+| `DRIFT_DETECTED` | `fail` | le risorse vere sono diverse dal codice | `drift.py` |
+| `STATE_EMPTY` | `not_run` | stato senza risorse | `drift.py` |
+| `COST_INCREASE` | `fail` | aumento oltre `finops.alert_increase_percent` | `cost-diff.py` |
+| `COST_NOT_COMPARABLE` | avviso, `not_run` | stime con risorse senza prezzo, valute o cartelle diverse | `cost-diff.py` |
+
+**Affidabilità**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `ERROR_BUDGET_EXHAUSTED` | `fail` | margine di errore finito | `slo-calc.py` |
+| `RULE_INVALID` | `fail` | regola di allarme non valida | `alert-rules.py` |
+| `RUNBOOK_MISSING` | `fail` | allarme senza runbook | `alert-rules.py` |
+| `RUNBOOK_NOT_VERIFIED` | avviso | runbook a un indirizzo esterno, non aperto | `alert-rules.py` |
+| `NFR_NOT_MET` | `fail` | misura oltre il limite del requisito | `load-test.py` |
+| `NFR_NOT_COMPARABLE` | `not_run` | la `Misura` non è nella forma confrontabile (03 §4.2) | `load-test.py` |
+| `RESTORE_FAILED` | `fail` | ripristino o verifica non riusciti | `restore-drill.py` |
+
+**Incidenti, assistenza, documentazione**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `TIMEZONE_MISSING` | avviso, `not_run`; `fail` nel postmortem | ora senza fuso | `timeline.py`, `postmortem-check.py` |
+| `LOG_WITHOUT_DATES` | avviso, `not_run` | file senza date riconosciute | `timeline.py` |
+| `LINES_WITHOUT_DATE` | avviso | righe senza data, attribuite all'evento prima | `timeline.py` |
+| `DATE_UNCLEAR` | avviso, `not_run` | data ambigua (giorno e mese scambiabili) | `timeline.py` |
+| `NO_EVENTS` | avviso, `not_run` | nessun evento nella finestra | `timeline.py` |
+| `SECTION_MISSING` | `fail` | sezione assente o vuota (codice comune) | `postmortem-check.py` |
+| `ACTION_WITHOUT_OWNER` | `fail` | azione senza responsabile | `postmortem-check.py` |
+| `ACTION_WITHOUT_DATE` | `fail` | azione senza scadenza | `postmortem-check.py` |
+| `ACTION_DATE_PAST` | `fail` | azione aperta con la scadenza già passata | `postmortem-check.py` |
+| `TIMELINE_ORDER` | `fail` | cronologia non in ordine | `postmortem-check.py` |
+| `SECRET_SUSPECT` | avviso | testo che somiglia a un segreto | `postmortem-check.py` |
+| `NEAR_DUPLICATE` | avviso | segnalazioni forse doppie: decide una persona | `dedupe.py` |
+| `REPORT_TOO_SHORT` | avviso, `not_run` | testo troppo breve per confrontarlo | `dedupe.py` |
+| `TRIAGE_UNDECIDED` | avviso, `not_run` | nessuna regola, o più d'una, decide | `triage-rules.py` |
+| `BROKEN_LINK` | `fail` | collegamento verso un file o un titolo che non esiste | `docs-lint.py` |
+| `ANCHOR_NOT_CHECKED` | avviso, `not_run` | ancora in un file che non si sa leggere | `docs-lint.py` |
+| `ANCHOR_CASE` | avviso | ancora con maiuscole diverse dal titolo | `docs-lint.py` |
+| `EXTERNAL_LINKS_NOT_CHECKED` | avviso | indirizzi esterni non aperti | `docs-lint.py` |
+| `FEATURE_UNDOCUMENTED` | `fail` | requisito visibile all'utente senza una pagina | `doc-coverage.py` |
+
+**Porting**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `DEPENDENCY_OUTSIDE` | avviso | un modulo usa codice fuori dalla cartella da portare | `module-order.py` |
+| `DEPENDENCY_LOCAL_NAME` | nota | modulo locale con il nome di uno della libreria standard: l'arco verso di lui è contato | `module-order.py` |
+| `SYMBOL_NOT_PORTED` | `fail`; avviso se la destinazione non è letta tutta | nome pubblico del vecchio senza corrispondente | `port-map.py` |
+| `SYMBOL_AMBIGUOUS` | avviso, `not_run` | più nomi equivalenti: si dichiara la coppia in `--renames` | `port-map.py` |
+| `EXTRA_PUBLIC_SYMBOL` | avviso | nome pubblico in più nel nuovo | `port-map.py` |
+| `RENAME_INVALID`, `RENAME_IGNORED` | `fail`; avviso | rinomina dichiarata verso un nome che non c'è, o che non riguarda i file letti | `port-map.py` |
+| `EXPORT_NOT_READ` | avviso, `not_run` | esportazione che lo script non sa leggere | `port-map.py` |
+| `NO_SYMBOLS` | avviso, `not_run` | nessun nome da confrontare | `port-map.py`, `api-surface-diff.py` |
+| `API_REMOVED`, `API_SIGNATURE_CHANGED` | `fail`; avviso se chi chiama non se ne accorge | nome tolto o firma cambiata | `api-surface-diff.py` |
+| `API_ADDED` | avviso | nome pubblico in più | `api-surface-diff.py` |
+| `SIGNATURE_NOT_CHECKED` | avviso, `not_run`; nota per gli attributi di istanza | differenza che lo script non sa giudicare | `api-surface-diff.py` |
+| `HARDCODED_PATH`, `SHELL_SPECIFIC`, `OS_API`, `ARCH_SPECIFIC`, `NATIVE_DEPENDENCY` | avviso, `not_run` | codice legato alla piattaforma: ogni occorrenza va valutata | `platform-scan.py` |
+| `DIALECT_CONSTRUCT` | `fail`; avviso se si scrive uguale ma significa altro | costrutto del dialetto di partenza | `sql-dialect-scan.py` |
+| `TYPE_MISMATCH`, `CONSTRAINT_MISSING` | `fail`; avviso e `not_run` se sulla tabella c'è un `ALTER` non letto | tipo non previsto dalla mappa, vincolo perso | `schema-diff.py` |
+| `COLUMN_MISSING` | `fail` | colonna o tabella persa | `schema-diff.py`, `data-verify.py` |
+| `TYPE_LOSSY` | avviso, `not_run` se non è una scelta dichiarata | il tipo di destinazione può non contenere tutti i valori | `schema-diff.py` |
+| `EXPRESSION_DECLARED`, `EXPRESSION_UNUSED` | avviso | coppia dichiarata uguale nella mappa: usata (con le colonne), o mai usata; un valore scritto si dichiara solo per `tabella.colonna` | `schema-diff.py` |
+| `SCHEMA_EXTRA` | avviso | tabella, colonna o vincolo in più | `schema-diff.py`, `data-verify.py` |
+| `ROW_COUNT_MISMATCH`, `CHECKSUM_MISMATCH`, `SAMPLE_MISMATCH` | `fail` | righe, impronte o campioni diversi | `data-verify.py` |
+| `NULL_AMBIGUOUS` | avviso, `not_run` | non si distingue il valore assente dal testo vuoto | `data-verify.py` |
+| `COLUMN_NOT_COMPARED` | avviso, `not_run` | colonna SQLite calcolata a ogni lettura (`VIRTUAL`): non si valuta | `data-verify.py` |
+| `NULL_NOT_PROVEN` | avviso | testi vuoti tra virgolette e nessun NULL: vale solo se lo strumento di esportazione li distingue | `data-verify.py` |
+| `TABLE_EMPTY` | avviso, `not_run` | tabella vuota: nessuna prova | `data-verify.py` |
+| `KEY_DUPLICATE`, `SAMPLE_INCOMPLETE`, `TABLES_NOT_COMPARED` | avviso | limiti del confronto | `data-verify.py` |
+| `PII_NOT_REMOVED` | `fail`, non scrive nulla | dato personale o segreto rimasto | `input-capture.py` |
+| `NAMES_NOT_CHECKED`, `FIELDS_IGNORED` | avviso; nota | nomi di persona non riconosciuti; campi della registrazione non usati | `input-capture.py` |
+| `OUTPUT_DIFFERS` | `fail` | uscita o codice diversi, con il numero di casi | `diff-harness.py` |
+| `RUN_FAILED` | `fail` se è il nuovo, `not_run` se è il vecchio | programma che non parte o non finisce | `diff-harness.py` |
+| `OLD_NOT_STABLE`, `INPUT_NOT_EXERCISED`, `RUN_INCOMPLETE` | `not_run` | il vecchio cambia risposta, i casi non provano nulla, corsa interrotta | `diff-harness.py`, `diff-report.py` |
+| `FEW_INPUTS` | avviso | meno casi di `porting.inputs_per_module` | `diff-harness.py`, `diff-report.py` |
+| `NOT_COMPARED` | avviso; `not_run` per i casi non confrontabili | che cosa non è stato confrontato e che cosa copre l'impronta del codice | `diff-harness.py`, `diff-report.py` |
+| `EQUIVALENCE_NOT_PROVEN` | errore nei gate; avviso con il sì dell'utente a `skip equivalence: <modulo>`, solo se il confronto è impossibile | un modulo in `port_modules` non ha un'equivalenza valida sul codice di adesso | `wave-gate.py`, `phase-gate.py` |
+| `DIFFERENCE_OPEN`, `PORT_BUG`, `CLASSIFICATION_INVALID` | `fail` | differenza senza classe, bug nel nuovo, classe non ammessa o differenza che non si può accettare: una regola nasconde altro, gli orari sono spostati o il nuovo non si ripete uguale | `diff-report.py` |
+| `DIFFERENCE_ACCEPTED`, `CLASSIFICATION_UNUSED` | avviso | differenza accettata dall'utente; classe che non serve più | `diff-report.py` |
+| `OLD_BUG_PRESERVED` | nota | bug del vecchio riprodotto uguale nel nuovo | `diff-report.py` |
+
+**Posta**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `PST_TOOL_MISSING` | avviso, `not_run` | manca `readpst` per i file `.pst` | `mail-ingest.py` |
+| `DATE_ESTIMATED` | avviso | data mancante o senza fuso orario | `mail-ingest.py` |
+| `MESSAGE_ID_REUSED` | avviso | stesso Message-ID per messaggi diversi: tenuti entrambi | `mail-ingest.py` |
+| `DUPLICATE_DIFFERS` | avviso | copie dello stesso messaggio con testo o allegati diversi | `mail-ingest.py` |
+| `MBOX_SEPARATOR_SUSPECT` | avviso | due messaggi di un mbox possono essere rimasti uniti | `mail-ingest.py` |
+| `OUT_OF_PERIOD` | avviso | messaggi già in archivio fuori dal periodo chiesto | `mail-ingest.py` |
+| `DELETED_MESSAGES` | avviso | messaggi cancellati nel programma ma ancora nel file | `mail-ingest.py` |
+| `READ_INCOMPLETE` | avviso; rilievo in `mail-summary-check.py` | lettura interrotta: rilanciare `mail-ingest.py` | `mail-thread.py`, `mail-summary-draft.py`, `mail-summary-check.py` |
+| `REFERENCE_CYCLE` | avviso | riferimenti circolari tra messaggi: vale l'ordine delle date | `mail-thread.py` |
+| `REMOVED_TEXT_UNMATCHED` | avviso | testo tolto che non compare in un messaggio precedente: resta visibile in `testo/` | `mail-clean.py` |
+| `TEXT_NOT_CLEANED` | avviso | messaggi non ancora puliti | `mail-items.py` |
+| `MESSAGES_NOT_THREADED` | avviso; rilievo in `mail-summary-check.py` | messaggi fuori da ogni thread | `mail-clean.py`, `mail-summary-check.py` |
+| `SUMMARY_DATA_MISMATCH` | rilievo | riepilogo diverso dai dati dell'archivio | `mail-summary-check.py` |
+| `POINT_MISMATCH` | rilievo | punto ripetuto, inesistente o con stato diverso | `mail-summary-check.py` |
+| `WARNING_NOT_DECLARED` | rilievo | avviso dell'archivio assente dal riepilogo | `mail-summary-check.py` |
+| `NO_THREAD_SHOWN` | avviso | il riepilogo esclude tutti i thread | `mail-summary-check.py` |
+| `THREAD_CHANGED` | avviso | thread nuovi o cambiati dall'ultimo riepilogo in regola | `mail-summary-draft.py` |
+| `THREAD_NOT_REVIEWED` | rilievo | thread nuovi o cambiati non ancora dichiarati riletti con `--reviewed` | `mail-summary-check.py` |
+| `THREAD_WITHOUT_POINTS` | avviso | thread mostrato nel riepilogo senza punti né sintesi; va dichiarato anche negli Avvisi | `mail-summary-draft.py`, `mail-summary-check.py` |
+
+`import-rules.py` riusa `PARSER_MISSING`, `FILE_SKIPPED`, `SYMLINK_SKIPPED`, `IMPORTS_NOT_CHECKED`, `NO_FILES`, `CONFIG_INVALID` e `DETAILS_TRUNCATED`; gli script che usano git riusano `GIT_MISSING`, `GIT_FAILED`, `BASE_INVALID` e i codici `TOOL_*`.
 
 ---
 
@@ -692,16 +1430,25 @@ Un adattatore esegue lo strumento (es. Semgrep, actionlint), ne legge l'output n
     {"agent": "BackendEngineer", "task": "W03-T02", "started": "2026-10-17T21:00:02+02:00", "model": "sonnet", "model_selection": "MSEL-0120"}
   ],
   "queue": [
-    {"agent": "SecuritySAST", "task": "W03-review", "task_type": "review", "priority": 2, "depends_on": ["W03-T01", "W03-T02"], "reason": "tabella revisori: qualsiasi codice"}
+    {"agent": "SecuritySAST", "task": "W03-review", "task_type": "review", "priority": 2, "depends_on": ["W03-T01", "W03-T02"], "reason": "tabella revisori: qualsiasi codice", "signals": {}, "seq": 13}
   ],
   "done": [
-    {"agent": "WavePlanner", "task": "piano", "status": "DONE", "model": "opus", "finished": "2026-10-17T20:40:00+02:00"}
-  ]
+    {"agent": "WavePlanner", "task": "piano", "status": "DONE", "model": "opus", "started": "2026-10-17T20:15:00+02:00", "finished": "2026-10-17T20:40:00+02:00"}
+  ],
+  "cancelled": [
+    {"agent": "Localization", "task": "W03-review", "reason": "nessun testo per l'utente", "cancelled": "2026-10-17T21:02:00+02:00"}
+  ],
+  "next_seq": 14
 }
 ```
 
 - `priority`: 1 = percorso critico, 2 = sicurezza e correttezza, 3 = qualità e prestazioni, 4 = documentazione, lezioni, diario.
-- `scheduler.py next` restituisce gli agenti da avviare ora: dipendenze soddisfatte, posti liberi, priorità più alta prima, a parità l'ordine di inserimento. Per ognuno chiama `model-select.py` e restituisce anche il modello da usare.
+- `scheduler.py next` restituisce gli agenti da avviare ora: dipendenze soddisfatte, posti liberi, priorità più alta prima, a parità l'ordine di inserimento. Per ognuno chiama `model-select.py` e restituisce anche il modello da usare. È un'anteprima: non scrive nulla.
+- `scheduler.py start --agent <A> --task <T>` sceglie il modello, registra il `MSEL` e avvia in un solo comando; restituisce `model` e `model_selection`. Dopo un'escalation decisa con `model-select.py select` si passano `--model <M> --selection <MSEL>`; `--selection` richiede `--model`.
+- `scheduler.py done` chiude un compito attivo con `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED` o `error`. Solo i primi due soddisfano le dipendenze.
+- `scheduler.py cancel --agent <A> --task <T> --reason <motivo>` toglie una voce dalla coda e la registra in `cancelled`; avvisa se altri compiti in coda non potranno più partire (`DEPENDENTS_BLOCKED`). Un compito attivo non si annulla: si chiude con `done --status error`.
+- La stessa coppia agente e compito non può essere due volte in coda o attiva (`ALREADY_ACTIVE`); un ciclo in coda dà `DEPENDENCY_CYCLE`.
+- Se esiste `stato/supervisione/halt.json`, `next` restituisce un elenco vuoto con l'avviso `FLOW_HALTED` e `start` fallisce.
 - I limiti vengono letti da `parametri.yaml` del profilo attivo, non dal file di stato.
 
 ---
@@ -728,6 +1475,34 @@ checks:                              # strumenti per livello (13.2); vuoto = sal
     typescript: [vitest-module, tsc]
   level3: [pytest, vitest, semgrep, osv-scanner, gitleaks, openapi-lint]
   level4: [zap-baseline, k6, syft, cosign]
+  semgrep_rules: [config/semgrep/regole.yml]         # facoltativo: file di regole locali
+  k6_script: tests/carico/ordini.js                  # facoltativo: script di carico
+  cosign:                                            # facoltativo: firme da verificare
+    - {artifact: dist/app.tar.gz, signature: dist/app.sig, key: chiavi/cosign.pub}
+  migrations:                                        # facoltativo: prova delle migrazioni
+    apply: [alembic, upgrade, head]
+    rollback: [alembic, downgrade, "-1"]
+  e2e:                                               # facoltativo: suite end-to-end
+    ordini: [pytest, tests/integration, "--junitxml={report}"]
+architecture:                        # facoltativo: strati, dall'alto al basso
+  layers:
+    - {name: api, globs: ["src/api/**"]}
+    - {name: servizi, globs: ["src/servizi/**"]}
+    - {name: dati, globs: ["src/dati/**"]}
+  terraform: {staging: infra/ambienti/staging, production: infra/ambienti/produzione}   # facoltativo: cartella per ambiente
+  restore:                                           # facoltativo: prova di ripristino in staging
+    command: [scripts/ripristina.sh]
+    verify: [scripts/verifica.sh]
+  pipelines:                                         # facoltativo: classificazione confermata dall'utente
+    ".github/workflows/rilascio.yml": {production: [deploy-prod], other: [test, build]}
+  pipeline_dryrun: {gitlab: [glab, ci, lint, "{file}"]}                                 # facoltativo: solo forme note
+  kubeconform: {schemas: strumenti/schemi-k8s, version: "1.31.0"}                       # facoltativo; o network: true
+release:                             # facoltativo; `signer` serve per rilasciare
+  non_production: [demo]             # ambienti che l'utente dichiara non di produzione
+  platforms: [linux/amd64]           # solo per le immagini: ognuna vuole i suoi controlli
+  signer: {identity: "https://github.com/acme/app/.github/workflows/release.yml@refs/tags/v{version}", issuer: "https://token.actions.githubusercontent.com"}
+environment:                         # facoltativo: versioni attese da env-doctor.py
+  versions: {python: "3.12", node: 22}
 environments:
   dev: "http://localhost:8000"
   staging: "https://staging.example.test"
@@ -751,6 +1526,47 @@ user_approvals:                      # punti [A] (protetti: si possono solo aggi
 
 `env-doctor.py` verifica che gli strumenti elencati esistano; quelli mancanti producono `not_run` nei controlli, mai un successo.
 
+`flow-profile.py init` crea `project.yaml`, `profiles.yaml`, `routing.yaml` e `models.yaml`; non sovrascrive mai un file esistente (`CONFIG_EXISTS`).
+
+**Controlli (`checks`)**
+
+| Livello | Forma | Strumenti noti | Tempo massimo |
+|---|---|---|---|
+| `level1` (un file) | mappa linguaggio → elenco | `ruff-format`, `ruff`, `prettier`, `eslint` | 25 s |
+| `level2` (un modulo) | mappa linguaggio → elenco | `pytest-module`, `mypy`, `vitest-module`, `tsc` | 300 s |
+| `level3` (una wave) | elenco | `pytest`, `vitest`, `semgrep`, `gitleaks`, `osv-scanner`, `openapi-lint` | 1800 s |
+| `level4` (un ambiente) | elenco | `zap-baseline`, `k6`, `syft`, `cosign` | 1800 s |
+
+- I linguaggi sono `python`, `typescript` e `javascript`. I controlli non riscrivono mai i file.
+- Oltre agli strumenti noti è ammessa una voce propria `{name, command}`: `command` è una lista di argomenti, mai una riga di shell (`cmd` è un sinonimo; non si usano insieme).
+- Segnaposto della voce propria: `"{file}"` al livello 1, dove è obbligatorio; `"{files}"` ai livelli 2 e 3 e `"{url}"` al livello 4, facoltativi, al massimo uno per comando e mai come primo elemento.
+- `name` ha al massimo 64 caratteri tra lettere, cifre, `.`, `_` e `-`; al livello 3 è univoco, perché dà il nome al file di esito (5.6).
+- `tools.<nome>` (facoltativo, al primo livello del file) sostituisce il programma di uno strumento noto, es. `mypy: [python, -m, mypy]`. Un testo solo è il programma intero, spazi compresi; ogni altra forma è `CONFIG_INVALID`.
+- Al livello 1 vale una forma più semplice: solo `command` (`cmd` dà `CONFIG_INVALID`), con `"{file}"` presente almeno una volta; `name` è un testo non vuoto qualsiasi e `tools.<nome>` non si applica. I limiti su `cmd`, nome e segnaposto valgono dal livello 2.
+- `semgrep_rules` elenca file di regole dentro il progetto; con le regole provate del catalogo sono al massimo 200 file.
+- `architecture.layers` elenca gli strati dall'alto al basso: uno strato importa solo sé stesso e quelli dopo di lui (`import-rules.py`). Da 2 a 20 strati `{name, globs}`, con nomi diversi di al massimo 64 caratteri; da 1 a 10 globs per strato e al massimo 50 in tutto. Un glob è relativo alla radice, usa `/`, ha al massimo 200 caratteri e 3 caratteri jolly (`**` al massimo due volte), senza `{}`, `[]`, `.` o `..`; altrimenti `CONFIG_INVALID`. Senza la chiave si controllano solo i cicli.
+- `k6_script` è un percorso nel progetto; lo script riceve l'indirizzo nella variabile `AVT_TARGET_URL`.
+- `cosign` elenca al massimo 100 terne `{artifact, signature, key}` di percorsi nel progetto.
+- `migrations` ha un solo comando per `apply` e uno per `rollback`, entrambi obbligatori, come liste di argomenti. Il comando riceve il nome dell'ambiente nella variabile `AVT_TARGET`: indirizzo e credenziali del database li legge dalla propria configurazione, mai da `project.yaml`.
+- `e2e` associa il nome di una suite a un comando, come lista di argomenti. `{url}` diventa l'indirizzo controllato dell'ambiente e `{report}` un file temporaneo in cui il comando scrive i risultati JUnit; senza `{report}` l'esito è `not_run` (`NO_TEST_REPORT`). Il comando riceve anche `AVT_TARGET` e `AVT_TARGET_URL`, e non può nominare l'host di produzione. I risultati, senza l'uscita dei test, restano in `stato/e2e/<suite>.xml`.
+- `tools.zap-baseline` e `tools.zap-full` devono finire con `zap-baseline.py` e `zap-full-scan.py`: un'opzione in coda cambierebbe il bersaglio (`CONFIG_INVALID`). `zap-full` non è uno strumento di `level4`: lo usa solo `zap-run.py --mode full`, con approvazione e un tempo massimo di 4 ore.
+- `environment.versions` associa uno strumento alla versione attesa, testo o intero. Un decimale è rifiutato, perché YAML legge `3.10` come 3.1: si scrive `"3.10"`.
+- Un livello senza strumenti dà `not_run` con `NO_CHECKS_CONFIGURED`.
+
+- `terraform` associa a ogni ambiente la sua cartella; due ambienti con la stessa cartella o lo stesso stato danno `CONFIG_INVALID`.
+- `restore` ha due liste di argomenti: il ripristino e la verifica. Ricevono il backup in `AVT_BACKUP`.
+- `pipelines` elenca i lavori di ogni file: un lavoro in nessuna lista è `JOB_NOT_CLASSIFIED`. Un `pass` vale quanto la classificazione, che conferma l'utente.
+- `release.non_production`: nel dubbio un ambiente è di produzione. Non lo sono solo i nomi noti (`dev`, `test`, `qa`, `staging`, `preprod`, `local` e simili) e quelli elencati qui dall'utente; lo è comunque chi ha lo stesso indirizzo di una produzione. L'ambiente delle prove di rilascio si chiama `staging`. La stessa regola vale per rilasci, piani Terraform, prove di carico, di ripristino e di migrazione.
+- `release.platforms`: `sbom` e `sbom-scan` di un'immagine devono essere `pass` per ognuna. `release.signer`: l'unica identità di cui il gate accetta la firma, confrontata per intero; `{version}` è il solo segnaposto. Li decide l'utente.
+- `porting.modules.<nome>`: `{old, new, sources, compare_stderr, timeout_s}`. `old` e `new` sono liste di argomenti, mai una riga di shell, e girano nella radice: l'ingresso arriva su stdin e si confrontano stdout e codice d'uscita. `sources: {old: [...], new: [...]}` elenca il codice di ogni lato, con almeno una voce ciascuno: se cambia, i risultati sono vecchi (`RESULT_STALE`). Il confronto si può fare anche senza, ma il gate della wave non lo accetta. `compare_stderr` vale `false`, `timeout_s` 10 (al massimo 600). I comandi sono eseguiti: li scrive il manager, mai un agente di porting.
+
+**Bersaglio del livello 4 (`--target`)**: è il nome di una voce di `environments`. È rifiutato con `TARGET_NOT_ALLOWED` se:
+- si chiama `production` o ha lo stesso host e la stessa porta della produzione (80 e 443 valgono come una sola; gli indirizzi locali valgono come un solo host; un IPv6 che contiene un IPv4 vale come quell'IPv4), oppure l'indirizzo della produzione non è leggibile;
+- schema, host e porta non compaiono in `dast_allowlist`;
+- l'indirizzo non è `http` o `https`, contiene credenziali, spazi o `\`, oppure ha un host con `%`, non ASCII (si scrive in forma `xn--`) o un IPv4 non valido.
+
+Il controllo confronta gli indirizzi scritti nel file, senza interrogare il DNS.
+
 ---
 
 ## 10. Profili dei flussi (`config/profiles.yaml`)
@@ -773,6 +1589,8 @@ flows:
       - id: requisiti
         lead: ProductLead
         steps:
+          - parallel: [FeatureResearch]
+            optional: true
           - [RequirementsElicitation]
           - [RequirementsQuality]
           - parallel: [UXDesign, Prototyping]
@@ -787,6 +1605,8 @@ flows:
           - parallel: [APIDesign, ThreatModeling, TechnologyAdvisor]
           - parallel: [CloudPlatformEngineer]
             when: "stack.cloud != none"
+          - parallel: [IaCArchitect]
+            optional: true
           - [DevilsAdvocate]
           - [ArchitectureModeling]
           - [DecisionScribe]
@@ -803,6 +1623,7 @@ flows:
         per_wave: true
         steps:
           - [ContextKnowledge]
+          - [BestPracticeIdiomatic]                      # foglio delle buone pratiche della wave
           - parallel: [DevEnvironment, CIPipelineEngineer]
             when: "wave == first"
           - developers_from_plan: true                   # gli agenti li decide il piano della wave
@@ -824,21 +1645,50 @@ flows:
       - id: rilascio
         lead: DeliveryLead
         steps:
-          - [InfrastructureProvisioning]
-          - [ContainerOrchestration]
+          - parallel: [InfrastructureProvisioning, ContainerOrchestration]
+            optional: true
           - [SupplyChainSecurity]
+          - [DeploymentOrchestrator]                     # staging; la produzione è il task rilascio-produzione
           - [DynamicSecurityTesting]
-          - [DeploymentOrchestrator]
-          - [PlaywrightTest]
+          - parallel: [PlaywrightTest]
             when: "smoke_tests_requested"
           - [ObservabilitySRE]
-          - [CloudCostFinOps]
+          - parallel: [CloudCostFinOps]
+            when: "stack.cloud != none"
           - [DecisionScribe]
         gate: approval                                   # prima della produzione
   # feature, fix, port, release, review, browser, business, studio, ingest-docs: stessa struttura (vedi 7.2-7.10 del documento principale)
 ```
 
 `flow-profile.py <flusso>` restituisce questa struttura risolta (condizioni `when` valutate sulla configurazione del progetto). `phase-gate.py <fase>` verifica la condizione di `gate`.
+
+**Fasi e passi**
+- Una fase ha le chiavi `id`, `lead`, `steps`, `gate`, `gate_when`, `per_wave`. `gate` vale `approval`, `notification`, `wave_exit` o `none` (`null` equivale a `none`).
+- Un passo è un elenco di agenti oppure una mappa con `parallel` o `developers_from_plan`, e in più `instances`, `optional`, `when`, `priority`, `plus_routing`. `plus_routing` richiede `parallel`, che può essere vuoto.
+
+**Condizioni (`when`, `gate_when`)**
+- Forme: `<nome> == <valore>`, `<nome> != <valore>`, `<nome>` (vero se vale `true`, `yes`, `1`, `si` o `sì`).
+- `<nome>` è un percorso di `project.yaml` (es. `stack.cloud`; se manca vale `none`) o un fatto di runtime passato con `--fact <nome>=<valore>`: `wave`, `smoke_tests_requested`, `architecture_changed`, `browser_tests_requested`. Ogni altra forma dà `CONDITION_INVALID`.
+- `when` falso: il passo passa in `skipped`. Fatto non fornito: il passo resta, marcato `runtime`.
+- `gate_when` falso: il gate della fase diventa `none`. Fatto non fornito: il gate resta. Esempio: in `feature` la fase `architettura` chiede l'approvazione solo con `architecture_changed`.
+
+**Flusso in corso (`stato/flusso.json`)**: lo scrive solo `flow-profile.py <flusso> --record`; senza `--record` il comando è di sola lettura. Un fatto scoperto dopo si aggiunge con `flow-profile.py fact`: `fact_log` ne conserva la storia (`{name, value, previous, at, by, reason}`). Un fatto non toglie mai l'approvazione di una fase (`FACT_CONFLICT`). Una nuova registrazione rifiuta con lavori attivi (`FLOW_OPEN`) o un fermo (`FLOW_HALTED`); con lavori in coda o approvazioni di fase aperte vuole `--restart "<motivo>"`, che annulla la coda. `previous` conserva le ultime 20 esecuzioni chiuse senza nulla di aperto e le ultime 40 abbandonate (`{flow, started, ended, reason, open}`, più `reported` quando un audit scritto le ha riportate); `previous_lost` conta quelle mai riportate che non ci stanno più. Se `flusso.json` manca ma lo stato ha lavori di fase o di wave o approvazioni di fase, vale come illeggibile; `last_msel` è il numero dell'ultima `MSEL` già esistente alla registrazione.
+
+```json
+{
+  "schema_version": 1,
+  "flow": "feature",
+  "recorded": "2026-10-17T18:00:00+02:00",
+  "facts": {"architecture_changed": "false"},
+  "resolved": {"id": "feature", "phases": [], "skipped": []}
+}
+```
+
+`recorded` è l'inizio dell'esecuzione corrente: `phase-gate.py` conta solo i lavori chiusi e le approvazioni da quel momento in poi. Un passo è chiuso se in `done` (sezione 8) c'è l'agente con esito `DONE` o `DONE_WITH_CONCERNS` e compito uguale alla fase (o della wave, con `--wave`), oppure se un ruling attivo lo salta. I passi `optional`, `runtime` o decisi dal piano non sono richiesti.
+
+**Profili installati**: `new-project`, `feature`, `fix`, `review`, `release`, `port`, `ingest-docs`; un altro nome dà `FLOW_UNKNOWN`. Un flusso che manca nel `profiles.yaml` del progetto si legge dal modello del plugin.
+
+**Agenti non installati**: un agente presente nel profilo ma non installato si dichiara all'utente e si salta con un ruling il cui `subject` è `salto:<fase>:<Agente>`. Non si sostituisce con un altro agente in silenzio.
 
 ---
 
@@ -849,15 +1699,17 @@ schema_version: 1
 rules:
   - match: {any_code: true}
     reviewers: [BestPracticeIdiomatic, TestingRegression, SecuritySAST]
-  - match: {content_patterns: ["for ", "while ", "recurs"]}
+  - match: {algorithmic_change: true, tags: [algorithm]}  # tag: task marcati dal WavePlanner
     reviewers: [InductionAlgorithmic]
-  - match: {content_patterns: ["async ", "await ", "Thread", "Lock", "goroutine", "synchronized"]}
+  - match: {content_patterns: ["async ", "await ", "Thread", "Lock", "goroutine", "synchronized", "go func", "chan ", "sync.Mutex", "sync.RWMutex", "sync.WaitGroup"]}
     reviewers: [ResourceConcurrency]
-  - match: {globs: ["**/*.sql", "**/migrations/**", "**/models.py", "**/*.prisma"]}
+  - match: {globs: ["**/*.sql", "**/migrations/**", "**/alembic/**", "**/models.py", "**/*.prisma"], content_patterns: [".objects.", "session.query(", "session.execute(", "createQueryBuilder("]}
     reviewers: [DatabaseOptimizer]
-  - match: {globs: ["**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.css", "**/*.scss"]}
+  - match: {globs: ["**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte", "**/*.css", "**/*.scss"]}
     reviewers: [AccessibilityUX, Localization]
     optional_reviewers: [PlaywrightTest]                 # solo se i test browser sono richiesti
+  - match: {globs: ["**/locales/**", "**/locale/**", "**/i18n/**", "**/lang/**", "**/translations/**", "**/messages/**", "**/*.arb", "**/*.po"]}
+    reviewers: [Localization]
   - match: {globs: ["**/package.json", "**/package-lock.json", "**/pyproject.toml", "**/uv.lock", "**/poetry.lock", "**/requirements*.txt", "**/pom.xml", "**/build.gradle*", "**/*.csproj", "**/Cargo.toml", "**/Cargo.lock", "**/go.mod", "**/go.sum"]}
     before: [DependencyManager]
     reviewers: [KnowledgeSecurity, IntegrationDependencies]
@@ -865,9 +1717,9 @@ rules:
     reviewers: [IntegrationDependencies]
   - match: {content_patterns: ["json.", "protobuf", "avro", "encode(", "decode(", "struct.pack"]}
     reviewers: [DataEncodingFormat]
-  - match: {content_patterns: ["ctypes", "cffi", "wasm", "JNI", "import \"C\""]}
+  - match: {content_patterns: ["ctypes", "cffi", "wasm", "WebAssembly.", "JNI", "System.loadLibrary", "import \"C\"", "extern \"C\"", "extern \"system\"", "#[no_mangle]", "pyo3", "#[pyfunction]", "#[pymodule]", "pybind11", "napi", "Napi::", "node_api.h", "DllImport", "LibraryImport"]}
     reviewers: [LanguageInteroperability]
-  - match: {globs: [".github/workflows/**", ".gitlab-ci.yml", "azure-pipelines.yml", "**/Dockerfile", "**/*.tf", "**/k8s/**", "**/helm/**"]}
+  - match: {globs: [".github/workflows/**", ".gitlab-ci.yml", "azure-pipelines.yml", "**/Dockerfile", "**/Dockerfile.*", "**/Containerfile", "**/*.tf", "**/k8s/**", "**/helm/**"]}
     reviewers: [CICDRelease]
   - match: {tags: [pii, payments]}                       # tag assegnati in architettura ai componenti
     reviewers: [ComplianceRegulatory]
@@ -877,11 +1729,35 @@ rules:
     reviewers: [ArchitectureDesignPattern]
   - match: {public_api_changed: true}
     reviewers: [DocAPIContract]
-  - match: {deprecated_apis: true}
+  - match:
+      deprecated_apis: true
+      tags: [deprecated_use]                             # test o compilatore segnalano un'API deprecata
+      content_patterns: ["utcnow(", "utcfromtimestamp(", "pkg_resources", "distutils", "new Buffer(", "componentWillMount", "componentWillReceiveProps", "componentWillUpdate", "ReactDOM.render(", "findDOMNode", "new Integer(", "ioutil."]
     reviewers: [LegacyModernization]
 ```
 
-`route-reviewers.py --diff <file>` applica le regole, unisce e ordina per priorità (2 per sicurezza e correttezza, 3 per il resto). I pattern di contenuto si applicano solo alle righe aggiunte o modificate.
+`route-reviewers.py --diff <file>` applica le regole, unisce e ordina per priorità (2 per sicurezza e correttezza, 3 per il resto). I pattern di contenuto si applicano solo alle righe aggiunte (una riga modificata compare nel diff anche come aggiunta).
+
+Una regola ha le chiavi `match`, `reviewers`, `before`, `optional_reviewers`; una chiave o un agente sconosciuto dà `ROUTING_INVALID`. Le chiavi di `match` sono alternative: ne basta una.
+
+| Chiave | Scatta quando |
+|---|---|
+| `any_code` | c'è un file non eliminato e non binario che non sia documentazione, immagine, PDF o CSV |
+| `content_patterns` | una riga aggiunta contiene uno dei testi (letterali, non espressioni regolari) |
+| `globs` | un percorso toccato corrisponde a uno dei modelli |
+| `tags` | uno dei tag è passato con `--tags` |
+| `requirements_category` | una delle categorie è passata con `--req-categories` |
+| `new_modules` | è aggiunto un file `__init__.py`, `index.ts`, `index.js`, `mod.rs`, `go.mod`, `package.json`, `pyproject.toml` o `Cargo.toml` |
+| `public_api_changed` | fuori dai test cambia una riga che inizia con `def <lettera>`, `class <Maiuscola>`, `export ` o `public `, oppure è toccato un file `**/openapi*` o di `progetto/contratti/` |
+| `deprecated_apis` | una riga aggiunta contiene `deprecat`, senza distinguere maiuscole, fuori dai file di documentazione, immagine, PDF o CSV |
+| `algorithmic_change` | le righe aggiunte in un file di codice, esclusi test e dati, mostrano cicli annidati, un ciclo senza limite noto, una ricerca o un ordinamento dentro un ciclo, ricorsione o strutture come `heapq`. È un'euristica: nel dubbio scatta, anche con una riga oltre 2000 caratteri. |
+
+Tag del task, oltre a quelli dei componenti: `algorithm` (scheda del task, `WavePlanner`) e `deprecated_use` (avviso di deprecazione da test o compilatore).
+
+- Un percorso illeggibile nel diff vale come corrispondenza: nel dubbio il revisore entra.
+- `before` elenca gli agenti da eseguire prima dei revisori.
+- `optional_reviewers` entra solo con `--browser-tests`; altrimenti è restituito a parte in `optional`.
+- Priorità 2: agenti di sicurezza, `TestingRegression`, `ResourceConcurrency`, `InductionAlgorithmic`, `IntegrationDependencies`, `DataEncodingFormat`, `ComplianceRegulatory`, `E2EQuality`. Priorità 3: gli altri. A parità vale l'ordine delle regole.
 
 ---
 
@@ -902,7 +1778,18 @@ rules:
   evidence: [<ID o percorsi>]
 ```
 
-File generale: `~/.claude/team-memory/calibrazione/parametri.yaml`. Il progetto può sovrascrivere singoli parametri in `.team-memory/calibrazione/parametri.yaml`. Ogni profilo (`cloud`, `local`, `hybrid`) ha una sezione propria; i valori non presenti in un profilo si ereditano da `cloud`.
+File generale: `~/.claude/team-memory/calibrazione/parametri.yaml`. Il progetto può sovrascrivere singoli parametri in `.team-memory/calibrazione/parametri.yaml`. Ogni profilo (`cloud`, `local`, `hybrid`) ha una sezione propria; i valori non presenti in un profilo si ereditano da `cloud`. Il profilo `hybrid` parte anche dalle sovrascritture di `local` (12.2).
+
+Nel file i parametri stanno sotto il profilo; `value` ha lo stesso tipo del valore iniziale:
+
+```yaml
+profiles:
+  cloud:
+    wave.max_tasks:
+      value: 4
+  local: {}
+  hybrid: {}
+```
 
 ### 12.2 Valori iniziali (profilo `cloud`)
 
@@ -924,6 +1811,7 @@ File generale: `~/.claude/team-memory/calibrazione/parametri.yaml`. Il progetto 
 | `guardrails.min_speedup_percent` | 5 | 2 | 20 | no |
 | `guardrails.max_new_abstractions` | 2 | 1 | 4 | no |
 | `gates.blocking_severity` | important | — | — | sì (`critical` e `important` bloccano sempre) |
+| `findings.near_line_distance` | 3 | 0 | 10 | no |
 | `scheduler.max_active` | 10 | 1 | 10 | sì (verso più basso: il tetto dell'utente) |
 | `scheduler.max_developers` | 5 | 1 | 5 | no |
 | `wave.max_tasks` | 5 | 2 | 8 | no |
@@ -936,6 +1824,7 @@ File generale: `~/.claude/team-memory/calibrazione/parametri.yaml`. Il progetto 
 | `models.weights.*` | vedi 15.3 | 0 | 0.5 | no (rinormalizzati a somma 1) |
 | `requirements.ambiguous_lexicon` | lista iniziale (sotto) | — | — | no |
 | `requirements.max_questions_per_turn` | 7 | 3 | 12 | no |
+| `requirements.duplicate_threshold` | 0.80 | 0.60 | 0.95 | no |
 | `context.slice_max_tokens.default` | 12000 | 4000 | 40000 | no |
 | `lessons.similarity_threshold` | 0.80 | 0.60 | 0.95 | no |
 | `lessons.promotion_min_projects` | 2 | 2 | 5 | no |
@@ -954,6 +1843,7 @@ File generale: `~/.claude/team-memory/calibrazione/parametri.yaml`. Il progetto 
 | `prototyping.max_files` | 15 | 5 | 40 | no |
 | `technology.eol_warning_months` | 12 | 3 | 24 | no |
 | `practice_brief.max_lines` | 80 | 30 | 200 | no |
+| `frontend.bundle_max_kb` | 300 | 50 | 2000 | no |
 | `porting.float_tolerance` | 1e-9 | 1e-12 | 1e-3 | no |
 | `porting.inputs_per_module` | 200 | 50 | 2000 | no |
 | `deploy.max_error_rate_increase` | 0.5 (punti %) | 0.1 | 2.0 | sì (verso più basso) |
@@ -975,6 +1865,13 @@ Sezione `local` (sovrascritture): `scheduler.max_active: 3`, `scheduler.max_deve
 **Lessico iniziale delle parole ambigue** (`requirements.ambiguous_lexicon`): veloce, rapido, facile, semplice, intuitivo, user-friendly, adeguato, appropriato, efficiente, flessibile, robusto, moderno, sicuro (senza misura), scalabile (senza misura), ecc., e/o, TBD, da definire, possibilmente, se possibile, dovrebbe, potrebbe, circa, alcuni, molti, pochi, normalmente, di solito; inglese: fast, easy, simple, intuitive, user friendly, adequate, appropriate, efficient, flexible, robust, etc., and/or, TBD, should, could, some, many, few, usually.
 
 **Pattern iniziali di conferma dell'operatore del browser** (`browser.confirm_patterns`): elimina, cancella, rimuovi, svuota, invia, pubblica, condividi, paga, acquista, ordina, conferma ordine, trasferisci, accetta, autorizza, disattiva, chiudi account, modifica password; inglese: delete, remove, empty, send, submit, publish, share, pay, buy, order, checkout, transfer, accept, authorize, deactivate, close account, change password.
+
+**Costanti non calibrabili** (fissate nel codice, `calibrate.py` non le tocca):
+- lunghezza massima dei messaggi all'utente: approvazione 300 parole, notifica 200, stato 400;
+- pagina considerata vuota nel controllo di completezza: meno di 20 caratteri diversi dallo spazio;
+- categorie `NFR` sempre richieste: prestazioni, sicurezza, disponibilità, usabilità, manutenibilità;
+- categorie `NFR` aggiunte dai tag: `pii` → privacy, conformità; `payments` → sicurezza, conformità, disponibilità; `security` → sicurezza; `hot_path` → prestazioni; `ui` → accessibilità, usabilità; `porting` → portabilità;
+- tetti di lettura e di uscita della sezione 7.3.
 
 ### 12.3 Versioni della calibrazione
 
@@ -1119,7 +2016,7 @@ agents:
   ProductLead:            {min: haiku,  default: sonnet, max: opus}
   ArchitectureLead:       {min: sonnet, default: opus,   max: opus}
   DevelopmentLead:        {min: haiku,  default: sonnet, max: opus}
-  RequirementsElicitation:{min: sonnet, default: opus,   max: opus}
+  RequirementsElicitation: {min: sonnet, default: opus,   max: opus}
   RequirementsQuality:    {min: sonnet, default: opus,   max: opus}
   ArchitectureModeling:   {min: sonnet, default: opus,   max: opus}
   WavePlanner:            {min: sonnet, default: opus,   max: opus}
@@ -1138,6 +2035,7 @@ agents:
   IaCArchitect:           {min: sonnet, default: opus,   max: opus}
   FeatureResearch:        {min: sonnet, default: opus,   max: opus}
   OversightMonitor:       {min: sonnet, default: sonnet, max: opus}   # supervisione: mai sotto sonnet
+  # … i revisori hanno le gamme del file 06, sezione 3.2; gli altri quelle della riga "Modelli" della loro scheda
   # … una riga per ognuno dei 99 agenti; il predefinito coincide con la colonna "Modello" del catalogo
 task_types:                          # spostamento del predefinito per tipo di compito (in livelli: -1, 0, +1)
   mechanical_edit: -1                # modifica meccanica, es. stessa correzione su più file
@@ -1252,7 +2150,11 @@ I file vivono in `.team-memory/mail/<archivio>/` (o in `~/.claude/team-memory/ma
 }
 ```
 
-`parse_warnings` riporta problemi come codifica non dichiarata, allegato illeggibile, data mancante. Un messaggio con lo stesso `sha256` o lo stesso `message_id` di uno già letto non viene duplicato.
+`parse_warnings` riporta problemi come codifica non dichiarata, allegato illeggibile, data mancante. Un messaggio con lo stesso `sha256`, o con lo stesso `message_id` e lo stesso contenuto, non viene duplicato; `merged_sha256` elenca le copie unite. Una copia non identica con testo o allegati diversi, o con messaggi inoltrati (`forwards: true`), resta una riga a parte con `duplicate_differs`: non sostituisce mai quella già letta. Un messaggio XML dentro un altro non si legge a parte (`FILE_SKIPPED`, esito `not_run`).
+
+Altri campi: `body_original` (testo intero, da cui la pulizia si può ripetere), `body_removed` (testo tolto), `body_unmatched` (testo tolto che non compare in un messaggio precedente), `forwarded_in`, `fingerprint`.
+
+Accanto ai messaggi l'archivio contiene `archivio.json` (stato della lettura: `complete`, `unread`, `outside_period`, `ignored_files`, `suspect_separators`, `resumable`), `note.jsonl` (temi, sintesi, azioni e avvisi in più, esclusioni: 16.4), `testo/` (il testo leggibile di ogni thread) e `riepilogo.stato.json` (i thread dell'ultimo riepilogo in regola).
 
 ### 16.2 Thread (`thread/T-0007.json`)
 
@@ -1268,6 +2170,8 @@ I file vivono in `.team-memory/mail/<archivio>/` (o in `~/.claude/team-memory/ma
   "confidence": 1.0
 }
 ```
+
+Altri campi: `parents` (messaggio a cui risponde ognuno), `branches`, `related` (thread forse collegati), `missing_references` (messaggi citati e assenti).
 
 `threading_method`: `headers` (Message-ID e riferimenti, affidabile) | `conversation_index` (Outlook) | `subject_heuristic` (oggetto, partecipanti e date; `confidence` < 1, segnalato nel riassunto).
 
@@ -1292,7 +2196,7 @@ I file vivono in `.team-memory/mail/<archivio>/` (o in `~/.claude/team-memory/ma
 
 ### 16.4 Riassunto (`riepilogo.md`)
 
-Struttura fissa, controllata da `mail-summary-check.py`:
+Struttura fissa, generata da `mail-summary-draft.py` e controllata da `mail-summary-check.py`, che lo ricalcola e lo confronta riga per riga. Non si modifica a mano: la prosa dell'agente sta in `note.jsonl`, una nota per riga con `kind` `themes`, `synthesis`, `action`, `warning`, `only` o `excluded` (formato nella skill `mail-analysis`). Dopo una nuova lettura i thread cambiati vanno riletti e dichiarati con `--reviewed`.
 1. **Panoramica**: periodo, numero di messaggi e thread, partecipanti principali, temi.
 2. **Punti aperti di tutto l'archivio**, ordinati per scadenza, con responsabile.
 3. **Per ogni thread**: titolo, periodo, partecipanti, metodo di ricostruzione; *Punti chiave*; *Punti aperti*; *Punti chiusi*; *Azioni* (chi, cosa, entro quando); *Allegati citati*. Ogni punto riporta le citazioni ai messaggi, es. `[MSG-0042 · 14/09/2026 · Anna R.]`.

@@ -1,0 +1,39 @@
+# Servizi equivalenti tra provider, letti da service-map.py. Un elenco vuoto: nessun servizio
+# gestito equivalente. "Equivalente" vuol dire stesso compito, non stesse garanzie né stessi prezzi.
+# Fonte: docs.cloud.google.com/docs/get-started/aws-azure-gcp-service-comparison (dicembre 2026).
+services:
+  - {id: vm, name: Macchine virtuali, aws: [Amazon EC2], gcp: [Compute Engine], azure: [Azure Virtual Machines]}
+  - {id: kubernetes, name: Kubernetes gestito, aws: [Amazon EKS], gcp: [Google Kubernetes Engine, GKE], azure: [Azure Kubernetes Service, AKS]}
+  - id: container-serverless
+    name: Contenitori serverless
+    aws: [AWS Fargate, Amazon ECS]
+    gcp: [Cloud Run]
+    azure: [Azure Container Apps, Azure Container Instances]
+    note: Cloud Run e Container Apps scalano a zero e danno un indirizzo HTTPS; Fargate è solo il calcolo sotto ECS o EKS.
+  - {id: funzioni, name: Funzioni, aws: [AWS Lambda], gcp: [Cloud Run functions, Cloud Functions], azure: [Azure Functions], note: "Durata massima, avvio a freddo e concorrenza per istanza sono diversi: verificali."}
+  - {id: registro, name: Registro di immagini, aws: [Amazon ECR], gcp: [Artifact Registry], azure: [Azure Container Registry]}
+  - {id: oggetti, name: Archiviazione a oggetti, aws: [Amazon S3], gcp: [Cloud Storage, GCS], azure: [Azure Blob Storage]}
+  - {id: relazionale, name: Database relazionale, aws: [Amazon RDS, Amazon Aurora], gcp: [Cloud SQL, AlloyDB for PostgreSQL, AlloyDB], azure: [Azure SQL Database, Azure Database for PostgreSQL, Azure Database for MySQL]}
+  - {id: documenti, name: Database a documenti e chiave-valore, aws: [Amazon DynamoDB, DynamoDB], gcp: [Firestore, Bigtable], azure: [Azure Cosmos DB], note: "Chiavi di partizione, coerenza e transazioni sono diverse: il modello dei dati si riprogetta."}
+  - {id: cache, name: Cache in memoria, aws: [Amazon ElastiCache], gcp: [Memorystore], azure: [Azure Managed Redis]}
+  - id: code
+    name: Code di messaggi
+    aws: [Amazon SQS]
+    gcp: [Cloud Tasks, Pub/Sub]
+    azure: [Azure Service Bus, Azure Queue Storage]
+    note: Cloud Tasks chiama lui il destinatario; per consumatori che leggono da soli si usa Pub/Sub con una sottoscrizione pull.
+  - {id: pubsub, name: Pubblicazione e sottoscrizione, aws: [Amazon SNS], gcp: [Pub/Sub], azure: [Azure Service Bus, Azure Event Grid]}
+  - {id: eventi, name: Bus di eventi, aws: [Amazon EventBridge], gcp: [Eventarc], azure: [Azure Event Grid]}
+  - {id: flussi, name: Orchestrazione di flussi, aws: [AWS Step Functions], gcp: [Workflows], azure: [Azure Logic Apps]}
+  - {id: iam, name: Permessi sulle risorse, aws: [AWS IAM, IAM], gcp: [Cloud IAM, IAM, Identity and Access Management], azure: [Azure RBAC, Microsoft Entra ID], note: "Le politiche non si traducono parola per parola: si riscrivono dal bisogno."}
+  - {id: identita-clienti, name: Identità dei clienti, aws: [Amazon Cognito], gcp: [Identity Platform], azure: [Microsoft Entra External ID]}
+  - {id: segreti, name: Segreti, aws: [AWS Secrets Manager], gcp: [Secret Manager], azure: [Azure Key Vault]}
+  - {id: chiavi, name: Chiavi di cifratura, aws: [AWS KMS], gcp: [Cloud KMS], azure: [Azure Key Vault]}
+  - {id: monitoraggio, name: Metriche e avvisi, aws: [Amazon CloudWatch], gcp: [Cloud Monitoring], azure: [Azure Monitor]}
+  - {id: dns, name: DNS, aws: [Amazon Route 53], gcp: [Cloud DNS], azure: [Azure DNS]}
+  - {id: cdn, name: CDN, aws: [Amazon CloudFront], gcp: [Cloud CDN], azure: [Azure Front Door]}
+  - {id: bilanciatore, name: Bilanciamento del carico, aws: [Elastic Load Balancing, ELB], gcp: [Cloud Load Balancing], azure: [Azure Load Balancer, Azure Application Gateway]}
+  - {id: waf, name: Filtro delle richieste web, aws: [AWS WAF], gcp: [Google Cloud Armor], azure: [Azure Web Application Firewall]}
+  - {id: gateway, name: Gateway delle API, aws: [Amazon API Gateway], gcp: [API Gateway, Apigee], azure: [Azure API Management]}
+  - {id: analisi, name: Data warehouse, aws: [Amazon Redshift], gcp: [BigQuery], azure: [Azure Synapse Analytics]}
+  - {id: dispositivi, name: Test su dispositivi reali, aws: [AWS Device Farm], gcp: [Firebase Test Lab], azure: []}

@@ -4,7 +4,7 @@ import re
 from datetime import timedelta
 from pathlib import Path
 
-from avt import clock, config, paths
+from avt import clock, config, flows, paths, waves
 from avt.errors import AvtError
 from avt.locking import atomic_write_text, file_lock
 from avt.result import Detail
@@ -18,6 +18,8 @@ _SHA = r"[0-9a-f]{7,40}"
 _BASE_RE = re.compile(_SHA)
 _COMMITS_RE = re.compile(rf"{_SHA}(?:\.\.{_SHA})?")
 _TESTS_RE = re.compile(r"\d+/\d+")
+# L'elenco dei task del piano sta in righe `#`, che `read` e chi usa il registro saltano
+_PLAN_RE = re.compile(r"# (\S+) \| plan \| (W\d{2,}-T\d{2,}(?:,W\d{2,}-T\d{2,})*)", re.ASCII)
 
 FINISH_STATUSES = ("DONE", "DONE_WITH_CONCERNS", "NEEDS_CONTEXT", "BLOCKED")
 
@@ -30,6 +32,11 @@ def wave_of(task: str) -> str:
     return m.group(1)
 
 
+def is_task_id(task: str) -> bool:
+    """Vero per `Wnn-Tnn` e `Wnn-<nome>`."""
+    return _TASK_RE.fullmatch(task or "") is not None
+
+
 def ledger_path(root: Path, wave: str, create: bool = True) -> Path:
     return paths.area_path(root, "wave", create=create) / f"{wave}.ledger.md"
 
@@ -40,10 +47,19 @@ def active_path(root: Path) -> Path:
 
 def _check_text(value: str, what: str) -> str:
     value = str(value)
-    if _SEP in value or "\n" in value or "\r" in value:
+    # `read` divide le righe con splitlines(), che riconosce anche U+2028, U+0085 e altri
+    if _SEP in f" {value} " or value.splitlines() not in ([], [value]):
         raise AvtError("ARGS_INVALID",
                        f"{what} non può contenere ' | ' né andare a capo: {value!r}")
     return value
+
+
+def _add_line(path: Path, line: str) -> None:
+    """Da chiamare con il lock del registro."""
+    old = path.read_text(encoding="utf-8") if path.exists() else ""
+    if old and not old.endswith("\n"):
+        old += "\n"
+    atomic_write_text(path, old + line + "\n")
 
 
 def append(root: Path, task: str, event: str, fields: list[str]) -> str:
@@ -55,11 +71,43 @@ def append(root: Path, task: str, event: str, fields: list[str]) -> str:
     line = _SEP.join(parts)
     path = ledger_path(root, wave)
     with file_lock(path):
-        old = path.read_text(encoding="utf-8") if path.exists() else ""
-        if old and not old.endswith("\n"):
-            old += "\n"
-        atomic_write_text(path, old + line + "\n")
+        _add_line(path, line)
     return line
+
+
+def read_plan(root: Path, wave: str) -> list[dict]:
+    """Gli elenchi `{at, tasks}` dei task del piano scritti nel registro, dal più vecchio."""
+    path = ledger_path(root, wave, create=False)
+    if not path.exists():
+        return []
+    found = filter(None, map(_PLAN_RE.fullmatch, path.read_text(encoding="utf-8").splitlines()))
+    out = [{"at": m.group(1), "tasks": m.group(2).split(",")} for m in found]
+    for entry in out:
+        try:
+            clock.parse_iso(entry["at"])
+        except AvtError:
+            raise AvtError("LEDGER_CORRUPT", f"{path.name}: data del piano non valida") from None
+    return out
+
+
+def record_plan(root: Path, task: str) -> None:
+    """Scrive l'elenco dei task del piano della wave di `task`, se in questa esecuzione non c'è o è
+    cambiato. Serve alla supervisione: senza un file di wave leggibile non fa nulla e non solleva."""
+    if not is_task_id(task):
+        return
+    wave = wave_of(task)
+    try:
+        since = flows.run_start(root)
+        if since is not None and not flows.has_wave_plan(flows.load_recorded(root)):
+            return
+        tasks = list(waves.parse_wave(waves.find_wave(root, wave)).tasks)
+        path = ledger_path(root, wave)
+        with file_lock(path):
+            known = [e for e in read_plan(root, wave) if clock.at_or_after(e["at"], since)]
+            if tasks and (not known or known[-1]["tasks"] != tasks):
+                _add_line(path, f"# {clock.iso(clock.now())} | plan | {','.join(tasks)}")
+    except (AvtError, OSError, ValueError):
+        return  # la supervisione dirà che l'elenco manca
 
 
 def read(root: Path, wave: str) -> list[dict]:
@@ -201,7 +249,9 @@ def finish(root: Path, task: str, status: str, commits: str | None = None,
 
 def now_view(root: Path) -> tuple[list[dict], list[Detail]]:
     data = _load_active(root)
-    minutes = float(config.load_parameters(root).get("progress.stale_after_minutes", 30))
+    # non `scheduler.profile`: scheduler importa models, che importa questo modulo
+    params = config.load_parameters(root, config.active_profile(root))
+    minutes = float(params.get("progress.stale_after_minutes", 30))
     limit = timedelta(minutes=minutes)
     current = clock.now()
     details = []

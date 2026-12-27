@@ -5,9 +5,9 @@ Si controlla la configurazione, mai la connessione: nessuna rete.
 
 import json
 import os
-import shutil
 from pathlib import Path
 
+from avt import tools
 from avt.errors import AvtError
 from avt.result import Detail
 
@@ -120,7 +120,7 @@ def check(root: Path, home: Path, names: list[str]) -> list[Detail]:
         command = cfg.get("command")
         if isinstance(command, str) and cfg.get("plugin_root"):  # come fa Claude Code per i plugin
             command = command.replace("${CLAUDE_PLUGIN_ROOT}", cfg["plugin_root"])
-        if not isinstance(command, str) or not command.strip() or not shutil.which(command):
+        if not isinstance(command, str) or not command.strip() or not tools.resolve(command, root):
             details.append(Detail("MCP_UNAVAILABLE", "error",
                                   f"Server {name}: comando non trovato ({command!r}).", name))
             continue

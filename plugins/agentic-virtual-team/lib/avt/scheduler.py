@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from . import clock, config, models, paths
+from . import clock, config, ledger, models, paths
 from .agents import DEVELOPERS, require_agent
 from .errors import AvtError
 from .locking import atomic_write_text, file_lock
@@ -33,15 +33,7 @@ def halt_reason(info: dict) -> str:
     return f": {reason}" if reason else ""
 
 
-def profile(root: Path) -> str:
-    try:
-        return str(config.load_project(root).get("profile") or "cloud")
-    except AvtError as exc:
-        if exc.code == "CONFIG_MISSING":
-            return "cloud"
-        raise
-
-
+profile = config.active_profile
 _profile = profile  # alias retrocompatibile
 
 
@@ -224,6 +216,7 @@ def start(root: Path, agent: str, task: str, model: str | None = None,
                                        item.get("signals") or {})
             model = msel["final"]
             selection = models.record(root, msel)
+        ledger.record_plan(root, task)  # prima dell'ora di inizio: l'elenco vale per questo avvio
         state["queue"].pop(idx)
         state["active"].append({
             "agent": agent, "task": task, "started": clock.iso(clock.now()),
@@ -294,6 +287,11 @@ def done(root: Path, agent: str, task: str, status: str) -> list[str]:
 def done_entries(root: Path) -> list[dict]:
     """Copia delle voci concluse (`done`), con `started` quando noto."""
     return [dict(d) for d in _load(root)["done"]]
+
+
+def cancelled_entries(root: Path) -> list[dict]:
+    """Copia delle voci tolte dalla coda con `cancel`."""
+    return [dict(c) for c in _load(root).get("cancelled", [])]
 
 
 def status_view(root: Path) -> dict:

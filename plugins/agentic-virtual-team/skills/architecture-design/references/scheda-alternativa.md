@@ -22,7 +22,7 @@ Una scheda per alternativa, nella proposta `progetto/architettura/proposta.md`. 
 
 Due file YAML, entrambi con una mappa alla radice.
 
-`alternative.yaml`: la chiave `options` è una lista di alternative con `id` (unico), `name` e `ratings`, una mappa `criterio -> {value, reason}`. Il criterio è l'ID del requisito di qualità (per esempio `NFR-0004`). `value` è un intero da 1 a 5 (`true`/`false`, decimali e testo non valgono); `reason` è un testo non vuoto.
+`alternative.yaml`: la chiave `options` è una lista di alternative con `id` (unico), `name` e `ratings`, una mappa `criterio -> {value, reason}`. Il criterio è l'ID del requisito di qualità (per esempio `NFR-0004`). `value` è un intero da 1 a 5 (`4.0` vale 4; `true`/`false`, `3.5` e testo non valgono); `reason` è un testo non vuoto.
 
 ```yaml
 # alternative.yaml

@@ -62,7 +62,7 @@ Indicizza i simboli, gli import e il grafo delle dipendenze. Per un repository m
 python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/repo-index.py" --root "${CLAUDE_PROJECT_DIR}" build --paths <cartella> --incremental
 ```
 
-Dove sta e che cosa contiene: lo script scrive `.team-memory/contesto/indice-codice.json` (`schema_version`, `built`, `commit` del repository o `null` senza git, `files` e `graph`). Per ogni file ci sono impronta SHA-256, linguaggio, simboli di primo livello (funzioni, classi, `export`) e import; `graph` elenca, per ciascun file, i file del repository che importa. Python si legge con `ast`, JavaScript e TypeScript con espressioni regolari; non si esegue nulla e non si seguono i collegamenti simbolici. Restano fuori `.git`, `node_modules`, `.team-memory`, `.venv`, `venv`, `dist`, `build`, `__pycache__`. Con `--incremental` si rianalizzano solo i file con impronta cambiata e si tolgono quelli spariti. Senza `--incremental`, `--paths` sostituisce l'intero indice con i soli percorsi indicati.
+Dove sta e che cosa contiene: lo script scrive `.team-memory/contesto/indice-codice.json` (`schema_version`, `built`, `commit` del repository o `null` senza git, `files` e `graph`). Per ogni file ci sono impronta SHA-256, linguaggio, simboli di primo livello (funzioni, classi, `export`) e import, più `type_imports` (import di soli tipi) e `problem` (perché non si è letto) quando servono; `graph` elenca, per ciascun file, i file del repository che importa. Python si legge con `ast`, JavaScript e TypeScript con espressioni regolari; non si esegue nulla e non si seguono i collegamenti simbolici. Restano fuori `.git`, `node_modules`, `.team-memory`, `.venv`, `venv`, `dist`, `build`, `__pycache__`, `.next`, `.nuxt`, `.svelte-kit`. Con `--incremental` si rianalizzano solo i file con impronta cambiata e si tolgono quelli spariti. Senza `--incremental`, `--paths` sostituisce l'intero indice con i soli percorsi indicati.
 
 Avvisi:
 
@@ -101,6 +101,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/context-pack/scripts/slice.py" --root "${CL
 ```
 
 La fetta si compone dall'ultimo pacchetto, a blocchi interi, in quest'ordine: `Contratti`, `Decisioni approvate`, `Vincoli`, `Indice del codice` (con i file del task, quelli che li importano e quelli che essi importano, presi dall'indice completo; i file del task vengono dalla wave se `--task` è un task di wave), `Glossario`, `Sintesi del progetto`, `Domande aperte`, `Contraddizioni`. I blocchi si aggiungono finché la stima dei token (caratteri / 4, per eccesso) resta entro il tetto; dal primo che non entra in poi il resto è tagliato. Quindi si taglia nell'ordine inverso: prima contraddizioni, domande e sintesi, poi il glossario, poi il codice più vicino al task; contratti e decisioni restano per ultimi.
+
+`--task` accetta l'ID del task di wave (`Wnn-Tnn`: aggiunge i file del task e i loro vicini), di un lavoro di wave (`Wnn-<nome>`) o della fase (`requisiti`): con gli ultimi due la fetta non ha file specifici. Un'altra forma dà `ARGS_INVALID`.
 
 L'uscita ha `context_version`, `tokens`, `included`, `omitted` e `slice` (il testo): non si scrive nessun file. `memory.py read-slice` usa la stessa funzione e restituisce anche `slice` e `tokens`.
 

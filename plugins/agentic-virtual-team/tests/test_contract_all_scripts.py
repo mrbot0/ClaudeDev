@@ -68,7 +68,99 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/playwright-testing/scripts/pw-trace-summary.py",
            "skills/playwright-testing/scripts/pw-run.py",
            "skills/playwright-testing/scripts/pw-flaky.py",
-           "skills/frontend-engineering/scripts/bundle-size.py"]
+           "skills/frontend-engineering/scripts/bundle-size.py",
+           "skills/acceptance-traceability/scripts/acceptance-report.py",
+           "skills/acceptance-traceability/scripts/trace-tests.py",
+           "skills/api-engineering/scripts/api-impl-check.py",
+           "skills/cloud-platform/scripts/iam-lint.py",
+           "skills/cloud-platform/scripts/infracost-adapter.py",
+           "skills/cloud-platform/scripts/service-map.py",
+           "skills/data-engineering/scripts/migration-dryrun.py",
+           "skills/data-engineering/scripts/migration-safety.py",
+           "skills/dependency-management/scripts/advisories.py",
+           "skills/dependency-management/scripts/deps-check.py",
+           "skills/dependency-management/scripts/deps-update.py",
+           "skills/dependency-management/scripts/license-check.py",
+           "skills/dependency-management/scripts/lock-verify.py",
+           "skills/dev-environment/scripts/devcontainer-build.py",
+           "skills/dev-environment/scripts/env-doctor.py",
+           "skills/dynamic-security-testing/scripts/dast-triage.py",
+           "skills/dynamic-security-testing/scripts/target-guard.py",
+           "skills/dynamic-security-testing/scripts/zap-run.py",
+           "skills/e2e-integration-testing/scripts/e2e-run.py",
+           "skills/integration-engineering/scripts/contract-test.py",
+           "skills/integration-engineering/scripts/message-schema.py",
+           "skills/integration-engineering/scripts/resilience-lint.py",
+           "skills/security-engineering/scripts/authz-matrix.py",
+           "skills/security-engineering/scripts/security-headers.py",
+           "skills/test-data/scripts/gen-data.py",
+           "skills/test-data/scripts/pii-scan.py",
+           "skills/review-architecture/scripts/import-rules.py",
+           "skills/review-database/scripts/explain-read.py",
+           "skills/review-accessibility/scripts/contrast.py",
+           "skills/review-localization/scripts/i18n-check.py",
+           "skills/review-cicd/scripts/cicd-lint.py",
+           "skills/review-cicd/scripts/semver-bump.py",
+           "skills/pr-gitops/scripts/commit-lint.py",
+           "skills/branch-conflicts/scripts/conflict-check.py",
+           "skills/mail-analysis/scripts/mail-ingest.py",
+           "skills/mail-analysis/scripts/mail-thread.py",
+           "skills/mail-analysis/scripts/mail-clean.py",
+           "skills/mail-analysis/scripts/mail-items.py",
+           "skills/mail-analysis/scripts/mail-summary-draft.py",
+           "skills/mail-analysis/scripts/mail-summary-check.py",
+           "skills/external-knowledge/scripts/registry-check.py",
+           "skills/external-knowledge/scripts/staleness.py",
+           "skills/technology-advisory/scripts/eol-check.py",
+           "skills/risk-register/scripts/risk.py",
+           "skills/ux-design/scripts/flow-check.py",
+           "skills/prototyping/scripts/proto-smoke.py",
+           "skills/prototyping/scripts/feedback.py",
+           "skills/feature-research/scripts/feature-inventory.py",
+           "skills/feature-research/scripts/feature-gap.py",
+           "skills/domain-modeling/scripts/domain-check.py",
+           "skills/domain-modeling/scripts/ddl-compile.py",
+           "skills/threat-modeling/scripts/threat-coverage.py",
+           "skills/iac-architecture/scripts/iac-structure-check.py",
+           "skills/oversight/scripts/oversight-audit.py",
+           "skills/oversight/scripts/anomaly-check.py",
+           "skills/oversight/scripts/flow-halt.py",
+           "skills/ci-pipeline/scripts/pipeline-dryrun.py",
+           "skills/ci-pipeline/scripts/pipeline-lint.py",
+           "skills/ci-pipeline/scripts/secret-refs.py",
+           "skills/containers-k8s/scripts/k8s-policy.py",
+           "skills/containers-k8s/scripts/manifest-lint.py",
+           "skills/infrastructure-as-code/scripts/terraform-run.py",
+           "skills/infrastructure-as-code/scripts/drift.py",
+           "skills/finops/scripts/cost-diff.py",
+           "skills/supply-chain/scripts/sbom.py",
+           "skills/supply-chain/scripts/sbom-scan.py",
+           "skills/supply-chain/scripts/signature.py",
+           "skills/release-gate/scripts/release-checklist.py",
+           "skills/release-gate/scripts/release-record.py",
+           "skills/deployment-strategy/scripts/health-check.py",
+           "skills/deployment-strategy/scripts/canary-analysis.py",
+           "skills/deployment-strategy/scripts/rollback-plan-check.py",
+           "skills/observability-sre/scripts/slo-calc.py",
+           "skills/observability-sre/scripts/alert-rules.py",
+           "skills/observability-sre/scripts/load-test.py",
+           "skills/observability-sre/scripts/restore-drill.py",
+           "skills/incident-response/scripts/timeline.py",
+           "skills/incident-response/scripts/postmortem-check.py",
+           "skills/support-triage/scripts/dedupe.py",
+           "skills/support-triage/scripts/triage-rules.py",
+           "skills/technical-writing/scripts/docs-lint.py",
+           "skills/technical-writing/scripts/doc-coverage.py",
+           "skills/porting-plan/scripts/module-order.py",
+           "skills/code-porting/scripts/port-map.py",
+           "skills/code-porting/scripts/api-surface-diff.py",
+           "skills/platform-porting/scripts/platform-scan.py",
+           "skills/database-porting/scripts/sql-dialect-scan.py",
+           "skills/database-porting/scripts/schema-diff.py",
+           "skills/database-porting/scripts/data-verify.py",
+           "skills/port-equivalence/scripts/input-capture.py",
+           "skills/port-equivalence/scripts/diff-harness.py",
+           "skills/port-equivalence/scripts/diff-report.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -148,6 +240,144 @@ READ_ONLY_COMMANDS = {
     "skills/playwright-testing/scripts/pw-run.py": [],
     "skills/playwright-testing/scripts/pw-flaky.py": ["--tests", "a"],
     "skills/frontend-engineering/scripts/bundle-size.py": ["--build", "dist"],
+    "skills/acceptance-traceability/scripts/acceptance-report.py": ["--matrix", "m.md"],
+    "skills/acceptance-traceability/scripts/trace-tests.py":
+        ["--requirements", "r.md", "--tests", "tests"],
+    "skills/api-engineering/scripts/api-impl-check.py":
+        ["--contract", "c.yaml", "--src", "src", "--tests", "tests"],
+    "skills/cloud-platform/scripts/iam-lint.py": ["--policies", "iam", "--provider", "aws"],
+    "skills/cloud-platform/scripts/infracost-adapter.py": ["--path", "iac"],
+    "skills/cloud-platform/scripts/service-map.py":
+        ["--service", "S3", "--from", "aws", "--to", "gcp"],
+    "skills/data-engineering/scripts/migration-dryrun.py": ["--target", "dev"],
+    "skills/data-engineering/scripts/migration-safety.py": ["a.sql"],
+    "skills/dependency-management/scripts/advisories.py": ["--manifest", "package.json"],
+    "skills/dependency-management/scripts/deps-check.py": [],
+    "skills/dependency-management/scripts/deps-update.py": ["propose"],
+    "skills/dependency-management/scripts/license-check.py":
+        ["--license", "MIT", "--project-license", "MIT"],
+    "skills/dependency-management/scripts/lock-verify.py": [],
+    "skills/dev-environment/scripts/devcontainer-build.py": [],
+    "skills/dev-environment/scripts/env-doctor.py": [],
+    "skills/dynamic-security-testing/scripts/dast-triage.py": ["--report", "r.json"],
+    "skills/dynamic-security-testing/scripts/target-guard.py":
+        ["--url", "http://localhost:1"],
+    "skills/dynamic-security-testing/scripts/zap-run.py":
+        ["--url", "http://localhost:1", "--mode", "baseline"],
+    "skills/e2e-integration-testing/scripts/e2e-run.py": ["--suite", "ordini"],
+    "skills/integration-engineering/scripts/contract-test.py": ["--contract", "c.yaml"],
+    "skills/integration-engineering/scripts/message-schema.py":
+        ["--schema", "s.json", "--samples", "esempi"],
+    "skills/integration-engineering/scripts/resilience-lint.py": ["--files", "a.py"],
+    "skills/security-engineering/scripts/authz-matrix.py":
+        ["--requirements", "r.md", "--tests", "tests"],
+    "skills/security-engineering/scripts/security-headers.py":
+        ["--url", "http://localhost:1"],
+    "skills/test-data/scripts/gen-data.py":
+        ["--schema", "s.json", "--seed", "1", "--rows", "1"],
+    "skills/test-data/scripts/pii-scan.py": ["--path", "a.json"],
+    "skills/review-architecture/scripts/import-rules.py": [],
+    "skills/review-database/scripts/explain-read.py": ["--file", "p.json"],
+    "skills/review-accessibility/scripts/contrast.py": ["--fg", "#000000", "--bg", "#ffffff"],
+    "skills/review-localization/scripts/i18n-check.py": ["--base", "it.json", "--other", "en.json"],
+    "skills/review-cicd/scripts/cicd-lint.py": ["--files", "Dockerfile"],
+    "skills/review-cicd/scripts/semver-bump.py": ["--from", "v1.0.0"],
+    "skills/pr-gitops/scripts/commit-lint.py": ["--from", "main"],
+    "skills/branch-conflicts/scripts/conflict-check.py": [],
+    "skills/mail-analysis/scripts/mail-ingest.py": ["posta"],
+    "skills/mail-analysis/scripts/mail-thread.py": ["--input", "m.jsonl"],
+    "skills/mail-analysis/scripts/mail-clean.py": ["--input", "m.jsonl"],
+    "skills/mail-analysis/scripts/mail-items.py": ["--input", "m.jsonl", "--thread", "T-0001"],
+    "skills/mail-analysis/scripts/mail-summary-draft.py": ["--input", "m.jsonl"],
+    "skills/mail-analysis/scripts/mail-summary-check.py": ["r.md"],
+    "skills/external-knowledge/scripts/registry-check.py": ["--ecosystem", "npm", "--package", "react"],
+    "skills/external-knowledge/scripts/staleness.py": [],
+    "skills/technology-advisory/scripts/eol-check.py": ["--product", "python", "--version", "3.12"],
+    "skills/risk-register/scripts/risk.py": ["top"],
+    "skills/ux-design/scripts/flow-check.py": ["--requirements", "r.md", "--flows", "f.md"],
+    "skills/prototyping/scripts/proto-smoke.py": ["--path", "prototipi/x"],
+    "skills/prototyping/scripts/feedback.py": ["list"],
+    "skills/feature-research/scripts/feature-inventory.py": [],
+    "skills/feature-research/scripts/feature-gap.py": ["--requirements", "r.md"],
+    "skills/domain-modeling/scripts/domain-check.py": ["--model", "m.md", "--glossary", "g.md"],
+    "skills/domain-modeling/scripts/ddl-compile.py": ["s.sql"],
+    "skills/threat-modeling/scripts/threat-coverage.py": ["check", "m.md"],
+    "skills/iac-architecture/scripts/iac-structure-check.py": ["--path", "iac"],
+    "skills/oversight/scripts/oversight-audit.py": ["--phase", "contesto"],
+    "skills/oversight/scripts/anomaly-check.py": [],
+    "skills/oversight/scripts/flow-halt.py": ["status"],
+    "skills/ci-pipeline/scripts/pipeline-dryrun.py":
+        ["--path", "ci.yml"],
+    "skills/ci-pipeline/scripts/pipeline-lint.py":
+        ["--path", "ci.yml"],
+    "skills/ci-pipeline/scripts/secret-refs.py":
+        ["--path", "ci.yml"],
+    "skills/containers-k8s/scripts/k8s-policy.py":
+        ["--manifests", "k8s"],
+    "skills/containers-k8s/scripts/manifest-lint.py":
+        ["--path", "k8s"],
+    "skills/infrastructure-as-code/scripts/terraform-run.py":
+        ["validate", "--env", "staging"],
+    "skills/infrastructure-as-code/scripts/drift.py":
+        ["--env", "staging"],
+    "skills/finops/scripts/cost-diff.py":
+        ["--before", "a.json", "--after", "b.json"],
+    "skills/supply-chain/scripts/sbom.py":
+        ["--artifact", "a"],
+    "skills/supply-chain/scripts/sbom-scan.py":
+        ["--sbom", "a"],
+    "skills/supply-chain/scripts/signature.py":
+        ["verify", "--artifact", "a", "--bundle", "b", "--identity", "a@b", "--issuer", "https://x"],
+    "skills/release-gate/scripts/release-checklist.py":
+        ["check", "--env", "staging", "--version", "1.0.0", "--artifact", "a"],
+    "skills/release-gate/scripts/release-record.py":
+        ["finish", "--result", "ok"],
+    "skills/deployment-strategy/scripts/health-check.py":
+        ["--env", "staging"],
+    "skills/deployment-strategy/scripts/canary-analysis.py":
+        ["--baseline", "a.json", "--canary", "b.json"],
+    "skills/deployment-strategy/scripts/rollback-plan-check.py":
+        ["--plan", "p.md"],
+    "skills/observability-sre/scripts/slo-calc.py":
+        ["--slo", "a", "--metrics", "b"],
+    "skills/observability-sre/scripts/alert-rules.py":
+        ["--rules", "a"],
+    "skills/observability-sre/scripts/load-test.py":
+        ["--script", "a", "--env", "staging", "--thresholds", "b"],
+    "skills/observability-sre/scripts/restore-drill.py":
+        ["--backup", "a", "--env", "staging"],
+    "skills/incident-response/scripts/timeline.py":
+        ["--logs", "log", "--from", "2026-10-17T10:00:00+02:00", "--to", "2026-10-17T11:00:00+02:00"],
+    "skills/incident-response/scripts/postmortem-check.py":
+        ["p.md"],
+    "skills/support-triage/scripts/dedupe.py":
+        ["--reports", "s.yaml"],
+    "skills/support-triage/scripts/triage-rules.py":
+        ["--reports", "s.yaml", "--rules", "r.yaml"],
+    "skills/technical-writing/scripts/docs-lint.py":
+        ["--path", "docs"],
+    "skills/technical-writing/scripts/doc-coverage.py":
+        ["--requirements", "r.md", "--docs", "docs"],
+    "skills/porting-plan/scripts/module-order.py":
+        ["--path", "a"],
+    "skills/code-porting/scripts/port-map.py":
+        ["--source", "a", "--target", "b"],
+    "skills/code-porting/scripts/api-surface-diff.py":
+        ["--old", "a", "--new", "b"],
+    "skills/platform-porting/scripts/platform-scan.py":
+        ["--path", "a", "--targets", "linux"],
+    "skills/database-porting/scripts/sql-dialect-scan.py":
+        ["--path", "a", "--dialect", "oracle"],
+    "skills/database-porting/scripts/schema-diff.py":
+        ["--source", "a", "--target", "b", "--type-map", "c"],
+    "skills/database-porting/scripts/data-verify.py":
+        ["--source", "a", "--target", "b", "--tables", "t"],
+    "skills/port-equivalence/scripts/input-capture.py":
+        ["--source", "a", "--out", "b"],
+    "skills/port-equivalence/scripts/diff-harness.py":
+        ["--module", "m", "--inputs", "a"],
+    "skills/port-equivalence/scripts/diff-report.py":
+        ["--results", "a"],
 }
 
 

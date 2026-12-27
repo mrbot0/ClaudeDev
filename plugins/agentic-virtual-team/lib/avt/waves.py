@@ -22,6 +22,7 @@ _FILE_TOKEN = re.compile(r"`([^`]+)`|\b(crea|modifica|test)\b", re.IGNORECASE)
 _REQ_ID = re.compile(r"\b(?:REQ|NFR)-\d{4}\b")
 _REQUIRED_FIELDS = ("Agente", "File", "Interfacce", "Requisiti")
 _RECEIVES = "Riceve dalle wave precedenti"
+_NO_INTERFACE = ("nessuna", "nessuno", "-")
 _KEYWORD_GROUP = {"crea": "creates", "modifica": "modifies", "test": "tests"}
 
 
@@ -112,7 +113,8 @@ def _parse_task(task_id: str, title: str, lines: list[str]) -> Task:
                 if item:
                     kind = "uses" if item.group(1) == "Usa" else "produces"
                     kind_indent = indent
-                    getattr(task, kind).extend(_split_top_level(item.group(2)))
+                    getattr(task, kind).extend(v for v in _split_top_level(item.group(2))
+                                               if v.strip("`. ").casefold() not in _NO_INTERFACE)
                 elif kind and indent > kind_indent:
                     getattr(task, kind).append(content)
                 continue
@@ -202,6 +204,27 @@ def parse_wave(path: Path) -> Wave:
         if m
     ]
     return wave
+
+
+def porting_agents(wave: Wave) -> list[str]:
+    """Gli agenti di porting dei task, comunque sia scritto il campo (`` `CodePorting` ``, `CodePorting (opus)`)."""
+    text = " ".join(t.agent or "" for t in wave.tasks.values()).casefold()
+    return [name for name in ("CodePorting", "PlatformPorting", "DatabasePorting") if name.casefold() in text]
+
+
+def port_problem(wave: Wave, port: bool) -> str | None:
+    """Nel flusso `port` ogni wave dichiara in `port_modules` i moduli che porta, con i nomi di
+    `porting.modules`: senza, nessun gate saprebbe quali confronti pretendere."""
+    raw = wave.meta.get("port_modules")
+    if raw is None:
+        return ("manca port_modules: elenca i moduli che la wave porta, con i nomi di porting.modules, "
+                "oppure scrivi [] se non ne porta") if port else None
+    if not isinstance(raw, list) or not all(isinstance(m, str) and m.strip() for m in raw):
+        return "port_modules deve essere un elenco di nomi di modulo"
+    if not raw and "CodePorting" in porting_agents(wave):
+        return ("port_modules è vuoto ma un task è di CodePorting: elenca il modulo che porta. Se il task scrive solo "
+                "test o impalcature, assegnalo allo sviluppatore dell'area")
+    return None
 
 
 def find_wave(root: Path, wave_id: str) -> Path:

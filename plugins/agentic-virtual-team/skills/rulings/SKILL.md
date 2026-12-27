@@ -47,16 +47,16 @@ level: project
 author: EngineeringManager
 created: 2026-10-18T10:30:00+02:00
 status: active
-subject: salto:sviluppo:DebuggingRCA
-conflict: "Il flusso fix prevede DebuggingRCA, ma l'agente non è installato nel nucleo"
+subject: salto:rilascio:OnPremInfrastructure
+conflict: "Con stack.cloud none il rilascio prevede OnPremInfrastructure, ma l'agente non è installato nel nucleo"
 priority_rule: correttezza (il flusso prosegue senza inventare un sostituto)
-ruling: passo saltato e dichiarato all'utente; la correzione parte dal test che riproduce il bug
-cost_if_wrong: "causa radice meno approfondita; un giro di correzione in più"
+ruling: passo saltato e dichiarato all'utente; l'infrastruttura la prepara l'utente
+cost_if_wrong: "server e rete non controllati dal team"
 impact: low
 reversible: true
 ```
 
-Campi obbligatori: `subject`, `conflict`, `ruling`, `cost_if_wrong`, `impact` (`high`, `medium` o `low`), `reversible` (vero/falso), più `author` e `status`. Per un passo saltato il `subject` è sempre `salto:<fase>:<agente>`.
+Campi obbligatori: `subject`, `conflict`, `ruling`, `cost_if_wrong`, `impact` (`high`, `medium` o `low`), `reversible` (vero/falso), più `author` e `status`. Per un passo saltato il `subject` è sempre `salto:<fase>:<agente>`. Nel flusso `port` un ruling non chiude un modulo senza prova di equivalenza: serve il sì dell'utente alla riga `skip equivalence: <modulo>`.
 
 `cost_if_wrong` è obbligatorio: dice che cosa si perde se la scelta è sbagliata. Registra il ruling:
 
@@ -70,11 +70,11 @@ Senza file temporaneo, con un here-document (`--file -` legge da stdin):
 python "${CLAUDE_PLUGIN_ROOT}/skills/team-protocol/scripts/memory.py" --root "${CLAUDE_PROJECT_DIR}" decision-add --type ruling --file - <<'EOF'
 author: EngineeringManager
 status: active
-subject: salto:sviluppo:DebuggingRCA
-conflict: "Il flusso fix prevede DebuggingRCA, ma l'agente non è installato nel nucleo"
+subject: salto:rilascio:OnPremInfrastructure
+conflict: "Con stack.cloud none il rilascio prevede OnPremInfrastructure, ma l'agente non è installato nel nucleo"
 priority_rule: correttezza
 ruling: passo saltato e dichiarato all'utente
-cost_if_wrong: "causa radice meno approfondita"
+cost_if_wrong: "server e rete non controllati dal team"
 impact: low
 reversible: true
 EOF

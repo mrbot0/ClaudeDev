@@ -47,8 +47,7 @@ def _effective_gate(root: Path, phase: dict, facts: dict) -> tuple[str, list[Det
     return ("none" if value is False else gate), []
 
 
-def _approval_details(root: Path, phase_id: str, since: datetime) -> list[Detail]:
-    apr = approvals.latest(root, phase_id, since=since)
+def _approval_details(phase_id: str, apr: dict | None) -> list[Detail]:
     if apr is None:
         return [Detail("APPROVAL_PENDING", "error",
                        f"Nessuna approvazione richiesta per la fase {phase_id} "
@@ -56,7 +55,7 @@ def _approval_details(root: Path, phase_id: str, since: datetime) -> list[Detail
     if apr.get("answer") is None:
         return [Detail("APPROVAL_PENDING", "error",
                        f"{apr['id']} è in attesa di risposta", apr["id"])]
-    if apr["answer"] == "reject":
+    if apr["answer"] == approvals.REJECT:
         return [Detail("APPROVAL_NEGATIVE", "error",
                        f"{apr['id']}: l'utente ha respinto la fase", apr["id"])]
     return []
@@ -71,6 +70,10 @@ def check(root: Path, phase_id: str, wave: str | None) -> tuple[list[Detail], di
     gate, details = _effective_gate(root, phase, facts)
     if gate == "wave_exit" and not wave:
         raise AvtError("ARGS_INVALID", f"La fase {phase_id} ha il gate wave_exit: serve --wave")
+    # una domanda già fatta all'utente conta sempre: né un fatto né il flusso la fanno sparire
+    apr = approvals.latest(root, phase_id, since=since)
+    if gate == "none" and apr is not None:
+        gate = "approval"
     required, runtime = _required(phase)
 
     skipped = trace.skip_rulings(root, phase_id)
@@ -96,11 +99,20 @@ def check(root: Path, phase_id: str, wave: str | None) -> tuple[list[Detail], di
                       f"{a}: nessuna esecuzione conclusa (DONE o DONE_WITH_CONCERNS) "
                       f"per {phase_id} nell'esecuzione corrente del flusso", a)
                for a in required if a not in done)
-    if gate == "approval":
-        out.extend(_approval_details(root, phase_id, since))
-    elif gate == "wave_exit":
+    if gate == "approval" or apr is not None:
+        out.extend(_approval_details(phase_id, apr))
+    if gate == "wave_exit":
         out.extend(wavegate.check(root, wave))
+    if recorded.get("flow") == "port" and phase_id == "accettazione":
+        out.extend(wavegate.closing(root))
     out.extend(Detail("CONDITION_RUNTIME", "warning",
                       f"{a}: condizione da valutare a runtime (fatto non fornito)", a)
                for a in runtime)
+    if not any(d.severity == "error" for d in out):
+        from . import oversight  # qui e non in testa: oversight usa questo modulo
+        scope = wave or phase_id
+        if oversight.audit_missing(root, scope, since):
+            out.append(Detail("AUDIT_MISSING", "warning",
+                              f"Manca l'audit di {scope} di questa esecuzione: avvia OversightMonitor",
+                              scope))
     return out, {"gate": gate, "required": required, "done": done, "runtime": runtime}

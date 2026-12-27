@@ -51,7 +51,7 @@ Una richiesta molto piccola (`feature`) ha un solo turno con 3-5 domande e un ag
 - Il formato è nel modello `references/template-requisiti.md` (sezioni e campi obbligatori, in quest'ordine).
 - Gli ID si prendono da `req-id.py next`: non inventarli. Il comando scrive il contatore degli ID e non collide con gli ID scritti a mano nel documento.
 - Criteri di accettazione nella forma Dato/Quando/Allora, con valori concreti.
-- Campo facoltativo `Interfaccia` (`API`, `UI`, `nessuna`) nel requisito funzionale: dice come lo si usa.
+- Campo `Interfaccia` (`API`, `UI`, `nessuna`) in ogni requisito funzionale: dice come lo si usa. Il formato lo accetta anche vuoto, ma senza di esso `flow-check.py` non sa se serve un flusso; se non lo sai, è una domanda per l'utente.
 - I termini di dominio si scrivono in corsivo e stanno nel Glossario.
 - Priorità MoSCoW: `Must`, `Should`, `Could`, `Won't`. Le priorità le decide l'utente: se non le ha dette, scrivi lo stato `da chiarire` e chiedi.
 - Fonti nel formato `[S:SRC-0007 p.12]`, solo di fonti che esistono.
