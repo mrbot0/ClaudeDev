@@ -83,6 +83,7 @@ I contatori stanno in `stato/ids.json` (progetto) e in `config/ids.json` della m
 │   │   ├── ids.json                   # contatori degli ID (sezione 1.2)
 │   │   ├── budget.json                # consumo di token per compito
 │   │   ├── supervisione/halt.json     # fermo del flusso: se esiste non parte nessun agente
+│   │   ├── supervisione/              # anche gli audit per fase e per wave e fermi.jsonl (storia dei fermi)
 │   │   ├── approvazioni/              # APR-nnnn.md
 │   │   ├── in-lavorazione.json        # chi lavora su cosa (sezione 6.4)
 │   │   ├── modelli/                   # MSEL-nnnn.json (sezione 15.5)
@@ -95,7 +96,7 @@ I contatori stanno in `stato/ids.json` (progetto) e in `config/ids.json` della m
 │   ├── conoscenza/                    # copia di lavoro delle voci KNW e BPR usate
 │   ├── calibrazione/                  # sovrascritture di progetto (sezione 12)
 │   ├── browser/                       # memoria dell'operatore per questo progetto
-│   └── mail/                          # archivi di posta analizzati (sezione 16)
+│   └── mail/                          # archivi di posta analizzati (sezione 16): non versionati, ogni archivio ha un .gitignore con `*`
 ├── docs/
 │   ├── waves/                         # 00-indice.md, wave-NN-<nome>.md
 │   └── riepilogo-progetto.md          # mantenuto da DecisionScribe
@@ -429,7 +430,7 @@ notes: null
 
 Servono almeno 2 opzioni con `id` univoco, `label` e `consequences`; `recommendation` è uno degli `id`. Un messaggio di approvazione contiene sempre l'opzione di rifiuto con `id: reject`.
 
-`action` è il sì a una sola azione chiesta da un agente (scansione completa, aggiornamento major): ha le stesse regole di `approval`, ma il gate di fase non la conta. La accettano solo `zap-run.py` e `deps-update.py`, che confrontano la domanda con l'azione esatta; `adr.py activate` vuole una `approval`.
+`action` è il sì a una sola azione chiesta da un agente (scansione completa, aggiornamento major): ha le stesse regole di `approval`, ma il gate di fase non la conta. La accettano solo i controlli che confrontano la domanda con l'azione esatta: `zap-run.py`, `deps-update.py`, `approval.py check`, `flow-halt.py clear`, `threat-coverage.py` e l'audit di supervisione. Una `approval` chiude soltanto la sua fase: budget, rischi accettati, ripresa di un flusso fermo e scansioni vogliono una `action`. `adr.py activate` vuole una `approval`.
 
 ### 3.11 Rischio (`RSK`)
 
@@ -439,7 +440,7 @@ category: vendor                     # technology | vendor | schedule | security
 description: "L'API del fornitore pagamenti non ha ambiente sandbox stabile"
 probability: 3                       # 1-5
 impact: 4                            # 1-5
-score: 12                            # calcolato da risk.py (probabilità × impatto, pesi in parametri.yaml)
+score: 12                            # calcolato da risk.py (probabilità × impatto; soglia `risk.escalation_score`)
 mitigation: "Simulatore locale + test di contratto"
 plan_b: "Fornitore alternativo già valutato (DEC-0051)"
 owner: IntegrationEngineer
@@ -543,7 +544,7 @@ Requisito non funzionale:
 Regole di scrittura:
 - **ID**: `REQ-nnnn` e `NFR-nnnn` con esattamente 4 cifre ASCII, nel titolo di livello 3 `### <ID> — <titolo>`; i `REQ` stanno in `Requisiti funzionali`, gli `NFR` in `Requisiti non funzionali`.
 - **Campi**: `- **Etichetta:** valore`; i commenti HTML si ignorano.
-- **`Interfaccia`** (facoltativo): con `API`, almeno un'operazione dei contratti deve citare il requisito.
+- **`Interfaccia`** (facoltativo per il formato; chi raccoglie i requisiti lo compila sempre, perché con `UI` serve un flusso): con `API`, almeno un'operazione dei contratti deve citare il requisito.
 - **Termini di dominio**: si scrivono in corsivo (`*ordine*` o `_ordine_`) e devono comparire nel `Glossario`, come `- **Termine:** definizione` o in una tabella a 2 colonne.
 - **Rimozione**: un requisito rimosso resta nel documento con `Stato: rimosso`, seguito se serve dal motivo; il suo ID resta definito.
 
@@ -660,7 +661,7 @@ Campi, separati da ` | `, dopo data, compito ed evento:
 | `step-done` | numero del passo, nota |
 | `finish` | stato di 6.1, poi facoltativi `commits=<a>` o `commits=<a>..<b>` e `tests=<superati>/<totali>` |
 
-I commit sono da 7 a 40 cifre esadecimali minuscole. Un campo non contiene ` | ` né a capo. Le righe vuote o che iniziano con `#` si ignorano; una riga illeggibile dà `LEDGER_CORRUPT`.
+I commit sono da 7 a 40 cifre esadecimali minuscole. Un campo è una sola riga (anche per i separatori Unicode come U+2028) e non contiene ` | `. `scheduler.py start` scrive `# <ISO> | plan | W01-T01,W01-T02` al primo avvio di un lavoro della wave e ogni volta che l'elenco dei task nel file di wave è cambiato; l'audit usa quell'elenco. Non si scrive in `fix` e `review`. Le righe vuote o che iniziano con `#` si ignorano; una riga illeggibile dà `LEDGER_CORRUPT`.
 
 ### 5.4 Report del task (`stato/wave/W03-T02.report.md`)
 
@@ -752,6 +753,8 @@ assignments:
     done_when: "controllo di uscita del task"
 ```
 
+In un piano di fase `task` è l'ID della fase per tutte le assegnazioni e `step` (intero da 1) ne dà l'ordine: numeri uguali partono insieme.
+
 Il piano **non** fissa il modello: indica il tipo di compito e lascia la scelta a `model-select.py` (sezione 15). Validato da `validate-assignment.py` (agente esistente e del gruppo giusto o del pool, nessun ciclo, `task_type` ammesso per quell'agente, file disgiunti per i task senza dipendenze reciproche). Un'assegnazione può avere un elenco `files` esplicito; altrimenti i file si leggono dal file di wave.
 
 ### 6.3 Prenotazioni dei file
@@ -830,7 +833,7 @@ Tempo scaduto, uscita illeggibile, interruzione da segnale o codice di uscita no
 
 - Python ≥ 3.10, solo libreria standard, salvo le eccezioni dichiarate nel `requirements.txt` della skill (lettura dei documenti, OCR).
 - Percorsi passati come argomenti, mai dedotti dalla cartella corrente; la radice del progetto si passa con `--root` o con la variabile `AVT_PROJECT_ROOT`.
-- Nessuna rete, salvo gli script che la dichiarano; senza rete restituiscono `not_run`. Oggi sono: `advisories.py`, `lock-verify.py`, `deps-update.py`, `infracost-adapter.py` e `devcontainer-build.py` (registri e servizi degli strumenti); `e2e-run.py`, `contract-test.py --provider-url`, `security-headers.py`, `zap-run.py`, `migration-dryrun.py` e i livelli 3 e 4 di `run-checks.py` (ambienti di prova del progetto, mai la produzione). È previsto `registry-check.py`.
+- Nessuna rete, salvo gli script che la dichiarano; senza rete restituiscono `not_run`. Oggi sono: `advisories.py`, `lock-verify.py`, `deps-update.py`, `infracost-adapter.py` e `devcontainer-build.py` (registri e servizi degli strumenti); `e2e-run.py`, `contract-test.py --provider-url`, `security-headers.py`, `zap-run.py`, `migration-dryrun.py` e i livelli 3 e 4 di `run-checks.py` (ambienti di prova del progetto, mai la produzione). `registry-check.py` interroga i registri pubblici ed `eol-check.py` `endoflife.date`; `proto-smoke.py` parla solo con la macchina locale.
 
 Variabili d'ambiente:
 
@@ -841,14 +844,14 @@ Variabili d'ambiente:
 | `AVT_CHECK_TIMEOUT_S` | tempo massimo complessivo di un livello di controllo (sezione 9) |
 | `AVT_NOW`, `AVT_HOME` | solo per i test: ora corrente e cartella utente |
 
-**File in ingresso.** Regole per ogni file indicato come argomento. Eccezione, in sola lettura: il documento dei requisiti, i contratti, il modello dell'architettura, la cartella delle wave, i file di `options-score.py` e lo YAML di `findings.py add` possono stare anche fuori dalla radice.
+**File in ingresso.** Regole per ogni file indicato come argomento. Eccezione, in sola lettura: il documento dei requisiti, i contratti, il modello dell'architettura, la cartella delle wave, i file di `options-score.py` e lo YAML di `findings.py add` possono stare anche fuori dalla radice; così la cartella di posta, solo con `mail-ingest.py --allow-outside`.
 - il percorso è relativo alla radice o assoluto, ma sempre dentro la radice (`INPUT_OUTSIDE_ROOT`);
 - nessun segmento è un collegamento e il file è regolare (`INPUT_UNREADABLE`); su Windows si rifiutano i nomi con `:` o che finiscono con punto o spazio;
 - la dimensione massima è 5 MiB (`INPUT_TOO_LARGE`); un file YAML ha al massimo 200.000 nodi, alias compresi;
 - il testo è UTF-8, con o senza BOM; `\r\n` vale `\n`;
 - un file assente dà il codice specifico dello script (es. `WAVES_NOT_FOUND`) o `INPUT_NOT_FOUND`.
 
-**Tetti dell'uscita.** Al massimo 1000 `details`, prima gli errori e poi gli avvisi, con `DETAILS_TRUNCATED` che dichiara gli omessi (è un errore se tra gli omessi ci sono errori). Il testo citato da un documento si taglia a 200 caratteri. La visita di una cartella si ferma a 10.000 voci e lo dichiara. L'uscita di uno strumento esterno si legge fino a 2 MiB per flusso.
+**Tetti dell'uscita.** Al massimo 1000 `details`, prima gli errori e poi gli avvisi, con `DETAILS_TRUNCATED` che dichiara gli omessi (è un errore se tra gli omessi ci sono errori). Il testo citato da un documento si taglia a 200 caratteri. La visita di una cartella si ferma a 10.000 voci (100.000 per la posta) e lo dichiara. L'uscita di uno strumento esterno si legge fino a 2 MiB per flusso.
 
 ### 7.4 Catalogo dei codici
 
@@ -889,7 +892,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `FILE_TOO_LARGE` | avviso | file oltre il tetto: solo elencato o non letto | `repo-index.py`, `ingest.py` |
 | `FILE_UNREADABLE` | avviso | file illeggibile, escluso | `repo-index.py` |
 | `SYMLINK_SKIPPED` | avviso | collegamento non seguito | `repo-index.py`, `ingest.py` |
-| `WALK_TRUNCATED` | avviso | visita della cartella interrotta al tetto di voci | `run-checks.py`, livello 2; script delle dipendenze |
+| `WALK_TRUNCATED` | avviso; errore in `staleness.py` e `risk.py` | visita della cartella interrotta al tetto di voci | `run-checks.py`, livello 2; script delle dipendenze; `staleness.py`, `risk.py` |
 | `DETAILS_TRUNCATED` | avviso; rilievo se sono omessi errori | dettagli oltre il tetto omessi, con il totale | tutti |
 | `GIT_MISSING` | `not_run` | `git` non installato | `review-package.py` |
 | `GIT_FAILED` | `error` | comando `git` non riuscito | `review-package.py`, `plan-drift.py` |
@@ -949,7 +952,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `ADR_UNREADABLE` | avviso in elenco, `error` in attivazione e sostituzione | ADR illeggibile | `adr.py` |
 | `MODEL_NOT_FOUND` | `fail` | modello di architettura inesistente | `arch-model-validate.py`, `trace-matrix.py` |
 | `MODEL_UNREADABLE` | `fail` | modello di architettura illeggibile | come sopra |
-| `ELEMENT_DUPLICATE` | rilievo | alias definito più volte nel modello | `arch-model-validate.py` |
+| `ELEMENT_DUPLICATE` | rilievo | alias o elemento definito più volte nel modello | `arch-model-validate.py`, `domain-check.py`, `threat-coverage.py` |
 | `RATING_MISSING` | rilievo | manca il voto di un'opzione per un criterio | `options-score.py` |
 | `RATING_INVALID` | rilievo | voto diverso da un intero da 1 a 5 | `options-score.py` |
 | `RATING_UNWEIGHTED` | avviso | voto per un criterio senza peso | `options-score.py` |
@@ -1078,7 +1081,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `TREE_NOT_CLEAN` | `fail` | modifiche non salvate in un commit | `deps-update.py apply` |
 | `GIT_OPERATION_IN_PROGRESS` | `fail` | merge, rebase o simili in corso | `deps-update.py apply` |
 | `BRANCH_INVALID` | `fail` | ramo già esistente o nome non ammesso | `deps-update.py apply` |
-| `CLEANUP_INCOMPLETE` | avviso | cartella o contenitore di prova non rimosso | `deps-update.py`, `devcontainer-build.py` |
+| `CLEANUP_INCOMPLETE` | avviso | cartella o contenitore di prova non rimosso | `deps-update.py`, `devcontainer-build.py`, `ddl-compile.py` |
 | `HOST_ACCESS` | avviso | il devcontainer chiede, o può chiedere, accesso alla macchina | `devcontainer-build.py` |
 | `DEVCONTAINER_NOT_FOUND` | avviso, `not_run` | nessun `devcontainer.json` | `devcontainer-build.py` |
 
@@ -1100,8 +1103,8 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `CREDENTIAL_EXPOSED` | rilievo | la credenziale di prova è arrivata a un host dal nome simile: va revocata | `zap-run.py` |
 | `REPORT_INVALID` | `fail` | rapporto di ZAP illeggibile | `dast-triage.py` |
 | `FINDINGS_TRUNCATED` | rilievo | avvisi oltre il tetto: non tutti sono diventati rilievi | `dast-triage.py` |
-| `FOLDER_NOT_IGNORED` | avviso | `stato/dast/` o `stato/e2e/` ha un `.gitignore` diverso da `*` | `zap-run.py`, `e2e-run.py` |
-| `OUTPUT_EXISTS` | `fail` | il file da scrivere esiste già | `gen-data.py` |
+| `FOLDER_NOT_IGNORED` | avviso | `stato/dast/`, `stato/e2e/` o l'archivio di posta ha un `.gitignore` diverso da `*` | `zap-run.py`, `e2e-run.py`, `mail-ingest.py` |
+| `OUTPUT_EXISTS` | `fail` | il file da scrivere esiste già | `gen-data.py`, `mail-ingest.py` |
 | `EDGE_CASE_SKIPPED` | nota | caso limite non ammesso dallo schema | `gen-data.py` |
 
 **Revisori: architettura e database**
@@ -1142,7 +1145,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 
 | Codice | Severità / stato | Significato | Chi lo emette |
 |---|---|---|---|
-| `APPROVAL_COMMITTED` | `fail` | la voce, con o senza risposta, è già in un commit o nell'indice di git: serve un'approvazione nuova | `approval.py check`, `zap-run.py`, `deps-update.py apply` |
+| `APPROVAL_COMMITTED` | `fail` | la voce, con o senza risposta, è già in un commit o nell'indice di git: serve un'approvazione nuova | `approval.py check`, `zap-run.py`, `deps-update.py apply`, `flow-halt.py clear` |
 | `COMMIT_INVALID` | rilievo | messaggio fuori dal formato Conventional Commits: nessuna versione proposta | `commit-lint.py`, `semver-bump.py` |
 | `NO_COMMITS` | avviso, `not_run` | intervallo vuoto | `commit-lint.py`, `semver-bump.py` |
 | `BUMP_UNCERTAIN` | avviso | un `revert` conta come patch, ma può essere incompatibile; il tag proposto esiste già o ce n'è uno più alto; il corpo di uno squash o di un merge elenca un commit con `!` | `semver-bump.py`, `commit-lint.py` (solo l'ultimo caso) |
@@ -1150,6 +1153,96 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `UNMERGED_PATH` | rilievo | percorso non unito secondo git | `conflict-check.py` |
 | `LOCKFILE_CONFLICT` | rilievo | lockfile in conflitto: si rigenera, non si unisce a mano | `conflict-check.py` |
 | `FILE_UNSUPPORTED` | avviso, `not_run` | nessuno strumento per quel tipo di file | `cicd-lint.py` |
+
+**Supervisione**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `AUDIT_MISSING` | avviso | la fase o la wave non ha un controllo di supervisione successivo all'ultimo lavoro; si segnala solo se il gate non ha errori | `phase-gate.py` |
+| `RULE_NOT_EVALUATED` | avviso | regola di 01 §5 non valutata per dati mancanti, con il motivo | `oversight-audit.py`, `anomaly-check.py` |
+| `VIOLATION_ACCEPTED` | nota | violazione già accettata dall'utente con l'`APR` citata | `oversight-audit.py` |
+| `VERSION_NOT_VERIFIED` | nota | rilascio in produzione approvato, ma nessun registro dice quale versione è partita | `oversight-audit.py` |
+| `HALT_REMOVED` | rilievo | fermo tolto senza la risposta dell'utente | `oversight-audit.py` |
+| `HALT_LOG_CORRUPT` | avviso | registro dei fermi illeggibile; l'audit lo riporta come `RULE_NOT_EVALUATED` | `flow-halt.py` |
+| `NOT_HALTED` | `fail` | il flusso non è fermo | `flow-halt.py` |
+| `APPROVAL_STALE` | `fail` | risposta precedente al fermo o già usata | `flow-halt.py` |
+| `FACT_CONFLICT` | `fail` | fatto già registrato con un altro valore, o che toglierebbe un'approvazione | `flow-profile.py fact` |
+| `FLOW_OPEN` | `fail` | l'esecuzione corrente non è chiusa: lavori attivi (sempre), oppure coda, approvazioni di fase respinte o senza risposta, stato illeggibile (serve `--restart "<motivo>"`) | `flow-profile.py <flusso> --record` |
+| `FLOW_RESTARTED` | avviso; nell'audit regola importante | un'esecuzione abbandonata con `--restart` aveva ancora qualcosa di aperto | `flow-profile.py <flusso> --record`, `oversight-audit.py` |
+
+**Conoscenza, tecnologie, rischi**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `PACKAGE_NOT_FOUND` | `not_run` | pacchetto assente dal registro interrogato (può stare su un altro registro) | `registry-check.py` |
+| `PRIVATE_REGISTRY` | `not_run` | origine pubblica non provata: il nome non esce dalla macchina | `registry-check.py` |
+| `RESPONSE_INVALID` | `not_run` | risposta del registro non riconosciuta | `registry-check.py`, `eol-check.py` |
+| `NO_STABLE_VERSION` | rilievo | solo versioni di prova o ritirate | `registry-check.py` |
+| `PACKAGE_DEPRECATED` | avviso | pacchetto dichiarato superato da chi lo pubblica | `registry-check.py` |
+| `EOL_UNKNOWN` | `not_run` | prodotto, ciclo o data non riconosciuti: mai "supportato" | `eol-check.py` |
+| `SUPPORT_ENDED` | avviso | supporto attivo finito, restano le correzioni di sicurezza | `eol-check.py` |
+| `PRODUCT_DISCONTINUED` | avviso | prodotto non più realizzato | `eol-check.py` |
+| `VERSION_UNVERIFIED` | avviso | la versione indicata non è tra quelle note del ciclo | `eol-check.py` |
+| `RISK_INCOMPLETE` | rilievo | rischio senza un campo obbligatorio o con un segnaposto | `risk.py` |
+| `SCORE_MISMATCH` | avviso | punteggio scritto diverso da probabilità × impatto | `risk.py` |
+
+**Prodotto: interfaccia, prototipi, funzioni**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `UX_FLOW_INVALID` | rilievo | riga del documento dei flussi fuori dal formato | `flow-check.py` |
+| `SCREEN_NOT_DEFINED` | rilievo | schermata del diagramma senza la sua sezione | `flow-check.py` |
+| `INTERFACE_NOT_DECLARED` | avviso | requisito senza `Interfaccia`: non si sa se serve un flusso | `flow-check.py` |
+| `REQ_NOT_FOUND` | rilievo | ID citato ma assente, rimosso o scritto male | `flow-check.py`, `feature-gap.py`, `feedback.py` |
+| `START_FAILED` | rilievo o `fail` | il prototipo non parte o manca la pagina iniziale (anche il contenitore di `devcontainer-build.py`) | `proto-smoke.py` |
+| `NOT_RESPONDING` | rilievo | una pagina o un suo file non risponde | `proto-smoke.py` |
+| `LABEL_MISSING` | rilievo | manca l'etichetta PROTOTIPO come primo elemento di `<body>` | `proto-smoke.py` |
+| `PROTOTYPE_TOO_LARGE` | avviso | più file del limite `prototyping.max_files` | `proto-smoke.py` |
+| `FEATURE_MISSING` | rilievo | requisito senza alcuna funzione, con un inventario certo | `feature-gap.py` |
+| `FEATURE_NOT_VERIFIED` | avviso, `not_run` | come sopra, ma l'inventario ha dei dubbi | `feature-gap.py` |
+| `FEATURE_NOT_FOUND` | rilievo | la mappa cita un elemento che nel codice non c'è | `feature-gap.py` |
+| `FEATURE_NOT_REQUESTED` | avviso | funzione presente che nessun requisito chiede | `feature-gap.py` |
+| `MARKET_FEATURE_MISSING` | avviso | funzione che hanno tutti i concorrenti e il prodotto no | `feature-gap.py` |
+
+**Architettura: dominio, minacce, infrastruttura come codice**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `PARSE_ERROR` | rilievo | documento fuori dal formato fisso della skill, con la riga | `domain-check.py`, `threat-coverage.py`, `arch-model-validate.py` |
+| `SQL_UNCHECKED` | avviso | con Python precedente alla 3.12 alcuni nomi tra virgolette non sono verificati | `ddl-compile.py` |
+| `APPROVAL_MISMATCH` | rilievo o `fail` | l'approvazione non contiene la riga esatta richiesta | `threat-coverage.py`, `approval.py check`, `flow-halt.py` |
+| `PROVIDER_NOT_PINNED` | rilievo | versione del provider senza limite superiore | `iac-structure-check.py` |
+| `MODULE_NOT_PINNED` | rilievo | modulo senza versione fissata | `iac-structure-check.py` |
+| `MODULE_STRUCTURE` | rilievo | cartelle o file del modulo diversi dalla struttura attesa | `iac-structure-check.py` |
+| `STATE_NOT_PROTECTED` | rilievo | stato locale, senza blocco o non cifrato | `iac-structure-check.py` |
+| `ENVIRONMENTS_NOT_SEPARATED` | rilievo | ambienti con lo stesso stato o usati come moduli | `iac-structure-check.py` |
+| `TAGS_MISSING` | rilievo | mancano le etichette comuni | `iac-structure-check.py` |
+| `SECRET_LITERAL` | rilievo | segreto scritto nel file | `iac-structure-check.py` |
+| `IAC_NOT_EVALUATED` | avviso, `not_run` | valore o file che lo script non sa giudicare | `iac-structure-check.py` |
+
+**Posta**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `PST_TOOL_MISSING` | avviso, `not_run` | manca `readpst` per i file `.pst` | `mail-ingest.py` |
+| `DATE_ESTIMATED` | avviso | data mancante o senza fuso orario | `mail-ingest.py` |
+| `MESSAGE_ID_REUSED` | avviso | stesso Message-ID per messaggi diversi: tenuti entrambi | `mail-ingest.py` |
+| `DUPLICATE_DIFFERS` | avviso | copie dello stesso messaggio con testo o allegati diversi | `mail-ingest.py` |
+| `MBOX_SEPARATOR_SUSPECT` | avviso | due messaggi di un mbox possono essere rimasti uniti | `mail-ingest.py` |
+| `OUT_OF_PERIOD` | avviso | messaggi già in archivio fuori dal periodo chiesto | `mail-ingest.py` |
+| `DELETED_MESSAGES` | avviso | messaggi cancellati nel programma ma ancora nel file | `mail-ingest.py` |
+| `READ_INCOMPLETE` | avviso; rilievo in `mail-summary-check.py` | lettura interrotta: rilanciare `mail-ingest.py` | `mail-thread.py`, `mail-summary-draft.py`, `mail-summary-check.py` |
+| `REFERENCE_CYCLE` | avviso | riferimenti circolari tra messaggi: vale l'ordine delle date | `mail-thread.py` |
+| `REMOVED_TEXT_UNMATCHED` | avviso | testo tolto che non compare in un messaggio precedente: resta visibile in `testo/` | `mail-clean.py` |
+| `TEXT_NOT_CLEANED` | avviso | messaggi non ancora puliti | `mail-items.py` |
+| `MESSAGES_NOT_THREADED` | avviso; rilievo in `mail-summary-check.py` | messaggi fuori da ogni thread | `mail-clean.py`, `mail-summary-check.py` |
+| `SUMMARY_DATA_MISMATCH` | rilievo | riepilogo diverso dai dati dell'archivio | `mail-summary-check.py` |
+| `POINT_MISMATCH` | rilievo | punto ripetuto, inesistente o con stato diverso | `mail-summary-check.py` |
+| `WARNING_NOT_DECLARED` | rilievo | avviso dell'archivio assente dal riepilogo | `mail-summary-check.py` |
+| `NO_THREAD_SHOWN` | avviso | il riepilogo esclude tutti i thread | `mail-summary-check.py` |
+| `THREAD_CHANGED` | avviso | thread nuovi o cambiati dall'ultimo riepilogo in regola | `mail-summary-draft.py` |
+| `THREAD_NOT_REVIEWED` | rilievo | thread nuovi o cambiati non ancora dichiarati riletti con `--reviewed` | `mail-summary-check.py` |
+| `THREAD_WITHOUT_POINTS` | avviso | thread mostrato nel riepilogo senza punti né sintesi; va dichiarato anche negli Avvisi | `mail-summary-draft.py`, `mail-summary-check.py` |
 
 `import-rules.py` riusa `PARSER_MISSING`, `FILE_SKIPPED`, `SYMLINK_SKIPPED`, `IMPORTS_NOT_CHECKED`, `NO_FILES`, `CONFIG_INVALID` e `DETAILS_TRUNCATED`; gli script che usano git riusano `GIT_MISSING`, `GIT_FAILED`, `BASE_INVALID` e i codici `TOOL_*`.
 
@@ -1306,6 +1399,8 @@ flows:
       - id: requisiti
         lead: ProductLead
         steps:
+          - parallel: [FeatureResearch]
+            optional: true
           - [RequirementsElicitation]
           - [RequirementsQuality]
           - parallel: [UXDesign, Prototyping]
@@ -1320,6 +1415,8 @@ flows:
           - parallel: [APIDesign, ThreatModeling, TechnologyAdvisor]
           - parallel: [CloudPlatformEngineer]
             when: "stack.cloud != none"
+          - parallel: [IaCArchitect]
+            optional: true
           - [DevilsAdvocate]
           - [ArchitectureModeling]
           - [DecisionScribe]
@@ -1384,7 +1481,7 @@ flows:
 - `when` falso: il passo passa in `skipped`. Fatto non fornito: il passo resta, marcato `runtime`.
 - `gate_when` falso: il gate della fase diventa `none`. Fatto non fornito: il gate resta. Esempio: in `feature` la fase `architettura` chiede l'approvazione solo con `architecture_changed`.
 
-**Flusso in corso (`stato/flusso.json`)**: lo scrive solo `flow-profile.py <flusso> --record`; senza `--record` il comando è di sola lettura.
+**Flusso in corso (`stato/flusso.json`)**: lo scrive solo `flow-profile.py <flusso> --record`; senza `--record` il comando è di sola lettura. Un fatto scoperto dopo si aggiunge con `flow-profile.py fact`: `fact_log` ne conserva la storia (`{name, value, previous, at, by, reason}`). Un fatto non toglie mai l'approvazione di una fase (`FACT_CONFLICT`). Una nuova registrazione rifiuta con lavori attivi (`FLOW_OPEN`) o un fermo (`FLOW_HALTED`); con lavori in coda o approvazioni di fase aperte vuole `--restart "<motivo>"`, che annulla la coda. `previous` conserva le ultime 20 esecuzioni (`{flow, started, ended, reason, open}`); `last_msel` è il numero dell'ultima `MSEL` già esistente alla registrazione.
 
 ```json
 {
@@ -1862,7 +1959,11 @@ I file vivono in `.team-memory/mail/<archivio>/` (o in `~/.claude/team-memory/ma
 }
 ```
 
-`parse_warnings` riporta problemi come codifica non dichiarata, allegato illeggibile, data mancante. Un messaggio con lo stesso `sha256` o lo stesso `message_id` di uno già letto non viene duplicato.
+`parse_warnings` riporta problemi come codifica non dichiarata, allegato illeggibile, data mancante. Un messaggio con lo stesso `sha256`, o con lo stesso `message_id` e lo stesso contenuto, non viene duplicato; `merged_sha256` elenca le copie unite. Una copia non identica con testo o allegati diversi, o con messaggi inoltrati, resta una riga a parte con `duplicate_differs`: non sostituisce mai quella già letta. Un messaggio XML dentro un altro non si legge a parte (`FILE_SKIPPED`, esito `not_run`).
+
+Altri campi: `body_original` (testo intero, da cui la pulizia si può ripetere), `body_removed` (testo tolto), `body_unmatched` (testo tolto che non compare in un messaggio precedente), `forwarded_in`, `fingerprint`.
+
+Accanto ai messaggi l'archivio contiene `archivio.json` (stato della lettura: `complete`, `unread`, `outside_period`, `ignored_files`, `suspect_separators`, `resumable`), `note.jsonl` (temi, sintesi, azioni e avvisi in più, esclusioni: 16.4), `testo/` (il testo leggibile di ogni thread) e `riepilogo.stato.json` (i thread dell'ultimo riepilogo in regola).
 
 ### 16.2 Thread (`thread/T-0007.json`)
 
@@ -1878,6 +1979,8 @@ I file vivono in `.team-memory/mail/<archivio>/` (o in `~/.claude/team-memory/ma
   "confidence": 1.0
 }
 ```
+
+Altri campi: `parents` (messaggio a cui risponde ognuno), `branches`, `related` (thread forse collegati), `missing_references` (messaggi citati e assenti).
 
 `threading_method`: `headers` (Message-ID e riferimenti, affidabile) | `conversation_index` (Outlook) | `subject_heuristic` (oggetto, partecipanti e date; `confidence` < 1, segnalato nel riassunto).
 
@@ -1902,7 +2005,7 @@ I file vivono in `.team-memory/mail/<archivio>/` (o in `~/.claude/team-memory/ma
 
 ### 16.4 Riassunto (`riepilogo.md`)
 
-Struttura fissa, controllata da `mail-summary-check.py`:
+Struttura fissa, generata da `mail-summary-draft.py` e controllata da `mail-summary-check.py`, che lo ricalcola e lo confronta riga per riga. Non si modifica a mano: la prosa dell'agente sta in `note.jsonl`, una nota per riga con `kind` `themes`, `synthesis`, `action`, `warning`, `only` o `excluded` (formato nella skill `mail-analysis`). Dopo una nuova lettura i thread cambiati vanno riletti e dichiarati con `--reviewed`.
 1. **Panoramica**: periodo, numero di messaggi e thread, partecipanti principali, temi.
 2. **Punti aperti di tutto l'archivio**, ordinati per scadenza, con responsabile.
 3. **Per ogni thread**: titolo, periodo, partecipanti, metodo di ricostruzione; *Punti chiave*; *Punti aperti*; *Punti chiusi*; *Azioni* (chi, cosa, entro quando); *Allegati citati*. Ogni punto riporta le citazioni ai messaggi, es. `[MSG-0042 · 14/09/2026 · Anna R.]`.

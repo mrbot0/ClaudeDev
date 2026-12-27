@@ -358,8 +358,8 @@ Sezioni: termini dal glossario; entità e oggetti valore; aggregati e invarianti
 Script:
 | Script | Comando | Codici |
 |---|---|---|
-| `domain-check.py` | `--model progetto/dominio/modello.md --glossary G` | `ENTITY_WITHOUT_KEY`, `RELATION_UNDEFINED_TARGET`, `CARDINALITY_MISSING`, `TERM_NOT_IN_GLOSSARY` |
-| `ddl-compile.py` | `<schema.sql> [--engine sqlite/postgres]` | `DDL_ERROR` (con riga), `ENGINE_NOT_AVAILABLE` (`not_run` se il container del database non è disponibile) |
+| `domain-check.py` | `--model progetto/dominio/modello.md --glossary G` | `ENTITY_WITHOUT_KEY`, `RELATION_UNDEFINED_TARGET`, `CARDINALITY_MISSING`, `TERM_NOT_IN_GLOSSARY`, `INVARIANT_WITHOUT_REQUIREMENT` |
+| `ddl-compile.py` | `<schema.sql> [--engine sqlite/postgres]` | `DDL_ERROR` (con riga; anche per ogni istruzione che non definisce lo schema), `ENGINE_NOT_AVAILABLE` (`not_run` se il container del database non è disponibile), `TYPES_NOT_VERIFIED` (nota: SQLite non verifica i tipi di PostgreSQL) |
 
 ### 3.3 `api-design`
 
@@ -421,6 +421,8 @@ Script `threat-coverage.py`:
 |---|---|---|
 | `check` | `<modello-minacce.md>` | `ELEMENT_NOT_ASSESSED`, `CATEGORY_MISSING`, `THREAT_WITHOUT_MITIGATION`, `ACCEPTED_RISK_WITHOUT_OWNER` |
 
+Il documento segue il formato fisso descritto nella skill: ciò che non vi rientra è `PARSE_ERROR` con la riga. Un rischio accettato cita un'`APR` di tipo `action` con risposta positiva e la riga `accept risk: M-nn <impronta>` da sola nella domanda: un'approvazione di fase non vale, e il sì a un rischio non chiude la fase.
+
 ### 3.5 `technology-advisory`
 
 Sezioni: criteri (tabella 2.5); politica di default (stabile più recente con supporto, LTS dove esiste; novità come alternativa con rischio); tabella di confronto; quando chiedere all'utente (tecnologie imposte, competenze del team); fonti obbligatorie.
@@ -428,7 +430,7 @@ Sezioni: criteri (tabella 2.5); politica di default (stabile più recente con su
 Script:
 | Script | Comando | Codici |
 |---|---|---|
-| `registry-check.py` | `--ecosystem E --package P` (riuso dal file 02) | `REGISTRY_UNREACHABLE` |
+| `registry-check.py` | `--ecosystem E --package P [--public]` (riuso dal file 02) | `REGISTRY_UNREACHABLE`, `PACKAGE_NOT_FOUND`, `PRIVATE_REGISTRY` (`not_run`) |
 | `license-check.py` | `--license L --project-license P` | `LICENSE_INCOMPATIBLE`, `LICENSE_UNKNOWN` |
 | `eol-check.py` | `--product P --version V` | `EOL_PASSED`, `EOL_WITHIN_MONTHS` (avviso, soglia `technology.eol_warning_months`, default 12) |
 
@@ -454,7 +456,9 @@ Sezioni: domande guida (elenco in 2.6); formato dell'obiezione (affermazione, pe
 | **Criteri di fine** | Progetto approvato con l'architettura; moduli di riferimento validi; policy testate. |
 | **Limiti** | Non applica infrastruttura (lo fa `InfrastructureProvisioning` nel rilascio); nessun segreto nei moduli. |
 
-**Scelta dello strumento** (con `TechnologyAdvisor`): Terraform/OpenTofu come default multi-cloud; Pulumi se il team preferisce linguaggi di programmazione; CloudFormation/CDK, Bicep o Deployment Manager se il progetto è legato a un solo cloud e l'utente lo preferisce; Ansible per la configurazione dei server.
+**`iac-structure-check.py`** `--path C [--env-dir ambienti] [--module-dir moduli] [--tags app,environment,owner,cost-center,managed-by]`: legge i file Terraform/OpenTofu senza eseguire nulla. Struttura attesa: una cartella per ambiente in `ambienti/`, con il proprio stato, e i moduli riusabili in `moduli/`. Un file o un valore che non sa giudicare dà `IAC_NOT_EVALUATED` (`not_run`).
+
+**Scelta dello strumento** (con `TechnologyAdvisor`): Terraform/OpenTofu come default multi-cloud; Pulumi se il team preferisce linguaggi di programmazione; CloudFormation/CDK, Bicep o Infrastructure Manager se il progetto è legato a un solo cloud (Google ha cessato il supporto di Deployment Manager nel 2026: solo migrazione) e l'utente lo preferisce; Ansible per la configurazione dei server.
 
 ```yaml
 ---

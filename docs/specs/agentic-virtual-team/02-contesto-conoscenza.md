@@ -18,7 +18,7 @@ Skill comuni descritte qui (perché riguardano memoria e contenuti esterni): `te
 4. **Poco, ma giusto.** Ogni agente riceve solo la fetta di contesto che gli serve, entro un tetto di token calibrato.
 5. **La memoria non dimentica e non inventa.** Le voci superate diventano obsolete, mai cancellate; lezioni e decisioni senza prova non entrano.
 
-Non ancora disponibili nel nucleo: `MailArchiveAnalyst` (2.4), `KnowledgeCurator` (2.5), `RiskRegister` (2.10), le skill `mail-analysis` (4.5), `external-knowledge` (4.6), `calibration` (4.10), `risk-register` (4.11) e i loro script. Le schede fissano il comportamento atteso; i passi che li richiedono si saltano con la regola del file 01, sezione 4.6.
+Non ancora disponibile nel nucleo: la skill `calibration` (4.10). La scheda fissa il comportamento atteso.
 
 ---
 
@@ -173,8 +173,6 @@ skills:
 
 ### 2.4 `MailArchiveAnalyst`
 
-Non ancora disponibile nel nucleo.
-
 | Voce | Contenuto |
 |---|---|
 | **Gruppo / responsabile** | Contesto e conoscenza / `ContextKnowledge` (dentro il team) o l'utente (da solo) |
@@ -184,7 +182,7 @@ Non ancora disponibile nel nucleo.
 | **Output** | `messaggi.jsonl`, `thread/`, `punti.jsonl`, `riepilogo.md` (formati 16 del file 00); elenco degli allegati. |
 | **Skill** | Precaricate: `team-protocol`, `mail-analysis`, `untrusted-content`. |
 | **Strumenti** | `Read`, `Glob`, `Bash`, `Write` (solo nell'area `mail/`). `disallowedTools: Agent, Edit`. Nessun accesso a client di posta o server di posta. |
-| **Strumenti deterministici** | `mail-ingest.py`, `mail-thread.py`, `mail-clean.py`, `mail-items.py`, `mail-summary-check.py`, `cite-check.py`. |
+| **Strumenti deterministici** | `mail-ingest.py`, `mail-thread.py`, `mail-clean.py`, `mail-items.py`, `mail-summary-check.py` (controlla lui le citazioni `[MSG-nnnn]`: `cite-check.py` riconosce solo le fonti `SRC`). |
 | **Modelli** | `haiku`–`opus`, predefinito `sonnet`. Tipi: `summarize`; `design` per archivi con molti thread intrecciati o ricostruiti per euristica. |
 | **Memoria** | Scrive: area `mail/<archivio>/`. Propone: decisioni (DEC) e domande di contesto a `ContextKnowledge`. |
 | **Collaborazioni** | `ContextKnowledge`, `DocumentIngestion` (allegati), `DecisionScribe` (decisioni trovate). |
@@ -231,8 +229,6 @@ skills:
 ---
 
 ### 2.5 `KnowledgeCurator`
-
-Non ancora disponibile nel nucleo.
 
 | Voce | Contenuto |
 |---|---|
@@ -415,8 +411,6 @@ skills:
 ---
 
 ### 2.10 `RiskRegister`
-
-Non ancora disponibile nel nucleo.
 
 | Voce | Contenuto |
 |---|---|
@@ -620,31 +614,28 @@ Script:
 
 ### 4.5 `mail-analysis`
 
-Non ancora disponibile nel nucleo.
-
 Sezioni: brief; formati e casi difficili; ricostruzione dei thread (intestazioni → indice di conversazione → euristica); pulizia; definizione di punto chiave, aperto, chiuso con esempi; struttura del riepilogo (file 00, 16.4); riservatezza.
 
 Script:
 | Script | Comando | Uscita | Codici |
 |---|---|---|---|
-| `mail-ingest.py` | `<cartella> [--since D] [--until D] [--xml-mapping F]` | `messaggi.jsonl` | `FORMAT_UNSUPPORTED`, `LIB_MISSING`, `PST_TOOL_MISSING`, `ENCODING_GUESSED` (avviso) |
+| `mail-ingest.py` | `<cartella> [--since D] [--until D] [--xml-mapping F] [--archive NOME] [--general] [--allow-outside]` | `messaggi.jsonl` | `FORMAT_UNSUPPORTED`, `LIB_MISSING`, `PST_TOOL_MISSING`, `ENCODING_GUESSED` (avviso) |
 | `mail-thread.py` | `--input messaggi.jsonl [--window-hours N]` | `thread/*.json` con metodo e affidabilità | `HEURISTIC_THREADS` (avviso con numero) |
-| `mail-clean.py` | `--input messaggi.jsonl` | testo nuovo separato da citazioni e firme | — |
-| `mail-items.py` | `--thread T-n` | candidati con riferimento al messaggio | — |
-| `mail-summary-check.py` | `<riepilogo.md>` | esito | `POINT_WITHOUT_EVIDENCE`, `CLOSED_WITHOUT_CLOSER`, `THREAD_SECTION_MISSING`, `OVERDUE_OPEN_POINT` (avviso) |
+| `mail-clean.py` | `--input messaggi.jsonl` | testo nuovo separato da citazioni e firme; toglie solo ciò che ritrova in un messaggio precedente, il resto lo segnala | `REMOVED_TEXT_UNMATCHED` (avviso) |
+| `mail-items.py` | `--input messaggi.jsonl --thread T-n` | candidati con riferimento al messaggio | `TEXT_NOT_CLEANED` (avviso) |
+| `mail-summary-draft.py` | `--input messaggi.jsonl [--reviewed T-n,T-n - T-n]` | `riepilogo.md`, generato dai dati, da `punti.jsonl` e da `note.jsonl` | `THREAD_CHANGED` (avviso) |
+| `mail-summary-check.py` | `<riepilogo.md>` | esito | `POINT_WITHOUT_EVIDENCE`, `CLOSED_WITHOUT_CLOSER`, `THREAD_SECTION_MISSING`, `SUMMARY_DATA_MISMATCH`, `THREAD_NOT_REVIEWED`, `READ_INCOMPLETE`, `OVERDUE_OPEN_POINT` e `THREAD_WITHOUT_POINTS` (avvisi) |
 
 Mappatura XML (`--xml-mapping`): file YAML che associa i tag dell'esportatore ai campi del messaggio normalizzato (es. `from: Sender/Email`, `date: SentDate`). Ne vengono forniti alcuni di esempio; per formati sconosciuti l'agente propone una mappatura leggendo un campione e chiede conferma all'utente.
 
 ### 4.6 `external-knowledge`
-
-Non ancora disponibile nel nucleo.
 
 Sezioni: priorità delle fonti; formato `KNW`; ciclo di aggiornamento; obsolescenza delle lezioni; approvazione per la conoscenza generale.
 
 Script:
 | Script | Comando | Codici |
 |---|---|---|
-| `registry-check.py` | `--ecosystem E --package P` | `REGISTRY_UNREACHABLE` (`not_run`) |
+| `registry-check.py` | `--ecosystem E --package P [--public]` | `REGISTRY_UNREACHABLE`, `PACKAGE_NOT_FOUND`, `PRIVATE_REGISTRY` (`not_run`), `NO_STABLE_VERSION` |
 | `advisories.py` | `--manifest F` | `VULNERABLE` (con elenco) |
 | `staleness.py` | `[--max-age-days N]` | `STALE_ENTRIES` (con elenco) |
 
@@ -723,8 +714,6 @@ Script `calibrate.py`:
 | `rollback` | `CAL-nnnn` | `VERSION_NOT_FOUND` |
 
 ### 4.11 `risk-register`
-
-Non ancora disponibile nel nucleo.
 
 Sezioni: categorie; formato `RSK`; punteggio; escalation; revisione periodica.
 

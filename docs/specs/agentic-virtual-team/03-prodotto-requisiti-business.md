@@ -474,17 +474,19 @@ Script:
 | Script | Comando | Codici |
 |---|---|---|
 | `contrast.py` (skill `review-accessibility`) | `--pairs coppie.yaml` | `CONTRAST_TOO_LOW` (coppia testo/sfondo sotto 4.5:1, o 3:1 per testo grande e componenti) |
-| `flow-check.py` | `--requirements R --flows F` | `REQ_WITHOUT_FLOW`, `SCREEN_NOT_DEFINED` |
+| `flow-check.py` | `--requirements R --flows F` | `REQ_WITHOUT_FLOW`, `SCREEN_NOT_DEFINED`, `UX_FLOW_INVALID`, `INTERFACE_NOT_DECLARED` |
+
+`progetto/ux/flussi.md` ha un formato fisso, descritto nella skill: schermate `SCR-nn`, flussi `## FLW-nn — Titolo` con `Requisiti`, `Errori` e un diagramma `flowchart`. Ciò che non vi rientra è un errore con la riga.
 
 ### 4.4 `prototyping`
 
-Sezioni: quando serve; limiti di tempo e dimensione (`prototyping.max_files`, default 15); etichetta "PROTOTIPO" visibile; cartella separata; dati finti; come mostrarlo all'utente (avvio locale o screenshot con Playwright); raccolta del feedback per requisito.
+Sezioni: quando serve; limiti di tempo e dimensione (`prototyping.max_files`, default 15); etichetta "PROTOTIPO" visibile (frammento fisso, primo elemento di `<body>`); cartella separata; dati finti; come mostrarlo all'utente (avvio locale o screenshot con Playwright); raccolta del feedback per requisito.
 
 Script:
 | Script | Comando | Codici |
 |---|---|---|
 | `proto-smoke.py` | `--path prototipi/<nome> [--url U]` | `START_FAILED`, `NOT_RESPONDING`, `LABEL_MISSING` |
-| `feedback.py` | `add --req REQ-n --text T` / `list` | `REQ_NOT_FOUND` |
+| `feedback.py` | `add --req REQ-n --text T` / `list`; scrive `progetto/ux/feedback.jsonl` | `REQ_NOT_FOUND` |
 
 ---
 
@@ -575,7 +577,7 @@ Script `idea-log.py`:
 | **Output** | `progetto/ricerca/as-is.md` (inventario UX e backend), `progetto/ricerca/funzioni.md` con due elenchi: **necessarie** e **consigliate**, ciascuna con motivazione, prova, valore, sforzo, priorità; candidati requisiti. |
 | **Skill** | Precaricate: `team-protocol`, `feature-research`, `untrusted-content`. Su richiesta: `ideation`, `mcp-usage`. |
 | **Strumenti** | `Read`, `Grep`, `Glob`, `Bash`, `Write` (in `progetto/ricerca/`); MCP Playwright. `disallowedTools: Agent, Edit`. |
-| **Deterministico** | `feature-inventory.py` (endpoint, rotte, schermate, componenti, comandi dal codice), `feature-gap.py` (inventario ↔ requisiti ↔ matrice dei concorrenti: funzioni richieste ma assenti, presenti ma non richieste, comuni nel mercato ma assenti), `idea-log.py` (riuso). |
+| **Deterministico** | `feature-inventory.py` (endpoint, rotte, schermate, componenti, comandi dal codice), `feature-gap.py` (inventario ↔ requisiti ↔ matrice dei concorrenti: funzioni richieste ma assenti, presenti ma non richieste, comuni nel mercato ma assenti), `idea-log.py` (riuso, con il gruppo che lo costruisce). `feature-gap.py` legge la mappa funzione ↔ prova `mappa-funzioni.yaml` e la matrice dei concorrenti in CSV con valori `sì`, `no`, `parziale` (la stessa di `feature-matrix.py`). L'inventario non pretende di essere completo: quando ha dubbi l'esito è `not_run`. |
 | **Modelli** | `sonnet`–`opus`, predefinito `opus`. |
 | **Criteri "necessaria"** | requisito non coperto; funzione rotta o incompleta; rischio di sicurezza o di dati; obbligo normativo; funzione presente in tutti i concorrenti (se l'analisi esiste). |
 | **Criteri "consigliata"** | valore per l'utente dimostrabile; vantaggio competitivo; semplificazione di flussi; riduzione dei costi operativi. |

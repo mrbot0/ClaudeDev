@@ -16,7 +16,7 @@ Agenti di questo file: `EngineeringManager`, `ProductLead`, `ArchitectureLead`, 
 4. **Decidere senza bloccare.** Conflitti e ambiguità si risolvono con un *ruling* registrato (`RUL`). Ci si ferma a chiedere all'utente solo in quattro casi: azione irreversibile, questione di sicurezza, effetto fuori dal progetto (rilascio, pubblicazione, invio), oppure nessuna strada percorribile senza indovinare.
 5. **Tutto lo stato su file.** Nulla di importante vive solo nella conversazione: piano, coda, approvazioni, registri e decisioni sono in `.team-memory/`. Una sessione interrotta riprende da lì.
 
-Non ancora disponibili nel nucleo: `DeliveryLead` (2.6), `PortingLead` (2.7), `OversightMonitor` (5) e le skill `release-gate` (3.11) e `porting-plan` (3.12). Le loro schede fissano il comportamento atteso; fino ad allora valgono le regole della sezione 4.6.
+Non ancora disponibili nel nucleo: `DeliveryLead` (2.6), `PortingLead` (2.7) e le skill `release-gate` (3.11) e `porting-plan` (3.12). Le loro schede fissano il comportamento atteso; fino ad allora valgono le regole della sezione 4.6.
 
 ---
 
@@ -451,14 +451,14 @@ Script:
 | Script | Comando | Uscita (`details` / campi extra) | Codici `details[].code` |
 |---|---|---|---|
 | `flow-profile.py` | `init` | `created`, `existing` | `CONFIG_EXISTS` (avviso) |
-| `flow-profile.py` | `<flusso> [--record] [--fact nome=valore]…` | `flow`: fasi risolte con condizioni `when` valutate | `FLOW_UNKNOWN`, `CONDITION_INVALID` |
-| `phase-gate.py` | `<fase> [--wave W]` | `gate`, `required`, `done`, `runtime` | `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE`, `CONDITION_RUNTIME` (avviso), `PHASE_UNKNOWN`, `FLOW_NOT_RECORDED` (`not_run`) |
+| `flow-profile.py` | `<flusso> [--record [--restart "<motivo>"]] [--fact nome=valore]…` | `flow`: fasi risolte con condizioni `when` valutate | `FLOW_UNKNOWN`, `CONDITION_INVALID`, `FLOW_OPEN`, `FLOW_HALTED`, `FLOW_RESTARTED` (avviso) |
+| `phase-gate.py` | `<fase> [--wave W]` | `gate`, `required`, `done`, `runtime` | `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE`, `CONDITION_RUNTIME` e `AUDIT_MISSING` (avvisi), `PHASE_UNKNOWN`, `FLOW_NOT_RECORDED` (`not_run`) |
 
 **Inizializzazione.** `flow-profile.py init` crea in `config/` i file `project.yaml`, `profiles.yaml` e `routing.yaml` dai modelli della skill e genera `models.yaml` dalle gamme predefinite. Il nome del progetto è quello della cartella; stack e controlli restano vuoti e si compilano a mano. Non sovrascrive mai un file esistente: lo elenca in `existing` con `CONFIG_EXISTS` ed esito `pass`.
 
-**Registrazione del flusso.** Senza `--record` il comando è in sola lettura. Con `--record` scrive `stato/flusso.json` e segna l'inizio di una nuova esecuzione: si usa una volta sola, all'avvio, mai alla ripresa. Da quel momento il gate conta solo passi e approvazioni successivi e il budget solo i token successivi. I fatti ammessi in `--fact` sono nel file 00, sezione 10.
+**Registrazione del flusso.** Senza `--record` il comando è in sola lettura. Con `--record` scrive `stato/flusso.json` e segna l'inizio di una nuova esecuzione: si usa una volta sola, all'avvio, mai alla ripresa. Se l'esecuzione precedente ha ancora lavori o decisioni aperti si rifiuta; `--restart` la abbandona solo su richiesta dell'utente e l'audit lo segnala. Da quel momento il gate conta solo passi e approvazioni successivi e il budget solo i token successivi. I fatti ammessi in `--fact` sono nel file 00, sezione 10.
 
-**Gate di fase** (tipi di gate e condizioni: file 00, sezione 10). `phase-gate.py` si esegue dopo `DecisionScribe`.
+**Gate di fase** (tipi di gate e condizioni: file 00, sezione 10). `phase-gate.py` si esegue dopo `DecisionScribe`. Se per la fase esiste un'`APR` di tipo `approval`, conta sempre la sua ultima risposta, anche se la fase non ha un gate o la sua condizione è falsa.
 - Un passo è chiuso se lo scheduler ha per quell'agente una voce conclusa con `DONE` o `DONE_WITH_CONCERNS`, sull'ID della fase oppure, con `--wave W`, su un task che inizia per `W-`; il responsabile della fase conta come passo. Vale come chiuso anche il passo con un ruling di salto (4.6).
 - Non sono richiesti i passi facoltativi, quelli con condizione falsa e gli agenti decisi dal piano o dalla tabella dei revisori. Una condizione nota solo durante il lavoro dà l'avviso `CONDITION_RUNTIME`: la verifica l'`EngineeringManager`.
 - `OPEN_BLOCKER`: flusso fermo (`halt.json`) o rilievo bloccante (file 00, 3.9) aperto sulla fase.
@@ -553,7 +553,7 @@ Script `validate-assignment.py`:
 
 Tutti possono assegnare anche gli agenti di pool, Contesto, Browser e Studio. Nessun responsabile assegna un manager o `OversightMonitor`; l'`EngineeringManager` può assegnare ogni agente tranne `OversightMonitor`.
 
-**Altre regole.** Il tipo di compito deve essere tra quelli di `models.yaml`; `design` e `final_review` sono rifiutati per gli agenti con predefinito `haiku`. I file di un'assegnazione sono quelli del campo `files` o, per un task di wave, quelli del file di wave: due assegnazioni che toccano lo stesso file devono dipendere l'una dall'altra, anche indirettamente. `PLAN_INVALID` copre piano illeggibile, `--lead` non valido, campi mancanti e ID ripetuti.
+**Altre regole.** Il tipo di compito deve essere tra quelli di `models.yaml`; `design` e `final_review` sono rifiutati per gli agenti con predefinito `haiku`. I file di un'assegnazione sono quelli del campo `files` o, per un task di wave, quelli del file di wave: due assegnazioni che toccano lo stesso file devono dipendere l'una dall'altra, anche indirettamente. `PLAN_INVALID` copre piano illeggibile, `--lead` non valido, campi mancanti, ID di wave ripetuti e `step` non valido. In un piano di fase tutte le assegnazioni hanno l'ID della fase, l'unico che il gate conta; l'ordine lo dà `step` (numeri uguali in parallelo) o, se manca ovunque, l'elenco; `depends_on` tra agenti della stessa fase è un errore.
 
 ### 3.5 `user-checkpoint`
 
@@ -622,7 +622,7 @@ Script:
 |---|---|---|---|
 | `task-brief.py` | `<file-wave> <task>` | percorso del brief (`stato/wave/<task>.brief.md`): testo del task, vincoli globali, interfacce ricevute, brief di buone pratiche della wave | `TASK_NOT_FOUND`, `NO_PRACTICE_BRIEF` (avviso) |
 | `review-package.py` | `--base SHA --head SHA --task T` | percorso del pacchetto (file 00, 5.5) | `BASE_INVALID` (anche se la base non è un antenato), `EMPTY_DIFF`, `TASK_ID_INVALID`, `GIT_FAILED`, `GIT_MISSING` (`not_run`) |
-| `ledger.py` | `append --task T --event E [--field k=v]…` · `resume --wave W` | per `resume`: `completed`, `next_task`, `in_fix_round` | `EVENT_UNKNOWN`, `LEDGER_CORRUPT`, `TASK_ID_INVALID` |
+| `ledger.py` | `append --task T --event E [--field <campo>]…` · `resume --wave W` | per `resume`: `completed`, `next_task`, `in_fix_round` | `EVENT_UNKNOWN`, `LEDGER_CORRUPT`, `TASK_ID_INVALID` |
 
 La wave si ricava dall'ID del task. Gli eventi `start`, `step-done` e `finish` li scrive `progress.py` (file 05); gli altri la sessione principale con `append`. Anche `Wnn-review` e `Wnn-post-code` si chiudono con un evento `complete`.
 
@@ -752,13 +752,15 @@ Un passo il cui agente non è nel nucleo si salta così:
 
 ## 5. Supervisione: `OversightMonitor` (revisione 3) [decisione dell'utente]
 
-Non ancora disponibile nel nucleo, come la skill `oversight` e i suoi script: nessuno crea `halt.json`. `scheduler.py` e `phase-gate.py` però lo rispettano già, se il file esiste.
+Lo avvia il manager alla chiusura di ogni fase e di ogni wave, prima del gate: gli script non possono avviare agenti, quindi l'avvio automatico dallo scheduler non è possibile. `phase-gate.py` segnala `AUDIT_MISSING` se l'audit manca o è precedente all'ultimo lavoro della fase o della wave.
+
+Ogni regola ha uno di questi esiti: `rispettata`, `violata`, `accettata` (l'utente ha già deciso su quel fatto preciso), `non_applicabile`, `non_valutata` (mancano i dati: l'audit è `not_run`, mai `pass`). Dati che oggi il team non registra e che limitano l'audit: l'esito dei gate, i tag passati a `route-reviewers.py`, le azioni in produzione diverse dal task `rilascio-produzione`, le decisioni prese solo in conversazione. La risposta dell'utente la registra il manager con `approval.py record`: nessuno script può provare che venga dall'utente.
 
 | Voce | Contenuto |
 |---|---|
 | **Gruppo / responsabile** | Supervisione / riporta **direttamente all'utente** (non all'`EngineeringManager`) |
 | **Scopo** | Monitoraggio avanzato e indipendente di ciò che fanno `EngineeringManager` e i responsabili. |
-| **Quando si attiva** | Chiusura di ogni fase e di ogni wave; eventi critici: avvio di un'azione in produzione, budget oltre l'80%, `BLOCKED` ripetuto sullo stesso task, cicli di correzione oltre il 3° giro; comando `status` (riepilogo dell'audit). Avviato dallo scheduler in automatico su questi eventi: l'`EngineeringManager` non può saltarlo. |
+| **Quando si attiva** | Chiusura di ogni fase e di ogni wave; eventi critici: avvio di un'azione in produzione, budget oltre l'80%, `BLOCKED` ripetuto sullo stesso task, cicli di correzione oltre il 3° giro; comando `status` (riepilogo dell'audit). Lo avvia l'`EngineeringManager`; se lo salta, `phase-gate.py` lo segnala (`AUDIT_MISSING`). |
 | **Input** | `stato/scheduler.json`, registri delle wave, voci `MSEL`, approvazioni `APR`, ruling `RUL`, rilievi, budget, configurazioni (`profiles.yaml`, `routing.yaml`, `models.yaml`, `parametri.yaml`). |
 | **Output** | `stato/supervisione/audit-<fase o wave>.md`; avvisi all'utente; eventuale **fermo del flusso** (`stato/supervisione/halt.json`). |
 | **Skill** | Precaricate: `team-protocol`, `oversight`. |
@@ -778,6 +780,8 @@ Non ancora disponibile nel nucleo, come la skill `oversight` e i suoi script: ne
 | sicurezza o bug hunting avviati prima del completamento del codice della wave | `SEQUENCE_VIOLATION` | importante |
 | responsabile rimasto attivo mentre i suoi agenti lavoravano | `LEAD_STAYED_ACTIVE` | minore |
 | modello fuori dalla gamma dell'agente o sotto i pavimenti di sicurezza | `MODEL_OUT_OF_RANGE` | importante |
+| fermo sparito senza `flow-halt.py clear` | `HALT_REMOVED` | importante |
+| esecuzione abbandonata con `--restart` lasciando lavori o decisioni aperti | `FLOW_RESTARTED` | importante |
 | decisione su un conflitto senza `RUL` registrato | `UNRECORDED_RULING` | importante |
 | budget oltre il limite senza approvazione | `BUDGET_EXCEEDED` | importante |
 
