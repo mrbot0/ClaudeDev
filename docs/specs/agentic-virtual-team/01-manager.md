@@ -16,8 +16,6 @@ Agenti di questo file: `EngineeringManager`, `ProductLead`, `ArchitectureLead`, 
 4. **Decidere senza bloccare.** Conflitti e ambiguità si risolvono con un *ruling* registrato (`RUL`). Ci si ferma a chiedere all'utente solo in quattro casi: azione irreversibile, questione di sicurezza, effetto fuori dal progetto (rilascio, pubblicazione, invio), oppure nessuna strada percorribile senza indovinare.
 5. **Tutto lo stato su file.** Nulla di importante vive solo nella conversazione: piano, coda, approvazioni, registri e decisioni sono in `.team-memory/`. Una sessione interrotta riprende da lì.
 
-Non ancora disponibili: `PortingLead` (2.7) e la skill `porting-plan` (3.12). Le loro schede fissano il comportamento atteso; fino ad allora valgono le regole della sezione 4.6.
-
 ---
 
 ## 2. Schede degli agenti
@@ -368,7 +366,7 @@ Non ancora disponibile nel nucleo.
 ---
 name: porting-lead
 description: Plans porting work in the Agentic Virtual Team. Use when moving software to another language, platform, cloud or database; orders modules from the source dependency graph and makes behavioral equivalence the exit criterion.
-tools: Read, Grep, Glob, Bash, Write
+tools: Read, Grep, Glob, Bash, Write, Skill
 disallowedTools: Agent, Edit
 model: sonnet
 skills:
@@ -546,6 +544,7 @@ Script `validate-assignment.py`:
 | `ArchitectureLead` | Architettura | `CloudPlatformEngineer`, `CloudCostFinOps` |
 | `DevelopmentLead` | Sviluppo, Specialisti | `CIPipelineEngineer`, `ContainerOrchestration`, `InfrastructureProvisioning` |
 | `QualityLead` | Qualità | `TechnicalWriter`, `SupplyChainSecurity` |
+| `PortingLead` | Porting | `WavePlanner` |
 | `DeliveryLead` | Rilascio | `PlaywrightTest`, `DynamicSecurityTesting`, `OnPremInfrastructure` |
 | `PortingLead` | Porting | — |
 
@@ -670,12 +669,10 @@ La wave si chiude solo se:
 
 ### 3.12 `porting-plan`
 
-Non ancora disponibile nel nucleo.
-
 Script `module-order.py`:
 | Comando | Argomenti | Uscita | Codici |
 |---|---|---|---|
-| `order` | `--graph <indice-dipendenze.json>` | `order`: lista di gruppi di moduli in ordine topologico (i cicli diventano un unico gruppo) | `GRAPH_INVALID` |
+| (unico) | `--path <cartella-sorgente>`; usa l'indice del codice di `repo-index.py` | `order`: lista di gruppi di moduli in ordine topologico (i cicli diventano un unico gruppo); `unread`: i file da ordinare a mano | `IMPORT_CYCLE`, `DEPENDENCY_OUTSIDE` (avvisi), `INDEX_STALE`, `PARSER_MISSING`, `IMPORTS_NOT_CHECKED` (`not_run`) |
 
 ### 3.13 `budget-control`
 

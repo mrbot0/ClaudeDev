@@ -47,7 +47,7 @@ Agenti di questo file: `CodePorting`, `PlatformPorting`, `DatabasePorting`, `Por
 ---
 name: code-porting
 description: Ports Agentic Virtual Team code between programming languages module by module, preserving behavior (including known bugs unless the user approves fixes), porting or writing characterization tests first and writing idiomatic target code.
-tools: Read, Grep, Glob, Bash, Write, Edit
+tools: Read, Grep, Glob, Bash, Write, Edit, Skill
 disallowedTools: Agent
 model: opus
 skills:
@@ -55,6 +55,7 @@ skills:
   - code-porting
   - dev-tracking
   - coordination-board
+  - induction-method
 ---
 ```
 
@@ -69,7 +70,7 @@ skills:
 | **Skill** | `team-protocol`, `platform-porting`, `dev-tracking`, `coordination-board`. |
 | **Deterministico** | `platform-scan.py`, matrice di build (tramite la pipeline di `CIPipelineEngineer` o in locale). |
 | **Modelli** | `haiku`–`opus`, predefinito `sonnet`. |
-| **Criteri di fine** | `platform-scan.py` senza dipendenze non gestite; build e test verdi su ogni piattaforma di destinazione. |
+| **Criteri di fine** | ogni occorrenza di `platform-scan.py` valutata per iscritto (isolata, sostituita o innocua, con il motivo); build e test verdi su ogni piattaforma di destinazione. |
 | **Limiti** | Non introduce livelli di astrazione per piattaforme non richieste. |
 
 **Differenze da gestire** (lista di controllo del riferimento)
@@ -83,7 +84,7 @@ skills:
 ---
 name: platform-porting
 description: Ports Agentic Virtual Team software to another operating system, CPU architecture or cloud provider, removing or isolating platform-specific code and verifying builds and tests on every target.
-tools: Read, Grep, Glob, Bash, Write, Edit
+tools: Read, Grep, Glob, Bash, Write, Edit, Skill
 disallowedTools: Agent
 model: sonnet
 skills:
@@ -91,6 +92,7 @@ skills:
   - platform-porting
   - dev-tracking
   - coordination-board
+  - induction-method
 ---
 ```
 
@@ -114,7 +116,7 @@ skills:
 ---
 name: database-porting
 description: Ports Agentic Virtual Team databases between engines - schema and type mapping, SQL dialect conversion, stored procedures, data migration scripts - and verifies data with row counts, checksums and sample comparisons.
-tools: Read, Grep, Glob, Bash, Write, Edit
+tools: Read, Grep, Glob, Bash, Write, Edit, Skill
 disallowedTools: Agent
 model: sonnet
 skills:
@@ -122,6 +124,7 @@ skills:
   - database-porting
   - dev-tracking
   - coordination-board
+  - induction-method
 ---
 ```
 
@@ -167,8 +170,8 @@ Riferimenti: `references/<sorgente>-to-<destinazione>.md` (es. `python-to-go.md`
 
 | Script | Comando | Codici |
 |---|---|---|
-| `port-map.py` | `--source-index S --target-index T` | `SYMBOL_NOT_PORTED`, `EXTRA_PUBLIC_SYMBOL` (avviso) |
-| `api-surface-diff.py` | `--old O --new N` | `API_SIGNATURE_CHANGED`, `API_REMOVED` |
+| `port-map.py` | `--source S --target T [--renames F]` | `SYMBOL_NOT_PORTED`, `SYMBOL_AMBIGUOUS`, `EXTRA_PUBLIC_SYMBOL` (avviso) |
+| `api-surface-diff.py` | `--old O --new N` | `API_SIGNATURE_CHANGED`, `API_REMOVED`, `SIGNATURE_NOT_CHECKED` (`not_run`) |
 
 ### 3.2 `platform-porting`
 
@@ -176,7 +179,7 @@ Sezioni: lista di controllo per area (tabella 2.2); adattatori per piattaforma s
 
 | Script | Comando | Codici |
 |---|---|---|
-| `platform-scan.py` | `--path P --targets windows,linux,macos,arm64` | `HARDCODED_PATH`, `SHELL_SPECIFIC`, `OS_API`, `ARCH_SPECIFIC`, `NATIVE_DEPENDENCY` |
+| `platform-scan.py` | `--path P --targets windows,linux,macos,arm64` | `HARDCODED_PATH`, `SHELL_SPECIFIC`, `OS_API`, `ARCH_SPECIFIC`, `NATIVE_DEPENDENCY` (`not_run`: ogni occorrenza va valutata) |
 
 ### 3.3 `database-porting`
 
@@ -186,9 +189,9 @@ Riferimenti: `oracle-postgres.md`, `mssql-postgres.md`, `mysql-postgres.md`, `db
 
 | Script | Comando | Codici |
 |---|---|---|
-| `sql-dialect-scan.py` | `--path P --dialect oracle/mssql/mysql/...` | `DIALECT_CONSTRUCT` (con conversione suggerita) |
+| `sql-dialect-scan.py` | `--path P --dialect oracle/mssql/mysql/db2 [--converted]` | `DIALECT_CONSTRUCT` (con conversione suggerita) |
 | `schema-diff.py` | `--source S --target T --type-map M` | `TYPE_MISMATCH`, `COLUMN_MISSING`, `CONSTRAINT_MISSING` |
-| `data-verify.py` | `--source-conn A --target-conn B --tables T [--sample N]` | `ROW_COUNT_MISMATCH`, `CHECKSUM_MISMATCH`, `SAMPLE_MISMATCH` |
+| `data-verify.py` | `--source A --target B --tables T [--sample N] [--key T=COL] [--null M]`, su due file SQLite o due cartelle CSV | `ROW_COUNT_MISMATCH`, `CHECKSUM_MISMATCH`, `SAMPLE_MISMATCH`, `NULL_AMBIGUOUS` (`not_run`) |
 
 ### 3.4 `port-equivalence`
 
@@ -196,8 +199,12 @@ Sezioni: progettazione dell'harness (punti di ingresso, ambienti isolati); input
 
 | Script | Comando | Codici |
 |---|---|---|
-| `diff-harness.py` | `--old-cmd C1 --new-cmd C2 --inputs cartella --normalize regole.yaml` | `OUTPUT_DIFFERS` (con numero di casi), `RUN_FAILED` |
-| `input-capture.py` | `--source log-o-registrazioni --anonymize` | `PII_NOT_REMOVED` (blocca) |
-| `diff-report.py` | `--results F` | — |
+| `diff-harness.py` | `--module M --inputs cartella [--normalize regole.yaml]`; i comandi sono in `porting.modules` (00 §9) | `OUTPUT_DIFFERS` (con numero di casi), `RUN_FAILED` |
+| `input-capture.py` | `--source registrazione.jsonl --out cartella`; i dati personali si tolgono sempre | `PII_NOT_REMOVED` (blocca) |
+| `diff-report.py` | `--results F [--classification C]` | `DIFFERENCE_OPEN`, `PORT_BUG`, `DIFFERENCE_ACCEPTED` (avviso), `OLD_BUG_PRESERVED` (nota) |
+
+Una differenza accettata richiede la riga esatta `accept difference: …` in un'approvazione dell'utente; vale per quel caso, quelle uscite e quel codice. "Bug del vecchio conservato" si usa solo dove vecchio e nuovo rispondono uguale: se rispondono diverso è una differenza. Un `pass` dice sempre che cosa non è stato confrontato.
+
+Nessuno script si collega a un database: `data-verify.py` legge esportazioni.
 
 Parametri calibrabili: `porting.float_tolerance` (default `1e-9` relativo), `porting.inputs_per_module` (default 200).

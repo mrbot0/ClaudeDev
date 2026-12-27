@@ -91,6 +91,7 @@ I contatori stanno in `stato/ids.json` (progetto) e in `config/ids.json` della m
 │   │   ├── rilascio/<esito>/          # <impronta>[-<piattaforma>].json: esiti per artefatto (sbom, sbom-scan, signature, smoke, rollback)
 │   │   ├── rilasci.jsonl              # registro dei rilasci (solo release-record.py)
 │   │   ├── terraform/                 # piani salvati: non versionati
+│   │   ├── porting/                   # <modulo>.json: risultati di diff-harness.py
 │   │   ├── incidenti/, supporto/      # appunti di lavoro su incidenti e segnalazioni
 │   │   └── wave/                      # registri, report, pacchetti di revisione, esiti degli strumenti (sezione 5)
 │   ├── bacheca/                       # BRD-nnnn.md (solo aggiunta)
@@ -1349,6 +1350,44 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `EXTERNAL_LINKS_NOT_CHECKED` | avviso | indirizzi esterni non aperti | `docs-lint.py` |
 | `FEATURE_UNDOCUMENTED` | `fail` | requisito visibile all'utente senza una pagina | `doc-coverage.py` |
 
+**Porting**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `DEPENDENCY_OUTSIDE` | avviso | un modulo usa codice fuori dalla cartella da portare | `module-order.py` |
+| `DEPENDENCY_LOCAL_NAME` | nota | modulo locale con il nome di uno della libreria standard: l'arco verso di lui è contato | `module-order.py` |
+| `SYMBOL_NOT_PORTED` | `fail`; avviso se la destinazione non è letta tutta | nome pubblico del vecchio senza corrispondente | `port-map.py` |
+| `SYMBOL_AMBIGUOUS` | avviso, `not_run` | più nomi equivalenti: si dichiara la coppia in `--renames` | `port-map.py` |
+| `EXTRA_PUBLIC_SYMBOL` | avviso | nome pubblico in più nel nuovo | `port-map.py` |
+| `RENAME_INVALID`, `RENAME_IGNORED` | `fail`; avviso | rinomina dichiarata verso un nome che non c'è, o che non riguarda i file letti | `port-map.py` |
+| `EXPORT_NOT_READ` | avviso, `not_run` | esportazione che lo script non sa leggere | `port-map.py` |
+| `NO_SYMBOLS` | avviso, `not_run` | nessun nome da confrontare | `port-map.py`, `api-surface-diff.py` |
+| `API_REMOVED`, `API_SIGNATURE_CHANGED` | `fail`; avviso se chi chiama non se ne accorge | nome tolto o firma cambiata | `api-surface-diff.py` |
+| `API_ADDED` | avviso | nome pubblico in più | `api-surface-diff.py` |
+| `SIGNATURE_NOT_CHECKED` | avviso, `not_run`; nota per gli attributi di istanza | differenza che lo script non sa giudicare | `api-surface-diff.py` |
+| `HARDCODED_PATH`, `SHELL_SPECIFIC`, `OS_API`, `ARCH_SPECIFIC`, `NATIVE_DEPENDENCY` | avviso, `not_run` | codice legato alla piattaforma: ogni occorrenza va valutata | `platform-scan.py` |
+| `DIALECT_CONSTRUCT` | `fail`; avviso se si scrive uguale ma significa altro | costrutto del dialetto di partenza | `sql-dialect-scan.py` |
+| `TYPE_MISMATCH`, `CONSTRAINT_MISSING` | `fail`; avviso e `not_run` se sulla tabella c'è un `ALTER` non letto | tipo non previsto dalla mappa, vincolo perso | `schema-diff.py` |
+| `COLUMN_MISSING` | `fail` | colonna o tabella persa | `schema-diff.py`, `data-verify.py` |
+| `TYPE_LOSSY` | avviso, `not_run` se non è una scelta dichiarata | il tipo di destinazione può non contenere tutti i valori | `schema-diff.py` |
+| `EXPRESSION_DECLARED`, `EXPRESSION_UNUSED` | avviso | coppia dichiarata uguale nella mappa: usata (con le colonne), o mai usata; un valore scritto si dichiara solo per `tabella.colonna` | `schema-diff.py` |
+| `SCHEMA_EXTRA` | avviso | tabella, colonna o vincolo in più | `schema-diff.py`, `data-verify.py` |
+| `ROW_COUNT_MISMATCH`, `CHECKSUM_MISMATCH`, `SAMPLE_MISMATCH` | `fail` | righe, impronte o campioni diversi | `data-verify.py` |
+| `NULL_AMBIGUOUS` | avviso, `not_run` | non si distingue il valore assente dal testo vuoto | `data-verify.py` |
+| `NULL_NOT_PROVEN` | avviso | testi vuoti tra virgolette e nessun NULL: vale solo se lo strumento di esportazione li distingue | `data-verify.py` |
+| `TABLE_EMPTY` | avviso, `not_run` | tabella vuota: nessuna prova | `data-verify.py` |
+| `KEY_DUPLICATE`, `SAMPLE_INCOMPLETE`, `TABLES_NOT_COMPARED` | avviso | limiti del confronto | `data-verify.py` |
+| `PII_NOT_REMOVED` | `fail`, non scrive nulla | dato personale o segreto rimasto | `input-capture.py` |
+| `NAMES_NOT_CHECKED`, `FIELDS_IGNORED` | avviso; nota | nomi di persona non riconosciuti; campi della registrazione non usati | `input-capture.py` |
+| `OUTPUT_DIFFERS` | `fail` | uscita o codice diversi, con il numero di casi | `diff-harness.py` |
+| `RUN_FAILED` | `fail` se è il nuovo, `not_run` se è il vecchio | programma che non parte o non finisce | `diff-harness.py` |
+| `OLD_NOT_STABLE`, `INPUT_NOT_EXERCISED`, `RUN_INCOMPLETE` | `not_run` | il vecchio cambia risposta, i casi non provano nulla, corsa interrotta | `diff-harness.py`, `diff-report.py` |
+| `FEW_INPUTS` | avviso | meno casi di `porting.inputs_per_module` | `diff-harness.py`, `diff-report.py` |
+| `NOT_COMPARED` | avviso; `not_run` per i casi non confrontabili | che cosa non è stato confrontato e che cosa copre l'impronta del codice | `diff-harness.py`, `diff-report.py` |
+| `DIFFERENCE_OPEN`, `PORT_BUG`, `CLASSIFICATION_INVALID` | `fail` | differenza senza classe, bug nel nuovo, classe non ammessa o differenza che non si può accettare perché una regola nasconde altro | `diff-report.py` |
+| `DIFFERENCE_ACCEPTED`, `CLASSIFICATION_UNUSED` | avviso | differenza accettata dall'utente; classe che non serve più | `diff-report.py` |
+| `OLD_BUG_PRESERVED` | nota | bug del vecchio riprodotto uguale nel nuovo | `diff-report.py` |
+
 **Posta**
 
 | Codice | Severità / stato | Significato | Chi lo emette |
@@ -1516,6 +1555,7 @@ user_approvals:                      # punti [A] (protetti: si possono solo aggi
 - `pipelines` elenca i lavori di ogni file: un lavoro in nessuna lista è `JOB_NOT_CLASSIFIED`. Un `pass` vale quanto la classificazione, che conferma l'utente.
 - `release.non_production`: nel dubbio un ambiente è di produzione. Non lo sono solo i nomi noti (`dev`, `test`, `qa`, `staging`, `preprod`, `local` e simili) e quelli elencati qui dall'utente; lo è comunque chi ha lo stesso indirizzo di una produzione. L'ambiente delle prove di rilascio si chiama `staging`. La stessa regola vale per rilasci, piani Terraform, prove di carico, di ripristino e di migrazione.
 - `release.platforms`: `sbom` e `sbom-scan` di un'immagine devono essere `pass` per ognuna. `release.signer`: l'unica identità di cui il gate accetta la firma, confrontata per intero; `{version}` è il solo segnaposto. Li decide l'utente.
+- `porting.modules.<nome>`: `{old, new, sources, compare_stderr, timeout_s}`. `old` e `new` sono liste di argomenti, mai una riga di shell, e girano nella radice: l'ingresso arriva su stdin e si confrontano stdout e codice d'uscita. `sources: {old: [...], new: [...]}` elenca il codice di ogni lato, con almeno una voce ciascuno: se cambia, i risultati sono vecchi (`RESULT_STALE`). `compare_stderr` vale `false`, `timeout_s` 10 (al massimo 600). I comandi sono eseguiti: li scrive il manager, mai un agente di porting.
 
 **Bersaglio del livello 4 (`--target`)**: è il nome di una voce di `environments`. È rifiutato con `TARGET_NOT_ALLOWED` se:
 - si chiama `production` o ha lo stesso host e la stessa porta della produzione (80 e 443 valgono come una sola; gli indirizzi locali valgono come un solo host; un IPv6 che contiene un IPv4 vale come quell'IPv4), oppure l'indirizzo della produzione non è leggibile;
@@ -1643,7 +1683,7 @@ flows:
 
 `recorded` è l'inizio dell'esecuzione corrente: `phase-gate.py` conta solo i lavori chiusi e le approvazioni da quel momento in poi. Un passo è chiuso se in `done` (sezione 8) c'è l'agente con esito `DONE` o `DONE_WITH_CONCERNS` e compito uguale alla fase (o della wave, con `--wave`), oppure se un ruling attivo lo salta. I passi `optional`, `runtime` o decisi dal piano non sono richiesti.
 
-**Profili installati**: `new-project`, `feature`, `fix`, `review`, `release`, `ingest-docs`; un altro nome dà `FLOW_UNKNOWN`. Un flusso che manca nel `profiles.yaml` del progetto si legge dal modello del plugin.
+**Profili installati**: `new-project`, `feature`, `fix`, `review`, `release`, `port`, `ingest-docs`; un altro nome dà `FLOW_UNKNOWN`. Un flusso che manca nel `profiles.yaml` del progetto si legge dal modello del plugin.
 
 **Agenti non installati**: un agente presente nel profilo ma non installato si dichiara all'utente e si salta con un ruling il cui `subject` è `salto:<fase>:<Agente>`. Non si sostituisce con un altro agente in silenzio.
 
