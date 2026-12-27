@@ -228,8 +228,10 @@ class _Project:
             scopes = data.get(section)
             for scope, value in scopes.items() if isinstance(scopes, dict) else ():
                 server = value.get("npmRegistryServer") if isinstance(value, dict) else value
-                if not isinstance(scope, str):
+                if not isinstance(scope, str):  # `12:` o una data: non si sa quale ambito è, valgono tutti
                     unknown = True
+                    if self._elsewhere(_text(server)):
+                        self.patterns.append(("@*/*", file))
                 elif section == "npmScopes" or scope.startswith("@"):
                     self._scope(f"@{scope.lstrip('@')}:registry={_text(server)}", file)
         if unknown:

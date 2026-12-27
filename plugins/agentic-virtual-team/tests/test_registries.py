@@ -613,3 +613,10 @@ def test_yaml_aliases_are_not_expanded(project_root, net, name, text, private):
 def test_yaml_scope_or_merge_not_understood_is_unread(project_root, net, text):
     _write(project_root, {".yarnrc.yml": text})
     assert [d.code for d in pkgorigin.refusal(project_root, "npm", "react", True)[1]] == ["FILE_SKIPPED"]
+
+
+@pytest.mark.parametrize("scope", ["12", "2026-01-01", "true", "0x0c"])
+def test_scope_that_is_not_text_blocks_every_scoped_name(project_root, net, scope):
+    _write(project_root, {".yarnrc.yml": f"npmScopes:\n  {scope}:\n    npmRegistryServer: https://npm.acme.test\n"})
+    assert pkgorigin.refusal(project_root, "npm", "@12/ui", True)[0]
+    assert pkgorigin.refusal(project_root, "npm", "react", True)[0] is None
