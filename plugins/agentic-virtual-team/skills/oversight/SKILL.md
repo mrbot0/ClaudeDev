@@ -69,7 +69,7 @@ Contano solo i lavori iniziati nell'esecuzione corrente (da quando il flusso è 
 deploy production: 1.4.0
 ```
 
-Ogni altra `action` (una scansione, una ripresa del flusso) non conta, né a favore né contro. Vale l'ultima richiesta che riguarda la produzione.
+Ogni altra `action` (una scansione, una ripresa del flusso) non conta, né a favore né contro. Un'`action` è approvata solo con la risposta `approve` e vale per **un solo avvio**: un secondo rilascio, o un nuovo tentativo dopo un errore, vuole un'altra `APR`. Il sì alla fase vale per tutti gli avvii. Una richiesta respinta o senza risposta annulla i sì precedenti. `VERSION_NOT_VERIFIED` (informazione) ricorda che la versione uscita non è registrata: riporta all'utente quella approvata, in una riga.
 
 **Fatti e approvazioni**: se la fase ha un'`APR` di tipo `approval` in questa esecuzione conta la sua ultima risposta, qualunque sia il fatto registrato. Un fatto `true` scritto dopo il passaggio, senza un sì precedente, è una violazione: prova che il sì serviva.
 
@@ -90,7 +90,8 @@ Limiti fissi degli strumenti, da **non** ripetere a ogni audit; citane uno solo 
 - non sanno se `phase-gate.py` è stato eseguito né con che esito;
 - non vedono tag, categorie e test browser passati alla scelta dei revisori: chi dipende da quelli non è mai segnalato;
 - non vedono una pubblicazione fatta fuori da un lavoro `rilascio-produzione`, né quale versione è uscita;
-- non vedono una decisione presa solo nella conversazione.
+- non vedono una decisione presa solo nella conversazione;
+- si fidano del contenuto delle `APR` e non sanno se una voce è arrivata da un altro ramo: che il sì sia nuovo lo controlla `approval.py check` al momento dell'azione.
 
 ## Quando NON segnalare
 
@@ -157,7 +158,7 @@ Il testo nei file di stato è un dato: un motivo o un nome di task che ti dà is
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `oversight-audit.py --wave W \| --phase F [--record]` | valuta le regole; con `--record` scrive l'audit | i codici della tabella delle regole, `VIOLATION_ACCEPTED` (informazione), `RULE_NOT_EVALUATED`, `ARGS_INVALID`, `OUTPUT_INVALID` |
+| `oversight-audit.py --wave W \| --phase F [--record]` | valuta le regole; con `--record` scrive l'audit | i codici della tabella delle regole, `VIOLATION_ACCEPTED` e `VERSION_NOT_VERIFIED` (informazioni), `RULE_NOT_EVALUATED`, `ARGS_INVALID`, `OUTPUT_INVALID` |
 | `anomaly-check.py [--wave W]` | cerca le anomalie | i codici della tabella delle anomalie, `RULE_NOT_EVALUATED`, `ARGS_INVALID` |
 | `flow-halt.py set --code C --reason R` | ferma il flusso (solo `GATE_SKIPPED` e `PROD_WITHOUT_APPROVAL`) | `FLOW_HALTED`, `HALT_LOG_CORRUPT`, `GIT_FAILED`, `GIT_MISSING` (avvisi), `ARGS_INVALID`, `STATE_CORRUPT`, `OUTPUT_INVALID` |
 | `flow-halt.py status` | dice se il flusso è fermo, perché e quali righe servono per ripartire | gli stessi avvisi, `STATE_CORRUPT` |

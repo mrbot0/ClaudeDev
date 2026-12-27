@@ -59,6 +59,7 @@ def approval(root, monkeypatch, tmp_path, phase, created, answered, answer="appr
     msg.write_text("---\n" + yaml.safe_dump({
         "question": question, "recommendation": "approve",
         "options": [{"id": "approve", "label": "Si", "consequences": "Avanti"},
+                    {"id": "wait", "label": "Aspetta", "consequences": "Se ne riparla"},
                     {"id": "reject", "label": "No", "consequences": "Fermo"}]}) + "---\nTesto\n",
         encoding="utf-8")
     monkeypatch.setenv("AVT_NOW", at(created))
@@ -311,6 +312,18 @@ def test_ruling(root, monkeypatch):
     event(root, monkeypatch, 3, "W01-T05", "parked", "FND-0004")
     assert [w for _, w in rule(root, "UNRECORDED_RULING", wave="W01").violations] \
         == ["W01-T03", "W01-T04", "W01-T05"]
+
+
+@pytest.mark.parametrize("kind,answer,expected", [
+    ("action", "approve", "rispettata"), ("action", "wait", "violata"),
+    ("approval", "wait", "rispettata")])  # nel gate di una fase approva ogni opzione tranne `reject`
+def test_an_action_needs_the_exact_yes(root, monkeypatch, tmp_path, kind, answer, expected):
+    approval(root, monkeypatch, tmp_path, "rilascio", 1, 2, answer, kind,
+             "Pubblico?\ndeploy production: 1.4.0\nbudget run: 9999999999")
+    ran(root, "DeploymentOrchestrator", "rilascio-produzione", 20, 30)
+    monkeypatch.setattr(oversight.budget, "status", lambda _: {"total": 200, "budget": 100})
+    assert outcome(root, "PROD_WITHOUT_APPROVAL") == expected
+    assert outcome(root, "BUDGET_EXCEEDED") == expected
 
 
 # ---------------------------------------------------------------- BUDGET_EXCEEDED

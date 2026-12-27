@@ -289,6 +289,68 @@ def test_what_authorises_production(team, asks, expected):
     assert out["halt_codes"] == (["PROD_WITHOUT_APPROVAL"] if expected == "violata" else [])
 
 
+def release(team):
+    team.job("rilascio-produzione", "DeploymentOrchestrator", kind="integration")
+
+
+def test_a_healthy_release_passes_with_a_note(team):
+    team.flow("new-project")
+    team.ask("rilascio", "action", "Pubblico?\ndeploy production: 1.4.0")
+    release(team)
+    out, rules = team.audit(None, "rilascio", "--record")
+    details = [d for d in out["details"] if d["code"] == "VERSION_NOT_VERIFIED"]
+    assert out["halt_codes"] == [] and rules["PROD_WITHOUT_APPROVAL"] == "rispettata"
+    assert out["status"] == "pass", out
+    assert len(details) == 1 and details[0]["severity"] == "info"
+    assert "APR-0001" in details[0]["message"] and "1.4.0" in details[0]["message"]
+    assert "1.4.0" in (team.root / out["report_path"]).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("together", [False, True])
+def test_two_releases_with_two_approvals(team, together):
+    team.flow("new-project")
+    team.ask("rilascio", "action", "Pubblico?\ndeploy production: 1.4.0")
+    if not together:
+        release(team)
+    team.ask("rilascio", "action", "Pubblico?\ndeploy production: 1.5.0")
+    release(team)
+    if together:
+        release(team)
+    out, rules = team.audit(phase="rilascio")
+    assert rules["PROD_WITHOUT_APPROVAL"] == "rispettata" and out["status"] == "pass", out
+    assert len(team.messages("VERSION_NOT_VERIFIED", phase="rilascio")) == 2
+
+
+def test_an_action_covers_one_release(team):
+    team.flow("new-project")
+    team.ask("rilascio", "action", "Pubblico?\ndeploy production: 1.4.0")
+    release(team)
+    release(team)
+    out, _ = team.audit(phase="rilascio")
+    messages = team.messages("PROD_WITHOUT_APPROVAL", phase="rilascio")
+    assert out["halt_codes"] == ["PROD_WITHOUT_APPROVAL"]
+    assert len(messages) == 1 and "APR-0001 è già servita" in messages[0]
+
+
+def test_a_phase_approval_covers_every_release(team):
+    team.flow("new-project")
+    team.ask("rilascio", "approval", "Approvi la produzione?")
+    release(team)
+    release(team)
+    out, rules = team.audit(phase="rilascio")
+    assert rules["PROD_WITHOUT_APPROVAL"] == "rispettata" and out["status"] == "pass", out
+
+
+def test_a_refusal_cancels_an_unused_yes(team):
+    team.flow("new-project")
+    team.ask("rilascio", "action", "Pubblico?\ndeploy production: 1.4.0")
+    team.ask("rilascio", "action", "Pubblico?\ndeploy production: 1.5.0", "reject")
+    team.ask("rilascio", "action", "Pubblico?\ndeploy production: 1.6.0")
+    release(team)
+    release(team)
+    assert len(team.messages("PROD_WITHOUT_APPROVAL", phase="rilascio")) == 1
+
+
 # ---------------------------------------------------------------- dopo la ripresa (C2)
 def resume(team, code):
     lines = "\n".join(team.ok("halt", "status")["lines"])

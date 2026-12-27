@@ -66,6 +66,7 @@ class Rule:
     facts: list[dict[str, str]] = field(default_factory=list)  # per violazione: impronta -> testo
     accepted: list[tuple[str, str]] = field(default_factory=list)  # (messaggio, APR)
     gaps: list[str] = field(default_factory=list)
+    notes: list[tuple[str, str, str]] = field(default_factory=list)  # (codice, messaggio, dove)
     judged: int = 0
     reason: str = ""  # perché non è applicabile
 
@@ -110,6 +111,7 @@ class Rule:
         out = [Detail(self.code, severity, message, where) for message, where in self.violations]
         out += [Detail("VIOLATION_ACCEPTED", "info", f"{self.code}, accettato con {apr}: {message}", apr)
                 for message, apr in self.accepted]
+        out += [Detail(code, "info", message, where) for code, message, where in self.notes]
         if self.gaps:
             more = f" (e altri {len(self.gaps) - 3} motivi)" if len(self.gaps) > 3 else ""
             partial = "in parte " if self.violations or self.accepted else ""
@@ -333,9 +335,18 @@ class Context:
 
     def approved(self, counts: Callable[[dict], bool], moment: datetime) -> bool:
         """L'ultima richiesta che `counts` fatta entro `moment` ha già un sì in quel momento."""
-        asked = [m for m in self.approvals if counts(m) and _created(m) <= moment]
-        return bool(asked) and _positive(asked[-1]) \
-            and _time(asked[-1].get("answered_at"), str(asked[-1].get("id"))) <= moment
+        return bool(self.granted(counts, moment))
+
+    def granted(self, counts: Callable[[dict], bool], moment: datetime) -> list[dict]:
+        """Le richieste che `counts` con un sì già dato a `moment`, dalla più vecchia. Una richiesta
+        respinta o ancora senza risposta annulla quelle prima: se è l'ultima, la lista è vuota."""
+        out: list[dict] = []
+        for meta in self.approvals:
+            if counts(meta) and _created(meta) <= moment:
+                yes = _positive(self.root, meta) \
+                    and _time(meta.get("answered_at"), str(meta.get("id"))) <= moment
+                out = [*out, meta] if yes else []
+        return out
 
     @cached_property
     def findings(self) -> list[dict]:
@@ -422,12 +433,22 @@ def _is_resume(root: Path, approval_id) -> bool:
     if not path.is_file():
         return False
     meta = read_entry(path)[0]
-    return meta.get("kind") == "action" and meta.get("answer") == "approve" \
+    return meta.get("kind") == "action" and _positive(root, meta) \
         and any(row.startswith(resume_line("")) for row in _lines(meta))
 
 
-def _positive(meta: dict) -> bool:
-    return meta.get("answer") is not None and meta["answer"] != approvals.REJECT
+def _positive(root: Path, meta: dict) -> bool:
+    """Un sì secondo `approvals`: `approve` per un'`action`, ogni opzione tranne `reject` per il gate
+    di una fase."""
+    kind = str(meta.get("kind"))
+    try:
+        approvals.require_approved(root, str(meta.get("id")), kinds=(kind,),
+                                   answer="approve" if kind == "action" else None)
+    except AvtError as exc:
+        if exc.code in ("APPROVAL_NOT_FOUND", "APPROVAL_PENDING", "APPROVAL_NEGATIVE"):
+            return False
+        raise
+    return True
 
 
 # ---------------------------------------------------------------- regole
@@ -642,18 +663,33 @@ def _allows_production(meta: dict) -> bool:
 
 
 def _production(ctx: Context, rule: Rule) -> None:
+    """Un'`action` vale per un solo avvio, il gate della fase per tutti. La versione rilasciata non è
+    in nessun registro: si giudica l'avvio e una nota dice che la versione non è verificata."""
     rule.reason = f"nessun lavoro {PRODUCTION_TASK}"
-    for item in ctx.work:
+    used: dict[str, str] = {}  # `action` -> ora dell'avvio che l'ha usata
+    for item in sorted(ctx.work, key=lambda w: w.started.timestamp() if w.started else 0):
         if item.task == PRODUCTION_TASK:
             if item.started is None:
                 rule.gap(f"{item.agent} su {item.task}: manca l'ora di inizio")
                 continue
             rule.judged += 1
-            if not ctx.approved(_allows_production, item.started):
-                moment = clock.iso(item.started)
+            moment = clock.iso(item.started)
+            valid = ctx.granted(_allows_production, item.started)
+            if any(m["kind"] == "approval" for m in valid):
+                continue
+            free = next((m for m in valid if m["id"] not in used), None)
+            if free is None:
+                spent = f": {valid[-1]['id']} è già servita per l'avvio delle " \
+                        f"{used[valid[-1]['id']]}" if valid else ""
                 rule.bad(f"{item.agent} avviato su {item.task} alle {moment} senza un'approvazione "
-                         "positiva della produzione già registrata", item.task,
+                         f"positiva della produzione già registrata{spent}", item.task,
                          f"{rule.code}|avvio|{item.task}|{item.agent}|{moment}")
+                continue
+            used[free["id"]] = moment
+            line = next(row for row in sorted(_lines(free)) if _DEPLOY_LINE.fullmatch(row))
+            rule.notes.append(("VERSION_NOT_VERIFIED", shown(
+                f"avvio delle {moment}: {free['id']} approva `{line}`, ma la versione rilasciata non è "
+                "registrata e non è verificata"), free["id"]))
         elif item.agent == "DeploymentOrchestrator":
             rule.gap(f"DeploymentOrchestrator su {item.task}: il registro non dice se staging o "
                      "produzione")
@@ -925,8 +961,9 @@ def _budget(ctx: Context, rule: Rule) -> None:
     if total > limit:
         rule.judged += 1
         allowed = max((int(m.group(1)) for a in ctx.approvals
-                       if a.get("kind") in approvals.DECISIONS and _positive(a)
-                       for m in map(_BUDGET_LINE.fullmatch, _lines(a)) if m), default=0)
+                       if a.get("kind") in approvals.DECISIONS
+                       for m in map(_BUDGET_LINE.fullmatch, _lines(a))
+                       if m and _positive(ctx.root, a)), default=0)
         if total > allowed:
             rule.bad(f"consumati {total} token su {limit}, senza un'approvazione con la riga "
                      f"`budget run: <token>` che li copra")
@@ -1106,6 +1143,7 @@ def _table(rules: list[Rule]) -> list[str]:
             reasons.append(f"altre {len(rule.violations) - MAX_SHOWN} violazioni")
         reasons += [f"non valutata: {gap}" for gap in rule.gaps[:3]]
         reasons += [f"accettato con {apr}: {message}" for message, apr in rule.accepted[:MAX_SHOWN]]
+        reasons += [message for _, message, _ in rule.notes[:MAX_SHOWN]]
         if rule.outcome == NOT_APPLICABLE:
             reasons = [rule.reason]
         out.append(f"| {rule.code}: {rule.title} | {rule.severity} | "
