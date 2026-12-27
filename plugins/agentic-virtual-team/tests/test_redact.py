@@ -120,3 +120,79 @@ def test_linear():
 @pytest.mark.parametrize("text", ['password "Aa1xyzQQzz9', "password 'Aa1xyzQQzz9", 'la password è "Aa1xyzQQzz9'])
 def test_unclosed_quote_is_covered(text):
     assert "Aa1xyz" not in redact(text) and "QQzz9" not in redact(text)
+
+
+@pytest.mark.parametrize("text", [
+    "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.S3gretFirma_1", "push ghp_S3gretabcdefghijklmnop0123456789",
+    "gho_S3gretabcdefghijklmnop0123456789", "github_pat_11S3gretABCDEFGH_abcdefghijklmnop",
+    "key sk_live_S3gretabcdefgh123456", "sk_test_S3gretabcdefgh123456", "sk-proj-S3gretAbCdEfGhIjKlMnOp12",
+    "sk-ant-api03-S3gretAbCdEf-GhIjKl_MnOp12", "slack xoxb-1234-S3gret-efgh",
+    "Cookie: theme=dark; altro=S3gret", "Set-Cookie: sid=S3gret; Path=/", '"Cookie": "a=S3gret; b=S3gret"',
+    'curl -H "Cookie: a=S3gret"', 'Cookie: a="S3gret"; b=S3gret', "GET /x?sessionid=S3gretabc", "JSESSIONID=S3gretABC.nodo1",
+    'session_id: "S3gret99"'])
+def test_known_token_shapes(text):
+    out = redact(f"prima {text}\ndopo")
+    assert "S3gret" not in out and out.startswith("prima ") and out.endswith("\ndopo")
+
+
+@pytest.mark.parametrize("text", [
+    "Cookie: usiamo solo quelli tecnici", "cookie: string;", '{"cookie": "accetta"}', "Set-Cookie: assente",
+    "task-list-with-a-long-name-2026", "risk-assessment-Template-2026-final", ".sk-folding-cube-with-long-name",
+    "sk-chasing-dot-before-animation-12", "sessionId: string", "session_id = request.sessione", "session_id = uuid4hex()",
+    "sessionid=12", "il prefisso ghp_ dei token", "eyJ è l'inizio di un JWT", "sk-SK e cs-CZ", "xoxb- senza valore",
+    "obsession_identity=caratteri99", "const cookie = parse(x, y=1)"])
+def test_prose_and_code_with_similar_words_are_untouched(text):
+    assert redact(text) == text
+
+
+def test_known_token_shapes_are_linear():
+    for piece in ("eyJ", "eyJaaaaaaaaa.", "ghp_", "github_pat_", "sk-", "sk-a1", "sk-A", "xoxb-", "Cookie: ", 'Cookie: "', "cookie:a",
+                  "sessionid=1", "sessionid=1aaaaaaaa(", "sess", "sessionid=" + "a" * 5000):
+        start = time.monotonic()
+        redact(piece * (400_000 // len(piece)))
+        assert time.monotonic() - start < 3, piece[:20]
+
+
+KNOWN_VALUES = ("eyJhbGciOiJI.eyJzdWIi", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcDEF123456", "ghp_" + "a1B2" * 9,
+                "sk-proj-Ab1" + "cD2e" * 6, "sk_live_" + "a1B2" * 5, "xoxb-1234-" + "a1B2" * 4)
+
+
+@pytest.mark.parametrize("form", [
+    "Authorization: Bearer {}", "Authorization: Basic {}", "password {}", "la password è {}", "password: {}", "password={}",
+    "--token {}", "--password={}", "https://u:{}@h/x", "https://h/x?sig={}", '{{"token": "{}"}}', "Cookie: a={}", "sessionid={}",
+    "_auth={}", "<password>{}</password>", "aws_secret_access_key {}", "mysql -p{}"])
+def test_known_shape_never_leaves_the_tail_of_a_longer_value(form):
+    for value in KNOWN_VALUES:
+        for joint in "/+=~:":
+            out = redact(form.format(value + joint + "CODA99" + joint + "q"))
+            assert "CODA99" not in out and value not in out, (form, value, joint, out)
+
+
+@pytest.mark.parametrize("text", [
+    "password dell'utente: S3gret", "password dell'utente: S3gretgatto", "password di accesso: S3gret", "la password per il portale nuovo: S3gret",
+    "password degli ospiti: S3gret", "password al primo accesso: 'S3gret'", "parola d'ordine del wifi: S3gret",
+    "glpat-S3gretabcdefghijklm", "npm_S3gretabcdefghijklmnopqrstuvwxyz0123", "hf_S3gretabcdefghijklmnopqrstuvwxyzABCD",
+    "AIzaS3gretabcdefghijklmnopqrstuvwxyz01234", "SG.S3gretabcdefghijklmno.S3gretabcdefghijklmnopqrstuvwxyz",
+    "connect.sid=s%3AS3gretabc.def", "connect.sid=s:S3gretabc.def/x", "eyJhbGciOiJkaXIi..S3gretabcdef.S3gretabc.tag"])
+def test_more_forms(text):
+    assert "S3gret" not in redact(f"prima {text}\ndopo")
+
+
+@pytest.mark.parametrize("text", [
+    "eyJhbGciOiJIUzI1.txt", "eyJconfigurazione.properties", "session_id = req.session.id2", "npm_config_cache=/x", "hf_hub_download(x)",
+    "password, utente e note: vuote", "SG.pagina.successiva", "connect.sid: string"])
+def test_more_plain_text(text):
+    assert redact(text) == text
+
+
+def test_more_forms_are_linear():
+    for piece in ("password di ", "password di a b c", "password dell'", "SG.a", "SG." + "a" * 20, "connect.sid=", "eyJaaaaaaaaa..", "npm_", "AIza"):
+        start = time.monotonic()
+        redact(piece * (400_000 // len(piece)))
+        assert time.monotonic() - start < 3, piece[:20]
+
+
+@pytest.mark.parametrize("before", ["password dell'utente", "password di accesso", "la password per il portale nuovo", "password degli ospiti",
+                                    "password al primo accesso", "Password del router di casa"])
+def test_plain_word_after_a_password_of_something(before):
+    assert redact(f"prima {before}: gatto, poi") == f"prima {before}: *** poi"

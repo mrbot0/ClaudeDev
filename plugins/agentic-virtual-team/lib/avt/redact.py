@@ -17,7 +17,7 @@ _PASSWORD_VALUE = re.compile(rf"(?i)({_PASSWORD}{_ASSIGN})(?:{_QUOTED}|[^;&\n]*)
 _SECRET_VALUE = re.compile(rf"(?i)({_SECRET}{_ASSIGN})(?:{_QUOTED}|[^\s;&,]*)")
 _SQL_PASSWORD = re.compile(rf"(?i)((?:{_PASSWORD}|identified\s{{1,3}}by)\s{{1,3}})(?:{_QUOTED})")
 _OPTION = re.compile(rf"(?i)(--?(?:{_PASSWORD}|{_SECRET})\s{{1,3}})\S+")
-_BEARER = re.compile(r"(?i)((?:bearer|basic)\s{1,3})[\w.~+/=-]{8,}")
+_BEARER = re.compile(r"(?i)((?:bearer|basic)\s{1,3})[\w.~+/=-]{8,}(?::[\w.~+/=-]+)*")
 _PASSWORD_IS = re.compile(rf"(?i)({_PASSWORD}\s{{1,3}}is\s{{1,3}})\S+")
 # italiano: "la password (per il portale) è X", "password X". Dopo queste forme viene spesso una
 # parola comune ("è scaduta"): si copre solo cio che ha l'aspetto di una credenziale.
@@ -33,6 +33,10 @@ _PASSWORD_E = re.compile(
     rf"(?i)({_ITALIAN}(?:[ \t]{{1,3}}(?!{_IS}\s)[\w'’-]{{1,20}}){{0,5}}[ \t]{{0,3}}"
     rf"(?:{_IS}[ \t]{{0,3}}:?|:)[ \t]{{0,3}}){_STRONG}")
 _PASSWORD_E_COLON = re.compile(rf"(?i)({_ITALIAN}[ \t]{{0,3}}(?:{_IS}[ \t]{{0,3}})?:[ \t]{{0,3}})(?:{_QUOTED}|\S+)")
+# «password dell'utente: gatto»: con i due punti anche una parola comune è il valore
+_PASSWORD_OF = re.compile(
+    rf"(?i)({_ITALIAN}[ \t]{{1,3}}(?:d(?:i|el|ello|ella|ei|egli|elle)[ \t]{{1,3}}|dell['’][ \t]?|per[ \t]{{1,3}}|al[ \t]{{1,3}})"
+    rf"[\w'’-]{{1,30}}(?:[ \t]{{1,3}}[\w'’-]{{1,30}}){{0,2}}[ \t]{{0,3}}:[ \t]{{0,3}})(?:{_QUOTED}|\S+)")
 _PASSWORD_SPACE = re.compile(
     rf"((?i:{_ITALIAN})[ \t]{{1,3}})(?![=:])[\"']?(?:(?=[^\s/(]{{0,99}}[a-z])(?=[^\s/(]{{0,99}}[A-Z])(?=[^\s/(]{{0,99}}\d)"
     r"[^\s/().,;:]{8}|(?=[^\s/(]{0,99}[A-Za-z])(?=[^\s/(]{0,99}\d)(?=[^\s/(]{0,99}[!$%&*#@])"
@@ -43,6 +47,23 @@ _PRIVATE_KEY = re.compile(r"(-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----).*?(?=-----
 _AWS_KEY = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
 _AWS_SECRET = re.compile(r"(?i)(secret_access_key\s{1,3})[^\s:=]\S*")
 _NPM_AUTH = re.compile(rf"""(?i)(_auth["']?\s{{0,3}}[:=]\s{{0,3}})(?:{_QUOTED}|\S+)""")
+# gettoni con una forma propria: si coprono anche senza un nome davanti
+_KNOWN = re.compile(
+    r"(?:"
+    # JWT: il secondo pezzo è un altro JSON, o vuoto o lungo se è cifrato; `eyJ….txt` è un nome di file
+    r"(?<![\w-])eyJ[\w-]{8,}\.(?:eyJ[\w-]{5,}|\.[\w-]{8,}|[\w-]{20,})(?:\.[\w-]*){0,3}"
+    r"|(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[abprs]-[\w-]{10,}|glpat-[\w-]{16,}"
+    r"|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|AIza[\w-]{30,}|SG\.[\w-]{16,}\.[\w-]{16,})"
+    r"|(?<![A-Za-z0-9])[sr]k_(?:live|test)_[A-Za-z0-9]{10,}"
+    # `sk-` comincia anche nomi di classi CSS: serve una cifra e una maiuscola, o una serie lunga
+    r"|(?<![\w-])sk-(?=[\w-]{0,200}\d)(?=[\w-]{0,200}(?:[A-Z]|[A-Za-z0-9]{20}))[\w-]{16,})"
+    r"(?:[/+=~:][\w.~+/=:%-]*)?")  # attaccato al gettone: può esserne la coda
+# un'intestazione, non la parola «cookie» in una frase: dopo i due punti c'è `nome=valore`
+_COOKIE_NAME = r"(?=[\w.%$!~*-]{1,99}=(?!=))"
+_COOKIE = re.compile(rf"""(?i)(\bcookie["']?\s{{0,3}}:[ \t]{{0,3}})(?:"{_COOKIE_NAME}[^"\n]*|'{_COOKIE_NAME}[^'\n]*"""
+                     rf"|{_COOKIE_NAME}[^\n]*)")
+_SESSION = re.compile(r"""(?i)((?:sess(?:ion)?_?id|\bconnect\.sid)["']?\s{0,3}[:=]\s{0,3}["']?)([\w%+/.=:~-]{8,})""")
+_CODE_PATH = re.compile(r"[A-Za-z_]+(?:\.[A-Za-z_]\w*)+")
 # opzioni corte: solo sulle righe dei programmi che le usano per la password
 _CLIENT_LINE = re.compile(r"(?i)\b(?:mysql|mariadb|sqlcmd|bcp|osql)[^\n]*")
 _SHORT_OPTION = re.compile(r"(?<!\S)(-p(?=\S)|-P\s{0,3})\S+")
@@ -72,9 +93,17 @@ def _hide_userinfo(match: re.Match) -> str:
     return token
 
 
+def _hide_session(match: re.Match) -> str:
+    """Un identificativo di sessione ha almeno una cifra; `req.session.id2` è codice."""
+    value = match.group(2)
+    call = match.string[match.end():match.end() + 1] == "("
+    plain = not any(c.isdigit() for c in value) or _CODE_PATH.fullmatch(value)
+    return match.group() if call or plain else match.group(1) + "***"
+
+
 def redact(text: str) -> str:
     """`text` senza le credenziali riconoscibili: valori di variabili d'ambiente segrete, URL con
-    utente e password, `password=...`, token, chiavi private. Costo lineare."""
+    utente e password, `password=...`, token, cookie, chiavi private. Costo lineare."""
     values = {v for k, v in os.environ.items()
               if len(v) >= _MIN_SECRET_CHARS and k.upper() not in ("PWD", "OLDPWD")
               and _SECRET_NAME.search(k)}
@@ -90,6 +119,8 @@ def redact(text: str) -> str:
     # prima gli schemi che riconoscono il valore intero, poi quelli italiani, che vanno a indizi
     for pattern in (_PASSWORD_VALUE, _SECRET_VALUE, _SQL_PASSWORD, _OPTION, _BEARER,
                     _PASSWORD_IS, _XML, _AWS_SECRET, _NPM_AUTH,
-                    _PASSWORD_E, _PASSWORD_E_COLON, _PASSWORD_SPACE, _PIN):
+                    _PASSWORD_E, _PASSWORD_E_COLON, _PASSWORD_OF, _PASSWORD_SPACE, _PIN):
         text = pattern.sub(r"\1***", text)
-    return _AWS_KEY.sub("***", text)
+    text = _AWS_KEY.sub("***", text)
+    # per ultime le forme proprie: prima toglierebbero solo l'inizio di un valore più lungo, e la coda resterebbe
+    return _KNOWN.sub("***", _SESSION.sub(_hide_session, _COOKIE.sub(r"\1***", text)))
