@@ -473,7 +473,7 @@ Sezioni: dai requisiti ai flussi (un flusso per scenario principale, con stati d
 Script:
 | Script | Comando | Codici |
 |---|---|---|
-| `contrast.py` | `--palette palette.yaml` | `CONTRAST_TOO_LOW` (coppia testo/sfondo sotto 4.5:1, o 3:1 per testo grande) |
+| `contrast.py` (skill `review-accessibility`) | `--pairs coppie.yaml` | `CONTRAST_TOO_LOW` (coppia testo/sfondo sotto 4.5:1, o 3:1 per testo grande e componenti) |
 | `flow-check.py` | `--requirements R --flows F` | `REQ_WITHOUT_FLOW`, `SCREEN_NOT_DEFINED` |
 
 ### 4.4 `prototyping`

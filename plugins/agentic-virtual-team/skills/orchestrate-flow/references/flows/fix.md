@@ -3,15 +3,15 @@
 Notazione: `→` dopo. "(non nel nucleo)" = agente non installato: si dichiara e si salta il passo. Questo flusso non ha punti di approvazione obbligatori.
 
 ## Sequenza
-`ContextKnowledge` → `DebuggingRCA` (non nel nucleo) → sviluppatore dell'area → `TestingRegression` → revisori dalla tabella (`reviewer-routing`) → `LessonsLearned` → `DecisionScribe`.
+`ContextKnowledge` → `DebuggingRCA` → sviluppatore dell'area → `TestingRegression` → revisori dalla tabella (`reviewer-routing`) → `LessonsLearned` → `DecisionScribe`.
 
 ## ID dei task
-Il flusso lavora nella wave `W01`: sviluppatore `W01-T01`, revisioni `W01-review`, `ContextKnowledge` `contesto`. `DebuggingRCA` (non nel nucleo) è saltato con ruling. Tipi di compito: sviluppatore `implement_from_plan` (o `debug` se il piano lo indica), revisori `review` o `review_small_diff` (tabella in `orchestrate-flow`).
+Il flusso lavora nella wave `W01`: sviluppatore `W01-T01`, revisioni `W01-review`, `ContextKnowledge` `contesto`, `DebuggingRCA` `W01-rca`. Tipi di compito: `DebuggingRCA` `debug`; sviluppatore `implement_from_plan` (o `debug` se il piano lo indica), revisori `review` o `review_small_diff` (tabella in `orchestrate-flow`).
 
 ## Passi
 1. **Contesto**: `ContextKnowledge` prepara la fetta dell'area del bug.
-2. **Causa radice**: `DebuggingRCA` (non nel nucleo). Senza questo agente il passo si salta e lo si dichiara all'utente (vedi `orchestrate-flow`, Agenti non installati).
-3. **Correzione** (`W01-T01`): lo sviluppatore dell'area lavora con `tdd-cycle` (prima un test che fallisce, poi la correzione), `dev-tracking` e `coordination-board`.
+2. **Causa radice** (`W01-rca`): `DebuggingRCA` riproduce il bug con un test che fallisce, trova la causa e la prova. Non corregge: il test, non ancora in un commit, e la causa passano allo sviluppatore.
+3. **Correzione** (`W01-T01`): lo sviluppatore dell'area parte dal test rosso di `DebuggingRCA`, lavora con `tdd-cycle` e mette test e correzione nello stesso commit, `dev-tracking` e `coordination-board`.
 4. **Regressione**: `TestingRegression` sul diff della correzione.
 5. **Revisione** (`W01-review`): revisori scelti con `reviewer-routing`; ciclo di correzione entro i limiti.
 6. **Lezione**: `LessonsLearned` registra che cosa ha causato il bug.

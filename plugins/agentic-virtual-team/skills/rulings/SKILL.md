@@ -47,11 +47,11 @@ level: project
 author: EngineeringManager
 created: 2026-10-18T10:30:00+02:00
 status: active
-subject: salto:sviluppo:DebuggingRCA
-conflict: "Il flusso fix prevede DebuggingRCA, ma l'agente non è installato nel nucleo"
+subject: salto:sviluppo:SupplyChainSecurity
+conflict: "Il flusso new-project prevede SupplyChainSecurity, ma l'agente non è installato nel nucleo"
 priority_rule: correttezza (il flusso prosegue senza inventare un sostituto)
-ruling: passo saltato e dichiarato all'utente; la correzione parte dal test che riproduce il bug
-cost_if_wrong: "causa radice meno approfondita; un giro di correzione in più"
+ruling: passo saltato e dichiarato all'utente; vulnerabilità e segreti restano a KnowledgeSecurity e SecuritySAST
+cost_if_wrong: "provenienza dei pacchetti e delle immagini non verificata"
 impact: low
 reversible: true
 ```
@@ -70,11 +70,11 @@ Senza file temporaneo, con un here-document (`--file -` legge da stdin):
 python "${CLAUDE_PLUGIN_ROOT}/skills/team-protocol/scripts/memory.py" --root "${CLAUDE_PROJECT_DIR}" decision-add --type ruling --file - <<'EOF'
 author: EngineeringManager
 status: active
-subject: salto:sviluppo:DebuggingRCA
-conflict: "Il flusso fix prevede DebuggingRCA, ma l'agente non è installato nel nucleo"
+subject: salto:sviluppo:SupplyChainSecurity
+conflict: "Il flusso new-project prevede SupplyChainSecurity, ma l'agente non è installato nel nucleo"
 priority_rule: correttezza
 ruling: passo saltato e dichiarato all'utente
-cost_if_wrong: "causa radice meno approfondita"
+cost_if_wrong: "provenienza dei pacchetti non verificata"
 impact: low
 reversible: true
 EOF

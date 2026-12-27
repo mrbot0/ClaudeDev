@@ -574,7 +574,7 @@ Script `approval.py`:
 | `create` | `--phase F --kind approval/action/notification --file messaggio.md` | `PHASE_UNKNOWN`, `SCHEMA_INVALID` |
 | `record` | `--id APR-n --answer X [--notes S]` | `APPROVAL_NOT_FOUND`, `OPTION_UNKNOWN`, `ALREADY_ANSWERED` |
 | `pending` | — | elenco delle approvazioni senza risposta |
-| `check` | `--id APR-n --line "<riga>"` | `APPROVAL_NOT_FOUND` (anche se non è `action`), `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `APPROVAL_MISMATCH`: la domanda non contiene quella riga, da sola e identica |
+| `check` | `--id APR-n --line "<riga>"` | `APPROVAL_NOT_FOUND` (anche se non è `action`), `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `APPROVAL_MISMATCH`: la domanda non contiene quella riga, da sola e identica; `APPROVAL_COMMITTED`: la risposta è già in un commit o nell'indice, quindi può venire da un ramo altrui; `GIT_FAILED`, `GIT_MISSING`: non si può dire se il sì è nuovo |
 
 - `create` lo esegue `ProjectReporter`, che restituisce l'ID nel `summary`; `record` lo esegue solo l'`EngineeringManager`, quando l'utente ha risposto.
 - Un'approvazione ha domanda, almeno 2 opzioni con ID diversi e conseguenze, e una raccomandazione che è l'ID di un'opzione. In una notifica le opzioni sono facoltative.

@@ -94,7 +94,15 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/security-engineering/scripts/authz-matrix.py",
            "skills/security-engineering/scripts/security-headers.py",
            "skills/test-data/scripts/gen-data.py",
-           "skills/test-data/scripts/pii-scan.py"]
+           "skills/test-data/scripts/pii-scan.py",
+           "skills/review-architecture/scripts/import-rules.py",
+           "skills/review-database/scripts/explain-read.py",
+           "skills/review-accessibility/scripts/contrast.py",
+           "skills/review-localization/scripts/i18n-check.py",
+           "skills/review-cicd/scripts/cicd-lint.py",
+           "skills/review-cicd/scripts/semver-bump.py",
+           "skills/pr-gitops/scripts/commit-lint.py",
+           "skills/branch-conflicts/scripts/conflict-check.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -210,6 +218,14 @@ READ_ONLY_COMMANDS = {
     "skills/test-data/scripts/gen-data.py":
         ["--schema", "s.json", "--seed", "1", "--rows", "1"],
     "skills/test-data/scripts/pii-scan.py": ["--path", "a.json"],
+    "skills/review-architecture/scripts/import-rules.py": [],
+    "skills/review-database/scripts/explain-read.py": ["--file", "p.json"],
+    "skills/review-accessibility/scripts/contrast.py": ["--fg", "#000000", "--bg", "#ffffff"],
+    "skills/review-localization/scripts/i18n-check.py": ["--base", "it.json", "--other", "en.json"],
+    "skills/review-cicd/scripts/cicd-lint.py": ["--files", "Dockerfile"],
+    "skills/review-cicd/scripts/semver-bump.py": ["--from", "v1.0.0"],
+    "skills/pr-gitops/scripts/commit-lint.py": ["--from", "main"],
+    "skills/branch-conflicts/scripts/conflict-check.py": [],
 }
 
 

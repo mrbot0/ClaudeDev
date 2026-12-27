@@ -18,12 +18,12 @@ def handler(args) -> Result:
     if args.pairs is not None:
         if args.fg is not None or args.bg is not None or args.large or args.component:
             raise AvtError("ARGS_INVALID", "--pairs non si usa con --fg, --bg, --large, --component")
-        root = paths.project_root(args.root)
-        status, extra, details = contrast.check(contrast.load_pairs(root, args.pairs), args.pairs)
+        status, extra, details = contrast.check(contrast.load_pairs(paths.project_root(args.root), args.pairs), args.pairs)
     elif args.fg is None or args.bg is None:
         raise AvtError("ARGS_INVALID", "servono --fg e --bg (i colori con # tra virgolette), "
                                        "oppure --pairs")
     else:
+        paths.project_root(args.root)  # il contratto comune: senza radice nessuno script risponde
         kind = "large" if args.large else "component" if args.component else "text"
         status, extra, details = contrast.check([{"fg": args.fg, "bg": args.bg, "kind": kind}])
     summary = {"pass": "Contrasto sufficiente", "fail": "Contrasto insufficiente",

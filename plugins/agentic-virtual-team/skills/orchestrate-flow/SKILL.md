@@ -69,7 +69,7 @@ Gli ID dei task di fase sono l'ID della fase; il lavoro di wave usa `Wnn-Tnn`, i
 
 Tipi ammessi in `--task-type`: `mechanical_edit`, `implement_from_plan`, `implement_with_design`, `integration`, `debug`, `review`, `review_small_diff`, `re_review`, `design`, `final_review`, `summarize`, `classify`. Altri valori danno `TASK_TYPE_NOT_ALLOWED`.
 
-Nei flussi senza fasi numerate si usano gli stessi ID: `fix` lavora nella wave `W01` (sviluppatore `W01-T01`, revisioni `W01-review`, `DebuggingRCA` saltato perché non nel nucleo); `review` usa `contesto` per `ContextKnowledge` e `W01-review` per i revisori; `ingest-docs` usa `contesto`.
+Nei flussi senza fasi numerate si usano gli stessi ID: `fix` lavora nella wave `W01` (sviluppatore `W01-T01`, revisioni `W01-review`, `DebuggingRCA` `W01-rca`); `review` usa `contesto` per `ContextKnowledge` e `W01-review` per i revisori; `ingest-docs` usa `contesto`.
 
 ## Ciclo di una fase
 
@@ -123,6 +123,8 @@ Dopo ogni agente leggi il `summary` e agisci prima di proseguire:
 
 - **Blocco di domande per l'utente** (stato `NEEDS_CONTEXT`): chiedi all'utente in un solo messaggio, poi rilancia lo stesso agente (`enqueue` e `start`) con le risposte nel prompt.
 - **Richiesta di un'approvazione** (`SCAN_NEEDS_APPROVAL`, `MAJOR_NEEDS_APPROVAL`, un'installazione): avvia `ProjectReporter` con la domanda e le righe da copiare identiche; crea una voce `APR` di tipo `action` e ne restituisce l'ID. Presenta il messaggio, registra la risposta con `approval.py record` e, se è un sì, rilancia l'agente con l'ID nel prompt. Con `reject` rilancialo dicendogli di proseguire senza quell'azione.
+- **Conflitto di merge**: avvia `GitBranchConflict` (`Wnn-merge`, tipo `integration`); chi ha scritto il codice in conflitto lavora di nuovo solo dopo.
+- **Fallimento senza causa chiara** dopo due tentativi di correzione: avvia `DebuggingRCA` (`Wnn-rca`, tipo `debug`) prima del terzo.
 - **Avvisi di deprecazione** nel report o nei controlli di livello 2-3: dillo a `QualityLead`, che passa `--tags deprecated_use` a `route-reviewers.py`.
 - **Lavoro chiesto a un altro agente** (dati di prova a `TestData`, un ambiente a `DevEnvironment`): metti in coda quell'agente, poi rilancia chi lo ha chiesto con `--depends-on` sul nuovo task e il percorso del risultato nel prompt.
 - **Messaggi o annunci per altri agenti** ("tramite il manager"): copiali nei prompt degli agenti interessati. Non esiste ancora un comando per scrivere in bacheca (lacuna G8): non inventarne uno.
@@ -163,7 +165,7 @@ Usa il messaggio preparato da `ProjectReporter`, mai un riassunto a memoria. Una
 
 ## Agenti non installati
 
-Un agente è "non installato" quando la pagina del flusso in `references/flows/` lo marca "(non nel nucleo)" (per esempio `DebuggingRCA`, `IaCArchitect`, `FeatureResearch`). Quando il flusso lo richiede:
+Un agente è "non installato" quando la pagina del flusso in `references/flows/` lo marca "(non nel nucleo)" (per esempio `ThreatModeling`, `IaCArchitect`, `FeatureResearch`). Quando il flusso lo richiede:
 
 1. dichiaralo all'utente in una riga;
 2. salta il passo (non metterlo in coda, non sostituirlo con un altro agente);

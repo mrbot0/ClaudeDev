@@ -1069,7 +1069,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 
 | Codice | Severità / stato | Significato | Chi lo emette |
 |---|---|---|---|
-| `IMPORTS_NOT_CHECKED` | avviso | importazioni non confrontate, con il motivo | `deps-check.py` |
+| `IMPORTS_NOT_CHECKED` | avviso; `not_run` in `import-rules.py` | importazioni non confrontate o non risolte, con il motivo | `deps-check.py`, `import-rules.py` |
 | `ADVISORY_EXCEPTIONS` | avviso, `not_run` | `osv-scanner.toml` esclude vulnerabilità: l'esito non può essere `pass` | `advisories.py` |
 | `UNSAFE_COMMAND` | avviso, `not_run` | il progetto farebbe eseguire codice o contattare un percorso di rete allo strumento, che non parte | script delle dipendenze, `devcontainer-build.py` |
 | `UPDATE_UNSUPPORTED` | avviso, `not_run` | aggiornamento non gestito per l'ecosistema | `deps-update.py` |
@@ -1103,6 +1103,55 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `FOLDER_NOT_IGNORED` | avviso | `stato/dast/` o `stato/e2e/` ha un `.gitignore` diverso da `*` | `zap-run.py`, `e2e-run.py` |
 | `OUTPUT_EXISTS` | `fail` | il file da scrivere esiste già | `gen-data.py` |
 | `EDGE_CASE_SKIPPED` | nota | caso limite non ammesso dallo schema | `gen-data.py` |
+
+**Revisori: architettura e database**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `INDEX_STALE` | `not_run` | indice del codice assente, illeggibile, parziale o vecchio | `import-rules.py` |
+| `IMPORT_CYCLE` | rilievo; avviso se il ciclo è di soli tipi | ciclo di importazioni: uno per gruppo di file, con il percorso più corto | `import-rules.py` |
+| `LAYER_VIOLATION` | rilievo | uno strato importa uno strato sopra di lui | `import-rules.py` |
+| `LAYER_AMBIGUOUS` | rilievo | un file sta in più strati | `import-rules.py` |
+| `LAYER_UNKNOWN` | avviso | file in nessuno strato | `import-rules.py` |
+| `LAYER_EMPTY` | avviso; `not_run` se è vuoto tutto lo strato | uno strato, o uno dei suoi globs, non trova file | `import-rules.py` |
+| `LAYERS_NOT_CONFIGURED` | nota | strati non dichiarati: controllati solo i cicli | `import-rules.py` |
+| `SEQ_SCAN_LARGE` | rilievo | lettura sequenziale oltre `--rows` righe, sommando le partizioni | `explain-read.py` |
+| `NESTED_LOOP_LARGE` | rilievo | letture ripetute oltre `--rows` nel lato interno di un ciclo o in una sottoquery correlata | `explain-read.py` |
+| `ROWS_MISESTIMATED` | rilievo se le righe sono più del previsto e oltre 1000 in tutto, altrimenti avviso | stima ed effettivo distano di 10 volte o più | `explain-read.py` |
+| `PLAN_NOT_ANALYZED` | avviso, `not_run` senza rilievi | piano senza `ANALYZE` | `explain-read.py` |
+| `REMOTE_NOT_VISIBLE` | avviso, `not_run` senza rilievi | nodo remoto o personalizzato: il suo lavoro non si vede | `explain-read.py` |
+| `FORMAT_UNSUPPORTED` | `not_run`; in `i18n-check.py` avviso che porta a `not_run` | formato del file non gestito | `explain-read.py`, `i18n-check.py` |
+
+**Revisori: accessibilità e traduzioni**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `CONTRAST_TOO_LOW` | rilievo | rapporto sotto la soglia, senza arrotondare | `contrast.py` |
+| `COLOR_UNSUPPORTED` | avviso, `not_run` senza rilievi | colore che non è `#rgb`, `#rrggbb` o `rgb()` opaco | `contrast.py` |
+| `KEY_MISSING` | rilievo; avviso per una forma plurale diversa da `other` | chiave assente o traduzione vuota | `i18n-check.py` |
+| `KEY_EXTRA` | avviso | chiave che la base non ha | `i18n-check.py` |
+| `KEY_DUPLICATE` | rilievo | chiave ripetuta nello stesso file | `i18n-check.py` |
+| `PLACEHOLDER_MISMATCH` | rilievo; avviso per una forma plurale, un tipo cambiato o un nome perso nel ramo `other` | segnaposto diversi dalla base | `i18n-check.py` |
+| `ICU_INVALID` | rilievo | messaggio ICU non analizzabile | `i18n-check.py` |
+| `PLURAL_FORM_MISSING` | rilievo | manca la forma `other` | `i18n-check.py` |
+| `VALUE_NOT_TEXT` | rilievo; avviso se è nella base | valore non testuale | `i18n-check.py` |
+| `ENCODING_INVALID` | rilievo; `fail` se è la base | file non UTF-8 | `i18n-check.py` |
+| `MESSAGE_NOT_CHECKED` | avviso, `not_run` senza rilievi | messaggio che lo script non sa leggere con certezza | `i18n-check.py` |
+
+**Revisori: consegna**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `APPROVAL_COMMITTED` | `fail` | la risposta all'approvazione è già in un commit o nell'indice di git: serve un'approvazione nuova | `approval.py check` |
+| `COMMIT_INVALID` | rilievo | messaggio fuori dal formato Conventional Commits: nessuna versione proposta | `commit-lint.py`, `semver-bump.py` |
+| `NO_COMMITS` | avviso, `not_run` | intervallo vuoto | `commit-lint.py`, `semver-bump.py` |
+| `BUMP_UNCERTAIN` | avviso | un `revert` conta come patch, ma può essere incompatibile; il tag proposto esiste già o ce n'è uno più alto | `semver-bump.py` |
+| `CONFLICT_MARKER` | rilievo | marcatore di conflitto rimasto | `conflict-check.py` |
+| `UNMERGED_PATH` | rilievo | percorso non unito secondo git | `conflict-check.py` |
+| `LOCKFILE_CONFLICT` | rilievo | lockfile in conflitto: si rigenera, non si unisce a mano | `conflict-check.py` |
+| `FILE_UNSUPPORTED` | avviso, `not_run` | nessuno strumento per quel tipo di file | `cicd-lint.py` |
+
+`import-rules.py` riusa `PARSER_MISSING`, `FILE_SKIPPED`, `SYMLINK_SKIPPED`, `IMPORTS_NOT_CHECKED`, `NO_FILES`, `CONFIG_INVALID` e `DETAILS_TRUNCATED`; gli script che usano git riusano `GIT_MISSING`, `GIT_FAILED`, `BASE_INVALID` e i codici `TOOL_*`.
 
 ---
 
@@ -1171,6 +1220,11 @@ checks:                              # strumenti per livello (13.2); vuoto = sal
     rollback: [alembic, downgrade, "-1"]
   e2e:                                               # facoltativo: suite end-to-end
     ordini: [pytest, tests/integration, "--junitxml={report}"]
+architecture:                        # facoltativo: strati, dall'alto al basso
+  layers:
+    - {name: api, globs: ["src/api/**"]}
+    - {name: servizi, globs: ["src/servizi/**"]}
+    - {name: dati, globs: ["src/dati/**"]}
 environment:                         # facoltativo: versioni attese da env-doctor.py
   versions: {python: "3.12", node: 22}
 environments:
@@ -1214,6 +1268,7 @@ user_approvals:                      # punti [A] (protetti: si possono solo aggi
 - `tools.<nome>` (facoltativo, al primo livello del file) sostituisce il programma di uno strumento noto, es. `mypy: [python, -m, mypy]`.
 - Al livello 1 vale una forma più semplice: solo `command` (`cmd` dà `CONFIG_INVALID`), con `"{file}"` presente almeno una volta; `name` è un testo non vuoto qualsiasi e `tools.<nome>` non si applica. I limiti su `cmd`, nome e segnaposto valgono dal livello 2.
 - `semgrep_rules` elenca file di regole dentro il progetto; con le regole provate del catalogo sono al massimo 200 file.
+- `architecture.layers` elenca gli strati dall'alto al basso: uno strato importa solo sé stesso e quelli dopo di lui (`import-rules.py`). Da 2 a 20 strati `{name, globs}`, con nomi diversi di al massimo 64 caratteri; da 1 a 10 globs per strato e al massimo 50 in tutto. Un glob è relativo alla radice, usa `/`, ha al massimo 200 caratteri e 3 caratteri jolly (`**` al massimo due volte), senza `{}`, `[]`, `.` o `..`; altrimenti `CONFIG_INVALID`. Senza la chiave si controllano solo i cicli.
 - `k6_script` è un percorso nel progetto; lo script riceve l'indirizzo nella variabile `AVT_TARGET_URL`.
 - `cosign` elenca al massimo 100 terne `{artifact, signature, key}` di percorsi nel progetto.
 - `migrations` ha un solo comando per `apply` e uno per `rollback`, entrambi obbligatori, come liste di argomenti. Il comando riceve il nome dell'ambiente nella variabile `AVT_TARGET`: indirizzo e credenziali del database li legge dalla propria configurazione, mai da `project.yaml`.

@@ -251,6 +251,8 @@ Checklist = competenze dell'agente nella spec v4.1.0 (§4). Attivazione = righe 
 - `RefactoringSynthesizer` è l'unico del pool che **modifica il codice**: unisce le correzioni approvate di più rilievi in una patch minima, con priorità sicurezza > correttezza > prestazioni > stile. Ha quindi `Edit` e `Write` e precarica anche `dev-tracking` e `coordination-board`. Segna `addressed` i rilievi incorporati. Se la patch non compila o non passa i test chiude con `BLOCKED`. La sua patch passa a sua volta da `TestingRegression`.
 - `DebuggingRCA` nel flusso `fix` scrive il test che riproduce il bug (con `tdd-cycle`), poi passa la correzione allo sviluppatore dell'area.
 - `PRGitOps` e `GitBranchConflict` agiscono sul repository (rami, pull request, merge): mai su rami protetti, mai force push, sempre con l'approvazione prevista per le azioni esterne.
+- La riga approvata identifica tutta l'azione: `<host>/<proprietario>/<progetto>`, ramo o numero della PR, SHA completo e sha256 del testo. Un'approvazione la cui risposta è già in un commit o nell'indice non vale: va usata prima di salvare `.team-memory/` in un commit.
+- Un `BREAKING CHANGE` maiuscolo che non è un footer valido, in un commit non dichiarato incompatibile, è `COMMIT_INVALID`; in minuscolo è prosa.
 
 ### 3.3 Script del protocollo di revisione
 
