@@ -57,6 +57,35 @@ def _event(**change):
     return event
 
 
+@pytest.mark.parametrize("raw", [
+    r"postgres:\/\/app:s3gretissima9@db.example.com\/ordini",  # `\/`, come scrive PHP
+    r"Authorization: Bearer\tq7Zk2LmP9xRt4VbN8sWd",
+    r"password=\"q7Zk2LmP9xRt4VbN\""])
+def test_a_secret_behind_a_json_escape_never_passes(project_root, raw):
+    """Il testo grezzo del file non è il valore: ogni sequenza di escape può spezzare la forma di un segreto."""
+    line = json.dumps(_event(pagina="QUI")).replace("QUI", raw) + "\n" + json.dumps(SEARCH) + "\n"
+    result = _check(project_root, None, line)
+    assert result[0] != "pass" and "q7Zk2LmP9" not in str(result) and "s3gretissima9" not in str(result)
+
+
+@pytest.mark.parametrize("name", ["password", "nuovaPassword", "access_token", "apiKey", "client_secret"])
+@pytest.mark.parametrize("more", [{"personal": False, "not_personal_because": "serve a capire gli errori"},
+                                  {"personal": True, "purpose": "capire gli errori", "consent": "statistiche"}])
+def test_a_secret_is_never_an_event_property(project_root, name, more):
+    def plan(**change):
+        return _plan(lambda p: p["events"][0]["properties"].append(
+            {"name": name, "type": "string", "required": True, **more, **change}))
+    result = _check(project_root, plan())
+    assert result[0] == "fail" and _codes(result) == ["EVENT_INVALID"] and "segreto" in str(result)
+
+
+def test_a_property_about_a_secret_is_not_the_secret(project_root):
+    honest = [{"name": "password_dimenticata", "type": "boolean"}, {"name": "token_usati", "type": "integer"},
+              {"name": "esito_password", "type": "string", "values": ["errata", "scaduta"]}, {"name": "tipo_token", "type": "string"}]
+    plan = _plan(lambda p: p["events"][0]["properties"].extend({"required": False, "personal": False, **item} for item in honest))
+    assert _check(project_root, plan)[0] == "pass"
+
+
 def test_a_closed_list_of_values_is_not_a_personal_name(project_root):
     """`tipo_indirizzo: [spedizione, fatturazione]` non può contenere un indirizzo: un altro valore è già un errore."""
     plan = _plan(lambda p: p["events"][0]["properties"].append(

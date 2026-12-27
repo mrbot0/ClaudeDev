@@ -65,6 +65,9 @@ _PAIRS = [set(pair.split()) for pair in ("codice fiscale", "tax code", "tax id",
 _WHO = set("user utente customer cliente client visitor visitatore anonymous anonimo distinct device dispositivo session sessione account "
            "member persona person paziente patient dipendente employee".split())
 _WHICH = set("id uid uuid guid hash codice numero nome name".split())
+_SECRET = set("password passwd pwd passphrase secret segreto credenziali credentials".split())
+_SECRET_PAIRS = [set(pair.split()) for pair in ("access token", "refresh token", "auth token", "session token", "api key", "private key",
+                                                "chiave privata", "chiave api")]
 
 
 def _timestamp(value) -> bool:
@@ -98,12 +101,23 @@ def _answer(value) -> bool:
     return len(plain) > 1 and plain not in _FILLERS
 
 
-def _tells(name: str, kind: str) -> bool:
-    """Vero se il nome di una proprietà di questo tipo dice un dato personale. `email_inviata: boolean` è onesta."""
+def _words(name: str) -> set[str]:
     pieces = [piece for piece in _SEPARATORS.split(name) if piece]
     words = {piece.casefold() for piece in pieces}
     for piece in pieces:
         words |= {word.casefold() for word in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", piece)}
+    return words
+
+
+def _hides(name: str) -> bool:
+    """Vero se il nome di un testo libero dice un segreto: password, chiave o token di accesso."""
+    words = _words(name)
+    return bool(words & _SECRET) or any(pair <= words for pair in _SECRET_PAIRS)
+
+
+def _tells(name: str, kind: str) -> bool:
+    """Vero se il nome di una proprietà di questo tipo dice un dato personale. `email_inviata: boolean` è onesta."""
+    words = _words(name)
     if kind == "timestamp":
         return bool(words & _BIRTH)
     return kind in ("string", "integer", "number") and bool(
@@ -167,6 +181,9 @@ class _Plan:
         for key in _TEXT_KEYS:
             if key in item and not (_text if key == "description" else _answer)(item[key]):
                 self.error(where, f"{key}: vuoto, o un segnaposto al posto della risposta")
+        if name and kind == "string" and "values" not in item and _hides(name):
+            self.error(where, "il nome dice un segreto: non va in un evento, nemmeno con un consenso. Togli la proprietà; se è un "
+                       "esito, elencalo in values o usa boolean")
         if item.get("personal") is True:
             missing = [key for key in ("purpose", "consent") if key not in item]
             if missing:
@@ -283,8 +300,8 @@ def _values(item) -> Iterator[str]:
 class _Events:
     """I problemi si contano per evento, proprietà e motivo: mille righe con lo stesso errore sono un rilievo."""
 
-    def __init__(self, plan: _Plan, secrets: bool) -> None:
-        self.plan, self.secrets = plan, secrets
+    def __init__(self, plan: _Plan) -> None:
+        self.plan = plan
         self.texts: dict[str, dict[str, list[int]]] = {}  # testo -> proprietà -> [quante volte, prima riga]
         self.near = {_same(name): name for name in plan.events}
         self.found: dict[tuple[str, str, str, str], list[int]] = {}
@@ -338,7 +355,7 @@ class _Events:
                              "senza ciò che segue ? o #")
             if len(forms) > _MAX_DECODE + 1:
                 self.add(line, where, f"testo codificato più di {_MAX_DECODE} volte: non si può controllare")
-            if self.secrets and text not in item.get("values", ()):  # un valore scritto nel piano non è un segreto
+            if text not in item.get("values", ()):  # un valore scritto nel piano non è un segreto
                 self.texts.setdefault(forms[-1], {}).setdefault(where, [0, line])[0] += 1
 
     def line(self, number: int, text: str) -> None:
@@ -400,8 +417,7 @@ def check(root: Path, plan_arg: str, events_arg: str | None) -> tuple[str, dict,
         return "fail" if plan.errors or personal else "pass", extra, details.result()
 
     _, text = inputs.read_text(root, events_arg, label="--events", missing_code="INPUT_NOT_FOUND", errors="strict")
-    # nel file un segreto può essere scritto `token\u003d...` o `token%3D...`: allora si guarda ogni testo già letto
-    events = _Events(plan, secrets="%" in text or "\\u" in text or redact(text) != text)
+    events = _Events(plan)  # i segreti si cercano nei valori letti: nel testo del file le sequenze di escape o `%3D` li nascondono
     for number, line in enumerate(text.split("\n"), 1):
         if line.strip():
             events.line(number, line)
