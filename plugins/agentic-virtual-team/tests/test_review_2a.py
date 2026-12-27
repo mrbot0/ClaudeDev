@@ -299,3 +299,49 @@ Testo.
     code, out = run_script("skills/user-checkpoint/scripts/approval.py", "check", "--id", apr,
                            "--line", "riga")
     assert (code, out["details"][0]["code"]) == (2, "GIT_FAILED"), out
+
+
+@pytest.mark.skipif(os.name != "nt", reason="nomi brevi 8.3 di Windows")
+@pytest.mark.parametrize("depth", [1, 3])
+def test_short_name_in_a_commit_is_the_same_entry(project_root, tmp_path, depth):
+    """`TEAM-M~1/...` per git è un altro percorso, ma sul disco è la stessa voce."""
+    import ctypes
+    message = tmp_path / "m.md"
+    message.write_text("""---
+question: "riga"
+options:
+  - {id: approve, label: "Sì", consequences: "Parte"}
+  - {id: reject, label: "No", consequences: "Non parte"}
+recommendation: approve
+---
+Testo.
+""", encoding="utf-8")
+
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.invalid", "-c",
+                               "commit.gpgsign=false", *args], cwd=project_root, check=True,
+                              capture_output=True, text=True).stdout
+
+    apr = approvals.create(project_root, "rilascio", "action", message)
+    approvals.record(project_root, apr, "approve")
+    parts = [".team-memory", "stato", "approvazioni"]
+    buffer = ctypes.create_unicode_buffer(1000)
+    folder = project_root.joinpath(*parts[:depth])
+    ctypes.windll.kernel32.GetShortPathNameW(str(folder), buffer, 1000)
+    parts[depth - 1] = Path(buffer.value).name
+    if "~" not in parts[depth - 1]:
+        pytest.skip("nomi brevi non attivi su questo volume")
+    git("init", "-q")
+    assert approvals.missing_lines(project_root, apr, ["riga"]) == []
+    blob = git("hash-object", "-w", f".team-memory/stato/approvazioni/{apr}.md").strip()
+    git("update-index", "--add", "--cacheinfo", f"100644,{blob},{'/'.join(parts)}/{apr}.md")
+
+    def refused():
+        with pytest.raises(AvtError) as exc:
+            approvals.missing_lines(project_root, apr, ["riga"])
+        return exc.value.code == "APPROVAL_COMMITTED"
+
+    assert refused()  # nell'indice
+    git("commit", "-q", "-m", "chore: alias")
+    git("rm", "-q", "--cached", "-r", ".")
+    assert refused()  # solo in HEAD

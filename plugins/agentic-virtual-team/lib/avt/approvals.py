@@ -1,5 +1,6 @@
 """Approvazioni e notifiche (`APR`) in stato/approvazioni/, formato 3.10 del file 00."""
 
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from avt.locking import file_lock
 from avt.paths import area_path
 
 PHASES = ("contesto", "requisiti", "architettura", "piano", "sviluppo",
-          "accettazione", "rilascio", "rilascio-produzione", "business")
+          "revisione", "accettazione", "rilascio", "rilascio-produzione", "business")
 REJECT = "reject"  # `id` dell'opzione di rifiuto, obbligatoria in ogni approvazione
 DECISIONS = ("approval", "action")  # `action`: il sì a una sola azione, non chiude la fase
 _PLACEHOLDER_ID = "APR-0000"
@@ -159,7 +160,17 @@ def missing_lines(root: Path, approval_id: str, lines: list[str],
     require_approved(root, approval_id, answer="approve", kinds=kinds)
     question = str(_read(_path(root, approval_id))[0].get("question") or "")
     approved = {row.strip() for row in question.splitlines()}
-    return [line for line in lines if line not in approved]
+    missing = [line for line in lines if line not in approved]
+    if not missing:
+        require_fresh(root, approval_id)
+    return missing
+
+
+def _same_file(one: Path, two: Path) -> bool:
+    try:
+        return os.path.samefile(one, two)
+    except OSError:
+        return False
 
 
 def require_fresh(root: Path, approval_id: str) -> None:
@@ -175,11 +186,15 @@ def require_fresh(root: Path, approval_id: str) -> None:
             commits.is_bare(folder) or (folder / ".git").exists() for folder in inner):
         raise AvtError("GIT_FAILED", f"{approval_id}: la voce non sta nel repository del progetto, o la "
                        "memoria contiene un altro repository: non si può dire se il sì è nuovo")
-    # `icase`: su Windows `apr-0001.md` nel commit è lo stesso file
-    spec = ("--", f":(top,icase,literal){path.relative_to(top).as_posix()}")
+    # `icase`: su Windows `apr-0001.md` nel commit è lo stesso file. Un nome breve 8.3 nel percorso
+    # (`TEAM-M~1/…`) per git è un altro percorso, ma sul disco è questa voce: si confronta il file.
+    # Conta la presenza nel disco della voce, quindi un alias che non esiste più non la tocca.
+    exact = f":(top,icase,literal){path.relative_to(top).as_posix()}"
+    alias = [f":(top,icase,glob)**/{path.name}", ":(top)*~*"]
     born = commits.git(top, "rev-parse", "--verify", "--quiet", "HEAD").returncode == 0
-    tree = ["--with-tree=HEAD"] if born else []
-    if commits.ask(top, "ls-files", "--cached", "-z", *tree, *spec):
+    listing = ["ls-files", "--cached", "-z", *(["--with-tree=HEAD"] if born else []), "--"]
+    others = commits.ask(top, *listing, *alias).split("\0")
+    if commits.ask(top, *listing, exact) or any(_same_file(top / name, path) for name in others if name):
         raise _fail("APPROVAL_COMMITTED", f"{approval_id} è già in un commit o nell'indice di git e può "
                     "venire da un altro ramo: serve un'approvazione nuova, usata prima di salvarla")
 

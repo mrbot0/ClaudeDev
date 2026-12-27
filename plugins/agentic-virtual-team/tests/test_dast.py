@@ -1,6 +1,7 @@
 """`target-guard.py`, `zap-run.py` e `dast-triage.py`: scansioni dinamiche solo su ambienti ammessi."""
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -40,9 +41,12 @@ class Zap:
 
     def __init__(self, monkeypatch, report=None, code=0, **run):
         self.calls, self.report, self.code, self.run = [], report, code, run
+        self.real = tools.run
         monkeypatch.setattr(tools, "run", self)
 
     def __call__(self, argv, cwd, timeout_s, env=None):
+        if argv[0] == "git":  # il controllo dell'approvazione usa git vero
+            return self.real(argv, cwd, timeout_s, env)
         self.calls.append((argv, env))
         if self.report is not None:
             text = self.report if isinstance(self.report, str) else json.dumps(self.report)
@@ -209,6 +213,7 @@ def _approval(root, question, answer="approve", options=("approve", "reject")):
     message = root / "m.md"
     message.write_text("---\n" + yaml.safe_dump({"question": question, "options": listed,
                                                  "recommendation": options[0]}) + "---\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
     apr = approvals.create(root, "rilascio", "action", message)
     if answer:
         approvals.record(root, apr, answer)
@@ -603,3 +608,12 @@ def test_real_process_then_triage(project_root, run_script, monkeypatch):
     code, out = run_script(SKILL + "dast-triage.py", *root, "--report", out["report_path"])
     assert code == 1 and out["findings"][0]["tool_result"] == "zap:10038"
     assert run_script(SKILL + "zap-run.py", *root, "--url", URL, "--mode", "attack")[0] == 2
+
+
+def test_committed_approval_does_not_authorize_a_full_scan(project_root):
+    apr = _approval(project_root, f"zap full: {URL}")
+    subprocess.run(["git", "add", "-f", f".team-memory/stato/approvazioni/{apr}.md"], cwd=project_root,
+                   check=True, capture_output=True)
+    with pytest.raises(AvtError) as exc:
+        dast._require_full_approval(project_root, apr, URL)
+    assert exc.value.code == "APPROVAL_COMMITTED"

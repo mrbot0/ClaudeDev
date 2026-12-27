@@ -32,7 +32,6 @@ def handler(args) -> Result:
         if approvals.missing_lines(root, args.id, [line], ("action",)):
             raise AvtError("APPROVAL_MISMATCH", f"{args.id} non autorizza questa azione: la domanda "
                            f"non contiene, da sola su una riga, `{clip(line)}`", status="fail")
-        approvals.require_fresh(root, args.id)
         return Result(TOOL, VERSION, Status.PASS, f"{args.id} autorizza questa azione", [])
     items = approvals.pending(root)
     return Result(TOOL, VERSION, Status.PASS, f"{len(items)} approvazioni in attesa", [],
