@@ -501,9 +501,9 @@ class _Harness:
                                 step("new3")
                                 if "new3" in sides:
                                     record["fixed"] = fixed_shas()
-                        gap = self._clock_gap(sides["old1"].values() - fixed("old"),
-                                              sides["new1"].values() - fixed("new"), first_end - start)
                         status = classify(record, self.module.compare_stderr)[0]
+                        gap = self._clock_gap(sides["old1"].values() - fixed("old"), sides["new1"].values()
+                                              - fixed("new"), first_end - start, status == "different")
                         if gap and status in ("equal", "different"):
                             record["unsure" if status == "equal" else "gap"] = gap
                         if status == "different":
@@ -522,7 +522,7 @@ class _Harness:
         self._observe(sides, status)
         return record
 
-    def _clock_gap(self, old: Counter, new: Counter, elapsed: float) -> str | None:
+    def _clock_gap(self, old: Counter, new: Counter, elapsed: float, different: bool) -> str | None:
         """Gli orari che cambiano a ogni avvio da tutti e due i lati, nello stesso posto: il motivo per cui non sono
         la stessa ora, o `None`. Dove l'ordine non conta si abbinano ordinati: è l'abbinamento più favorevole."""
         times: dict[tuple, tuple[list, list]] = {}
@@ -531,7 +531,11 @@ class _Harness:
                 if place[-2] == "timestamps":
                     times.setdefault((stream, place), ([], []))[i].append(normalize.seconds(value))
         worst = 0.0
-        for olds, news in times.values():
+        for (_, place), (olds, news) in times.items():
+            # con la regola per tutta l'uscita il posto è un numero d'ordine: un orario in più sposta tutti gli altri
+            if different and len(place) == 2 and len(olds) != len(news):
+                return ("un orario che cambia a ogni avvio c'è solo da un lato, e non si sa quali degli altri si "
+                        "corrispondono. Correggi il nuovo, o in un JSON nomina i campi in `timestamps`")
             if None in olds or None in news:
                 self.no_distance += len(olds)
             else:
@@ -577,7 +581,9 @@ class _Harness:
         places = [self._mask(place) for place in found.places]
         self.shown += 1
         old, new = self._values(found) if self.shown <= MAX_SHOWN else ("(testo non conservato)", "")
-        return {"where": places[0], "old_text": old, "new_text": new, "count": found.count, "others": places[1:]}
+        return {"where": places[0], "old_text": old, "new_text": new, "count": found.count,
+                # oltre il tetto resta il conto: con migliaia di casi il file non si rileggerebbe più
+                "others": places[1:] if self.shown <= MAX_SHOWN else ["…"] * (found.count > 1)}
 
     def _values(self, found: normalize.Survey) -> list[str]:
         hidden = None
@@ -706,7 +712,11 @@ def run(root: Path, name: str, inputs_arg: str, normalize_arg: str | None) -> tu
             "skipped": _unread(skipped), "changed_during_run": changed, "minimum": params["porting.inputs_per_module"],
             "compare_stderr": module.compare_stderr, "notes": harness.notes(), "cases": cases}
     path = results_path(root, name)
-    atomic_write_text(path, json.dumps(data, indent=1) + "\n")
+    text = json.dumps(data, indent=1) + "\n"
+    if len(text.encode()) > MAX_INPUT_BYTES:
+        raise AvtError("INPUT_TOO_LARGE", f"I risultati superano {MAX_INPUT_BYTES} byte e non si potrebbero rileggere: "
+                       "dividi i casi in due cartelle, con un modulo per ognuna", status="fail")
+    atomic_write_text(path, text)
     status, details = judge(data)
     totals = Counter(c["status"] for c in cases)
     extra = {"results": path.relative_to(root).as_posix(), "cases": {s: totals[s] for s in _STATUSES if totals[s]},
@@ -1052,7 +1062,9 @@ def proof(root: Path, module: str) -> tuple[Detail | None, bool]:
 
 
 def _not_proven(root: Path, name: str) -> tuple[str | None, bool]:
-    load_module(root, name)
+    if load_module(root, name).sources is None:
+        return (f"porting.modules.{name}.sources non è dichiarato, e il codice cambiato dopo il confronto non si vedrebbe. "
+                f"Elenca il codice dei due lati, poi {_harness_command(name, None)}"), False
     path, classes = results_path(root, name), classes_path(root, name)
     results = path.relative_to(root).as_posix()
     if not path.exists():
@@ -1084,9 +1096,12 @@ def _not_proven(root: Path, name: str) -> tuple[str | None, bool]:
         stale = first.code == "RESULT_STALE"
         reasons = [("risultati vecchi, " if stale else "") + first.message.split(": ripeti ")[0].rstrip(".")]
         if first.code.startswith(("APPROVAL_", "CLASSIFICATION_")):
+            if first.code == "APPROVAL_NEGATIVE":
+                return f"{reasons[0]}: la differenza è un `bug nel nuovo`. Correggi il nuovo e rifai il confronto", False
             return f"{reasons[0]}. Rilancia {report_again}", False
         impossible = impossible and not stale
-    return f"{' e '.join(reasons)}. Rilancia {_harness_command(name, path)}", impossible
+    again = f"Correggi il nuovo, poi {_harness_command(name, path)}" if bugs else f"Rilancia {_harness_command(name, path)}"
+    return f"{' e '.join(reasons)}. {again}", impossible
 
 
 def _harness_command(module: str, results: Path | None) -> str:

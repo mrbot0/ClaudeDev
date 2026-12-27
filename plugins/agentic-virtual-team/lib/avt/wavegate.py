@@ -3,7 +3,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from . import checks, checks_wave, clock, config, findings, ledger, paths, portgate, scheduler, trace, waves
+from . import checks, checks_wave, clock, config, findings, ledger, paths, portgate, scheduler, trace, waveplan, waves
 from .errors import AvtError
 from .result import Detail
 
@@ -146,3 +146,17 @@ def check(root: Path, wave_id: str) -> list[Detail]:
                  for req in _requirements(wave) if req not in refs]
     return (invalid + not_complete + tests_failing + tool_failing + blocking + uncovered + tool_not_run
             + _post_code_details(root, wave_id, last_complete) + portgate.wave_details(root, wave))
+
+
+def closing(root: Path) -> list[Detail]:
+    """Alla fine del flusso `port` ogni sua wave supera ancora il suo controllo di uscita: una può non essere mai stata
+    chiusa, o una successiva può aver cambiato codice già provato."""
+    found, details = waveplan.load_dir(root, "docs/waves")
+    for wave in found:
+        if not portgate.current(root, wave):
+            details.append(Detail(portgate.CODE, "warning", f"{wave.id} era già chiusa quando questo flusso è iniziato e non "
+                                  "dichiara port_modules: non ricontrollata", wave.id))
+            continue
+        details += [Detail(d.code, d.severity, d.message if d.message.startswith(wave.id) else f"{wave.id}: {d.message}",
+                           d.where) for d in check(root, wave.id)]
+    return details + portgate.undeclared(root, found)

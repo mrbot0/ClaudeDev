@@ -213,4 +213,14 @@ def test_recording_that_git_would_commit_is_declared(capture, project_root):
     assert all(d["severity"] == "warning" and "git add" in d["message"] for d in found)
     assert files["case-0001.txt"] == "a@example.com"  # un dominio riservato agli esempi non è di nessuno
     (project_root / ".gitignore").write_text("reg.jsonl\n/tre/\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(project_root), "add", "-f", "reg.jsonl"], check=True)
+    message, = [d["message"] for d in capture(lines, out="tre")[1]["details"] if d["code"] == "FOLDER_NOT_IGNORED"]
+    assert "git rm -r --cached" in message  # già seguito: `.gitignore` non lo toglie
+    subprocess.run(["git", "-C", str(project_root), "rm", "-q", "--cached", "reg.jsonl"], check=True)
     assert "FOLDER_NOT_IGNORED" not in codes(capture(lines, out="tre")[1])
+
+
+@pytest.mark.parametrize("text", ["('password', 'Zk9vQ2rT')", "riga ('api_key', 'Zk9vQ2rT') fine"])
+def test_pair_on_one_line_is_not_shown(text):
+    from avt import inputcapture
+    assert "Zk9vQ2rT" not in inputcapture.visible(text) or inputcapture.may_hide_secret(text)

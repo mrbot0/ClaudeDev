@@ -224,7 +224,7 @@ def may_hide_secret(text: str) -> bool:
         return True
     cleaner = Anonymizer()
     names = {word for word in words if cleaner._is_secret_name(word)}
-    if not names or ("\n" not in text.strip() and not any(c in text for c in '{[<"')):
+    if not names or ("\n" not in text.strip() and not any(c in text for c in ("{", "[", "<", '"', "('"))):
         return False  # una riga di sola prosa la pulisce già `visible`
     return any(m.group() in names and not rest.match(where, m.end())
                for where, rest in ((text, _VALUE_HERE), (redact(text), _COVERED)) for m in _WORD.finditer(where))
@@ -244,12 +244,15 @@ def _not_ignored(root: Path, path: Path, shown: str) -> list[Detail]:
     """L'avviso se git metterebbe `path` in un commit. Senza git, o fuori da un repository, non c'è nulla da dire."""
     try:
         asked = commits.git(root, "check-ignore", "-q", "--", str(path))
+        tracked = asked.returncode == 1 and commits.git(root, "ls-files", "--", str(path)).stdout.strip()
     except AvtError:
         return []
     if asked.returncode != 1:
         return []
-    return [Detail("FOLDER_NOT_IGNORED", "warning", "git non lo ignora: un `git add -A` lo mette in un commit. "
-                   "Aggiungilo a `.gitignore` prima di continuare", clip(shown))]
+    advice = ("è già tra i file che git segue, e `.gitignore` non basta: toglilo con `git rm -r --cached`, che lascia i "
+              "file dove sono, poi aggiungilo a `.gitignore`") if tracked else (
+        "git non lo ignora: un `git add -A` lo mette in un commit. Aggiungilo a `.gitignore` prima di continuare")
+    return [Detail("FOLDER_NOT_IGNORED", "warning", advice, clip(shown))]
 
 
 def _json_inside(value: str):

@@ -2,7 +2,7 @@
 from datetime import datetime
 from pathlib import Path
 
-from . import approvals, clock, findings, flows, portgate, scheduler, trace, wavegate
+from . import approvals, clock, findings, flows, scheduler, trace, wavegate
 from .errors import AvtError
 from .result import Detail
 
@@ -104,7 +104,7 @@ def check(root: Path, phase_id: str, wave: str | None) -> tuple[list[Detail], di
     if gate == "wave_exit":
         out.extend(wavegate.check(root, wave))
     if recorded.get("flow") == "port" and phase_id == "accettazione":
-        out.extend(portgate.closing(root))
+        out.extend(wavegate.closing(root))
     out.extend(Detail("CONDITION_RUNTIME", "warning",
                       f"{a}: condizione da valutare a runtime (fatto non fornito)", a)
                for a in runtime)

@@ -222,7 +222,8 @@ def port_problem(wave: Wave, port: bool) -> str | None:
     if not isinstance(raw, list) or not all(isinstance(m, str) and m.strip() for m in raw):
         return "port_modules deve essere un elenco di nomi di modulo"
     if not raw and "CodePorting" in porting_agents(wave):
-        return "port_modules è vuoto ma un task è di CodePorting: elenca il modulo che porta"
+        return ("port_modules è vuoto ma un task è di CodePorting: elenca il modulo che porta. Se il task scrive solo "
+                "test o impalcature, assegnalo allo sviluppatore dell'area")
     return None
 
 

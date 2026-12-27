@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from avt import equivalence, normalize
+from avt.errors import AvtError
 from avt.paths import area_path
 
 HARNESS = "skills/port-equivalence/scripts/diff-harness.py"
@@ -312,6 +313,37 @@ def test_clocks_far_apart_are_not_comparable(port, old, new, rules):
     assert code == 3 and data["cases"] == {"not_comparable": 3}, data
     assert any(d["code"] == "NOT_COMPARED" and "120 minuti" in d["message"] for d in data["details"])
     assert port.report()[0] == 3
+
+
+def _at(hour, run):
+    return f"2024-01-01T{hour}:00:{run:02d}"
+
+
+@pytest.mark.parametrize("old, new, rules, refused", [
+    (lambda n: f"eseguito {_at(10, n)}\n", lambda n: f"avvio {_at(10, n)}\neseguito {_at(12, n)}\n", True, True),
+    (lambda n: json.dumps({"t": _at(10, n)}), lambda n: json.dumps({"a": _at(10, n), "t": _at(12, n)}), True, True),
+    (lambda n: json.dumps({"t": _at(10, n)}), lambda n: json.dumps({"a": 1, "t": _at(10, n)}), True, False),
+    (lambda n: json.dumps({"t": _at(10, n)}), lambda n: json.dumps({"a": 1, "t": _at(10, n)}), ["/t"], False)])
+def test_one_more_clock_does_not_hide_another_gap(monkeypatch, tmp_path, old, new, rules, refused):
+    """Un orario in più da un lato sposta gli altri: non si sa più quali confrontare, e nessuno può accettarlo."""
+    record, _ = _record(monkeypatch, tmp_path, old, new, {"timestamps": rules})
+    assert record["status"] == "different" and ("solo da un lato" in record.get("gap", "")) == refused, record
+
+
+def test_results_can_always_be_read_again(port, monkeypatch):
+    port.code(new="import sys\nprint(int(sys.stdin.read()) * 3, 1)\nprint('altro')\n")
+    port.config()
+    monkeypatch.setattr(equivalence, "MAX_SHOWN", 1)
+    equivalence.run(port.root, "m", "casi", None)
+    data = json.loads(equivalence.results_path(port.root, "m").read_text(encoding="utf-8"))
+    assert [case["old_text"] == "(testo non conservato)" for case in data["cases"]] == [False, True, True]
+    assert all(all(place == "…" for place in case["others"]) for case in data["cases"][1:])
+    equivalence.report(port.root, ".team-memory/stato/porting/m.json", None)  # coerente
+    before = equivalence.results_path(port.root, "m").read_bytes()
+    monkeypatch.setattr(equivalence, "MAX_INPUT_BYTES", 500)
+    with pytest.raises(AvtError, match="dividi i casi"):
+        equivalence.run(port.root, "m", "casi", None)
+    assert equivalence.results_path(port.root, "m").read_bytes() == before
 
 
 def test_distance_that_cannot_be_computed_is_declared(port):
@@ -661,6 +693,9 @@ def test_acceptance_needs_the_repetition_that_finds_hidden_values(port):
 
 # ---------------------------------------------------------------- stato di un modulo, per il gate della wave
 
+SOURCES = {"old": ["old.py"], "new": ["new.py"]}
+
+
 def _standing(port, module="m"):
     found = equivalence.standing(port.root, module)
     if found is None:
@@ -675,7 +710,23 @@ def _classify(port, entries):
     path.write_text(yaml.safe_dump({"module": "m", "differences": entries}), encoding="utf-8")
 
 
+def test_code_that_changes_unseen_is_never_proven(port):
+    """Il comando nomina solo il programma di prova: senza `sources` il modulo cambiato dopo non si vedrebbe."""
+    port.code(new="import sys, modulo\nprint(modulo.doppio(int(sys.stdin.read())))\n")
+    library = port.root / "modulo.py"
+    library.write_text("def doppio(n): return n * 2\n", encoding="utf-8")
+    assert port.harness()[0] == 0
+    found, impossible = equivalence.proof(port.root, "m")
+    assert "sources non è dichiarato" in found.message and "diff-harness.py --module m" in found.message
+    assert not impossible  # basta dichiararlo: il sì dell'utente non serve
+    port.keys["sources"] = {"old": ["old.py"], "new": ["new.py", "modulo.py"]}
+    assert port.harness()[0] == 0 and _standing(port) is None
+    library.write_text("def doppio(n): return n * 3\n", encoding="utf-8")
+    assert "è cambiato il codice" in _standing(port)
+
+
 def test_standing_follows_the_report(port):
+    port.keys["sources"] = SOURCES
     subprocess.run(["git", "init", "-q", str(port.root)], check=True)
     port.code()
     port.config()
@@ -693,10 +744,13 @@ def test_standing_follows_the_report(port):
     _classify(port, [{"cases": ["c1.txt", "c2.txt"], "class": "bug nel nuovo", "reason": "raddoppia male"}])
     message = _standing(port)
     assert "1 differenza aperta" in message and "2 casi con un bug nel nuovo" in message
+    assert "Correggi il nuovo, poi diff-harness.py" in message
     _classify(port, _accepted())
     message = _standing(port)
     assert "approvazione" in message and "diff-report.py" in message
     line = port.report(_accepted())[1]["approval_lines"][0]
+    _classify(port, _accepted(_approve(port, line, answer="reject")))
+    assert "bug nel nuovo" in _standing(port) and "Correggi" in _standing(port)
     _classify(port, _accepted(_approve(port, line)))
     assert _standing(port) is None
     equivalence.classes_path(port.root, "m").write_text("x: [", encoding="utf-8")
@@ -706,6 +760,7 @@ def test_standing_follows_the_report(port):
 def test_only_a_comparison_that_cannot_be_made_is_impossible(port):
     """Solo allora il sì dell'utente può chiudere il modulo: differenze, bug e risultati vecchi restano errori."""
     subprocess.run(["git", "init", "-q", str(port.root)], check=True)
+    port.keys["sources"] = SOURCES
 
     def impossible():
         found, flag = equivalence.proof(port.root, "m")
@@ -735,6 +790,7 @@ def test_only_a_comparison_that_cannot_be_made_is_impossible(port):
 
 
 def test_standing_says_why_a_comparison_proves_nothing(port):
+    port.keys["sources"] = SOURCES
     port.code("import manca_del_tutto\n", "import manca_del_tutto\n")
     port.harness()
     message = _standing(port)
@@ -748,6 +804,7 @@ def test_standing_says_why_a_comparison_proves_nothing(port):
 
 
 def test_standing_never_raises_and_never_runs_the_programs(port, monkeypatch):
+    port.keys["sources"] = SOURCES
     port.code()
     (port.root / "r.yaml").write_text("whitespace: true\n", encoding="utf-8")
     assert port.harness("--normalize", "r.yaml")[0] == 0
@@ -764,7 +821,7 @@ def test_standing_never_raises_and_never_runs_the_programs(port, monkeypatch):
     del port.keys["old"]
     (results.parent / "n.json").write_text(good, encoding="utf-8")
     path = area_path(port.root, "config") / "project.yaml"
-    module = {"old": [sys.executable, "old.py"], "new": [sys.executable, "new.py"]}
+    module = {"old": [sys.executable, "old.py"], "new": [sys.executable, "new.py"], "sources": SOURCES}
     path.write_text(yaml.safe_dump({"schema_version": 1, "porting": {"modules": {"m": module, "n": module}}}),
                     encoding="utf-8")
     assert "altro modulo" in _standing(port, "n")  # risultati copiati da `m`
@@ -1018,6 +1075,7 @@ def test_command_written_as_one_text(port, old):
 
 
 def test_new_that_always_fails_is_said(port):
+    port.keys["sources"] = SOURCES
     port.code(new="import manca_del_tutto\n")
     code, data = port.harness()
     assert code == 1 and "OUTPUT_DIFFERS" in codes(data)

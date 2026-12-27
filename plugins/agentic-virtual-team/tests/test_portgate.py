@@ -6,7 +6,7 @@ import pytest
 import yaml
 from reqfactory import make_wave, write_wave
 
-from avt import approvals, equivalence, flows, phasegate, portgate, waveplan, wavegate
+from avt import approvals, equivalence, flows, phasegate, waveplan, wavegate
 from avt.errors import AvtError
 from avt.requirements import parse_text
 from avt.result import Detail
@@ -161,7 +161,30 @@ def test_acceptance_with_an_unreadable_wave_stays_closed(port):
     root, state = port
     _modules(root, "[]")
     write_wave(root, "wave-04-x.md", "---\ntype: wave\nid: [\n---\n")
-    assert "WAVE_INVALID" in [d.code for d in portgate.closing(root)]
+    assert "WAVE_INVALID" in [d.code for d in wavegate.closing(root)]
+
+
+def test_acceptance_needs_every_wave_closed(port):
+    root, _ = port
+    _modules(root, "[]")
+    assert wavegate.closing(root) == []
+    write_wave(root, "wave-04-x.md", make_wave("W04", ["W03"], [{}], port_modules=[]))
+    details = wavegate.closing(root)
+    assert "TASK_NOT_COMPLETE" in [d.code for d in details]
+    assert all(d.message.startswith("W04") for d in details)
+
+
+def test_a_wave_of_earlier_work_is_declared_not_required(port, monkeypatch):
+    """Un progetto nato con un altro flusso ha wave chiuse senza `port_modules`: non si riscrivono."""
+    root, _ = port
+    monkeypatch.setenv("AVT_NOW", "2026-10-18T10:00:00+02:00")
+    _flow(root)
+    assert _found(root) == []
+    assert [(d.severity, d.where) for d in wavegate.closing(root)] == [("warning", "W03")]
+    found, _ = waveplan.load_dir(root, "docs/waves")
+    assert not any("port_modules" in d.message for d in waveplan.validate(root, found, parse_text("# R\n", "r.md"), 5))
+    _modules(root, "[ordini]")  # chi li dichiara è controllato anche se il flusso è stato registrato di nuovo
+    assert (MISSING, "error", "ordini") in [(d.code, d.severity, d.where) for d in wavegate.closing(root)]
 
 
 def test_plan_validation_asks_for_the_modules(project_root):
@@ -176,6 +199,15 @@ def test_plan_validation_asks_for_the_modules(project_root):
     assert codes() == ["WAVE_INVALID"]
     assert codes(port_modules=[]) == codes(port_modules=["ordini"]) == []
     assert codes(port_modules="ordini") == ["WAVE_INVALID"]
+
+
+def test_plan_validation_counts_the_porting_tasks(project_root):
+    _flow(project_root)
+    text = make_wave("W01", [], [{}, {}], port_modules=["ordini"]).replace("BackendEngineer", "CodePorting")
+    write_wave(project_root, "wave-01-a.md", text)
+    found, _ = waveplan.load_dir(project_root, "docs/waves")
+    details = waveplan.validate(project_root, found, parse_text("# R\n", "r.md"), 5)
+    assert [(d.code, d.severity) for d in details if "CodePorting" in d.message] == [("WAVE_INVALID", "warning")]
 
 
 def test_unreadable_flow_is_never_taken_for_another_flow(port):

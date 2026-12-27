@@ -22,7 +22,7 @@ Traduci codice da un linguaggio all'altro mantenendo il comportamento, un modulo
 ## Quando intervieni
 
 - Task di porting di una wave.
-- Task che scrivono test di caratterizzazione sul sorgente.
+- Test di caratterizzazione del modulo che porti, dentro lo stesso task. Se un task scrive solo quelli, va a uno sviluppatore dell'area.
 - Giri di correzione di un tuo task, anche dopo una differenza trovata da `PortEquivalenceVerifier`.
 
 ## Input

@@ -352,7 +352,7 @@ Non ancora disponibile nel nucleo.
 1. Fa indicizzare il sistema sorgente; esegue `module-order.py` sul grafo delle dipendenze.
 2. Sceglie la strategia: a moduli (dal più indipendente) o a fette verticali (un flusso completo alla volta), registrando il motivo.
 3. Consegna l'ordine al `WavePlanner` (una o più wave per modulo).
-4. Per ogni modulo, imposta `PortEquivalenceVerifier` come ultimo passo prima della revisione.
+4. In ogni wave, imposta `PortEquivalenceVerifier` come ultimo passo prima della revisione, su tutti i moduli della wave.
 
 **Casi limite**
 | Caso | Comportamento |
@@ -644,7 +644,7 @@ Script `wave-gate.py`:
 | `check` | `--wave W` | `WAVE_INVALID`, `TASK_NOT_COMPLETE`, `TESTS_FAILING`, `OPEN_BLOCKING_FINDING`, `REQ_NOT_COVERED`, `REQUIRED_TOOL_NOT_RUN`, `POST_CODE_STEP_MISSING`, `EQUIVALENCE_NOT_PROVEN` |
 
 La wave si chiude solo se:
-- nel flusso `port`, il file di wave dichiara `port_modules` e ogni modulo elencato ha un rapporto di equivalenza `pass` ricalcolato sul codice di adesso (file 07, sezione 3.4); se il confronto è impossibile, il sì dell'utente alla riga `skip equivalence: <modulo>` lo riduce ad avviso. Lo stesso controllo, su tutte le wave e su ogni modulo di `porting.modules`, è nel gate di `accettazione`;
+- nel flusso `port`, il file di wave dichiara `port_modules` e ogni modulo elencato ha un rapporto di equivalenza `pass` ricalcolato sul codice di adesso (file 07, sezione 3.4); se il confronto è impossibile, il sì dell'utente alla riga `skip equivalence: <modulo>` lo riduce ad avviso. Nel flusso `port` il gate di `accettazione` rifà il controllo di uscita di tutte le wave di quell'esecuzione e guarda ogni modulo di `porting.modules`; una wave già chiusa prima, che non dichiara `port_modules`, è solo nominata in un avviso;
 - il file di wave è valido, ha almeno un task e ogni task ha `complete` nel registro;
 - i test sono verdi e nessun rilievo bloccante (file 00, 3.9) è aperto;
 - ogni requisito della wave e dei suoi task è citato in almeno un file di test;

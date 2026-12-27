@@ -1,7 +1,7 @@
 """Equivalenza richiesta dai gate del flusso `port` (specifica 07, sezione 3.4)."""
 from pathlib import Path
 
-from . import approvals, clock, equivalence, flows, waveplan, waves
+from . import approvals, clock, equivalence, flows, ledger, waves
 from .result import Detail
 
 CODE = "EQUIVALENCE_NOT_PROVEN"
@@ -38,15 +38,26 @@ def _modules(root: Path, modules: list[str]) -> list[Detail]:
     return out
 
 
-def _invalid(wave: waves.Wave, problem: str) -> Detail:
-    return Detail("WAVE_INVALID", "error", f"{wave.id}: {problem}", wave.id)
+def current(root: Path, wave: waves.Wave) -> bool:
+    """Falso solo per una wave di un lavoro passato: non dichiara `port_modules` e ogni suo task era chiuso prima che
+    questa esecuzione del flusso iniziasse. Una wave che lo dichiara conta sempre, anche se il flusso è registrato di nuovo."""
+    since = flows.run_start(root)
+    if since is None or not wave.tasks or "port_modules" in wave.meta:
+        return True
+    closed = {row["task"]: clock.parse_iso(row["time"]) for row in ledger.read(root, wave.id) if row["event"] == "complete"}
+    return any(task not in closed or closed[task] >= since for task in wave.tasks)
+
+
+def problem(root: Path, wave: waves.Wave) -> str | None:
+    """`waves.port_problem` nel flusso registrato: una wave di un lavoro passato non deve dichiarare nulla."""
+    return waves.port_problem(wave, flows.is_port(root) and current(root, wave))
 
 
 def wave_details(root: Path, wave: waves.Wave) -> list[Detail]:
     """I moduli che la wave porta senza un confronto riuscito sul codice di adesso."""
-    problem = waves.port_problem(wave, flows.is_port(root))
-    if problem:
-        return [_invalid(wave, problem)]
+    found = problem(root, wave)
+    if found:
+        return [Detail("WAVE_INVALID", "error", f"{wave.id}: {found}", wave.id)]
     modules = wave.meta.get("port_modules")
     if modules == [] and (agents := waves.porting_agents(wave)):
         return [Detail(CODE, "warning", f"{wave.id}: port_modules è vuoto ma ci sono task di {', '.join(agents)}. Questo "
@@ -55,17 +66,11 @@ def wave_details(root: Path, wave: waves.Wave) -> list[Detail]:
     return _modules(root, modules or [])
 
 
-def closing(root: Path) -> list[Detail]:
-    """Come `wave_details` per tutte le wave: una wave successiva può aver cambiato il codice già provato. Conta anche
-    un modulo configurato che nessuna wave dichiara."""
-    found, details = waveplan.load_dir(root, "docs/waves")
-    modules: list[str] = []
-    for wave in found:
-        problem = waves.port_problem(wave, True)
-        if problem:
-            details.append(_invalid(wave, problem))
-        else:
-            modules += wave.meta["port_modules"]
+def undeclared(root: Path, found: list[waves.Wave]) -> list[Detail]:
+    """Come `wave_details` per i moduli configurati che nessuna wave dichiara: nessun altro gate li ha guardati."""
+    declared = {str(module) for wave in found if isinstance(wave.meta.get("port_modules"), list)
+                for module in wave.meta["port_modules"]}
     section = flows.load_project_or_empty(root).get("porting")
     configured = section.get("modules") if isinstance(section, dict) else None
-    return details + _modules(root, modules + (list(map(str, configured)) if isinstance(configured, dict) else []))
+    return _modules(root, [str(name) for name in configured if str(name) not in declared]
+                    if isinstance(configured, dict) else [])
