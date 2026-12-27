@@ -88,7 +88,7 @@ I contatori stanno in `stato/ids.json` (progetto) e in `config/ids.json` della m
 │   │   ├── in-lavorazione.json        # chi lavora su cosa (sezione 6.4)
 │   │   ├── modelli/                   # MSEL-nnnn.json (sezione 15.5)
 │   │   ├── locks/                     # prenotazioni dei file (sezione 6.3)
-│   │   ├── rilascio/<esito>/          # <32 cifre dell'impronta>.json: esiti per artefatto (sbom, sbom-scan, signature, smoke, rollback)
+│   │   ├── rilascio/<esito>/          # <impronta>[-<piattaforma>].json: esiti per artefatto (sbom, sbom-scan, signature, smoke, rollback)
 │   │   ├── rilasci.jsonl              # registro dei rilasci (solo release-record.py)
 │   │   ├── terraform/                 # piani salvati: non versionati
 │   │   ├── incidenti/, supporto/      # appunti di lavoro su incidenti e segnalazioni
@@ -1242,11 +1242,13 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `ROLLBACK_PLAN_INCOMPLETE` | `fail` | piano senza una sezione, un comando o un dato obbligatorio | `rollback-plan-check.py` |
 | `ROLLBACK_NOT_TESTED` | `fail` | manca l'esito `rollback` per questi artefatti | `release-checklist.py` |
 | `ROLLBACK_NOT_TESTED_IN_STAGING` | `fail` | il piano non riporta una prova in staging valida per questi artefatti | `rollback-plan-check.py` |
-| `BACKUP_NOT_VERIFIED` | `fail` | migrazione irreversibile senza una prova di ripristino riuscita | `rollback-plan-check.py` |
+| `SIGNER_NOT_DECLARED`, `SIGNER_MISMATCH` | `fail` | `release.signer` manca, o la firma da registrare è di un altro | `signature.py`; il primo anche `release-checklist.py`, `release-record.py` |
+| `PLATFORMS_NOT_DECLARED` | `fail` | si rilascia un'immagine e `release.platforms` manca | `release-checklist.py`, `release-record.py` |
+| `BACKUP_NOT_VERIFIED` | `fail` | migrazione irreversibile e l'ultima prova di ripristino non è riuscita per questa versione | `rollback-plan-check.py`, `release-checklist.py`, `release-record.py` |
 | `MIGRATION_APPROVAL_MISSING` | `fail` | migrazione irreversibile senza il suo sì, o con un sì non più valido | `rollback-plan-check.py`, `release-checklist.py` |
 | `VERSION_NOT_DEPLOYED` | `fail` | versione non rilasciata bene in staging con gli stessi artefatti | `release-checklist.py`, `health-check.py` |
 | `PROD_APPROVAL_MISSING` | `fail` | manca un sì valido per questi artefatti; il messaggio dice perché | `release-checklist.py`, `release-record.py` |
-| `RELEASE_OPEN` | `fail` | un altro rilascio sullo stesso indirizzo non è concluso | `release-checklist.py`, `release-record.py` |
+| `RELEASE_OPEN` | `fail` | un altro rilascio sullo stesso indirizzo, o in un ambiente non più dichiarato, non è concluso | `release-checklist.py`, `release-record.py` |
 | `RELEASE_NOT_OPEN` | `fail`; `not_run` in `canary-analysis.py` | nessun rilascio in corso a cui riferirsi | `release-record.py`, `canary-analysis.py` |
 | `RELEASE_NOT_FINISHED` | nota | rilascio in produzione mai concluso nel registro | `oversight-audit.py` |
 | `STATE_WRITE_FAILED` | `error` | lo stato non si è potuto scrivere: niente è stato registrato | `release-record.py` |
@@ -1259,6 +1261,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `ENDPOINTS_NOT_DECLARED` | `not_run` | nessun percorso di salute dichiarato | `health-check.py` |
 | `ERROR_RATE_EXCEEDED` | `fail` | errori oltre la soglia: si torna indietro | `canary-analysis.py` |
 | `LATENCY_EXCEEDED` | `fail` | latenza oltre la soglia: si torna indietro | `canary-analysis.py` |
+| `BASELINE_NOT_VERIFIED` | avviso | il registro non sa se la versione di confronto è quella in produzione | `canary-analysis.py` |
 | `BASELINE_UNHEALTHY` | `not_run` | la versione di confronto è già in errore | `canary-analysis.py` |
 | `NOT_ENOUGH_DATA` | `not_run` | troppo poche richieste per giudicare | `canary-analysis.py`, `slo-calc.py`, `load-test.py` |
 | `WINDOWS_NOT_COMPARABLE` | `not_run` | finestre di misura diverse | `canary-analysis.py`, `slo-calc.py` |
@@ -1452,8 +1455,10 @@ architecture:                        # facoltativo: strati, dall'alto al basso
     ".github/workflows/rilascio.yml": {production: [deploy-prod], other: [test, build]}
   pipeline_dryrun: {gitlab: [glab, ci, lint, "{file}"]}                                 # facoltativo: solo forme note
   kubeconform: {schemas: strumenti/schemi-k8s, version: "1.31.0"}                       # facoltativo; o network: true
-release:                             # facoltativo
+release:                             # facoltativo; `signer` serve per rilasciare
   non_production: [demo]             # ambienti che l'utente dichiara non di produzione
+  platforms: [linux/amd64]           # solo per le immagini: ognuna vuole i suoi controlli
+  signer: {identity: "https://github.com/acme/app/.github/workflows/release.yml@refs/tags/v{version}", issuer: "https://token.actions.githubusercontent.com"}
 environment:                         # facoltativo: versioni attese da env-doctor.py
   versions: {python: "3.12", node: 22}
 environments:
@@ -1510,6 +1515,7 @@ user_approvals:                      # punti [A] (protetti: si possono solo aggi
 - `restore` ha due liste di argomenti: il ripristino e la verifica. Ricevono il backup in `AVT_BACKUP`.
 - `pipelines` elenca i lavori di ogni file: un lavoro in nessuna lista è `JOB_NOT_CLASSIFIED`. Un `pass` vale quanto la classificazione, che conferma l'utente.
 - `release.non_production`: nel dubbio un ambiente è di produzione. Non lo sono solo i nomi noti (`dev`, `test`, `qa`, `staging`, `preprod`, `local` e simili) e quelli elencati qui dall'utente; lo è comunque chi ha lo stesso indirizzo di una produzione. L'ambiente delle prove di rilascio si chiama `staging`. La stessa regola vale per rilasci, piani Terraform, prove di carico, di ripristino e di migrazione.
+- `release.platforms`: `sbom` e `sbom-scan` di un'immagine devono essere `pass` per ognuna. `release.signer`: l'unica identità di cui il gate accetta la firma, confrontata per intero; `{version}` è il solo segnaposto. Li decide l'utente.
 
 **Bersaglio del livello 4 (`--target`)**: è il nome di una voce di `environments`. È rifiutato con `TARGET_NOT_ALLOWED` se:
 - si chiama `production` o ha lo stesso host e la stessa porta della produzione (80 e 443 valgono come una sola; gli indirizzi locali valgono come un solo host; un IPv6 che contiene un IPv4 vale come quell'IPv4), oppure l'indirizzo della produzione non è leggibile;

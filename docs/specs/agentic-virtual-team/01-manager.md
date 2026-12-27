@@ -663,6 +663,7 @@ La wave si chiude solo se:
 - **Identità.** Un artefatto è il suo sha256. Gli esiti valgono per la versione e per quei byte; ricostruirlo li annulla, sì compreso.
 - **Approvazione.** La riga `deploy production: <versione> [<ambiente>] sha256:<impronta>` (file 00, 3.10) serve anche nell'`approval` di fase. Un sì vale un solo avvio, nel flusso in cui è stato dato.
 - **Ritorno indietro**: è già nel piano approvato e non vuole un altro sì. `finish --result rolled-back` vale anche dopo un rilascio chiuso `ok`, una volta, per l'ultimo dell'ambiente; rimettere quella versione vuole un sì nuovo. La prova in staging vale solo per gli stessi artefatti. Per il primo rilascio in assoluto la versione precedente è `nessuna`.
+- **Rilascio aperto**: `flow-profile.py --record` non inizia un altro flusso finché c'è un avvio senza `finish`, salvo `--restart`.
 - **Nessuna eccezione**: con un `fail` o un `not_run` il gate resta chiuso, anche in staging. L'utente può rilasciare fuori dal gate, sotto la propria responsabilità.
 - **Flusso**: senza un flusso registrato la produzione è rifiutata.
 - **Limite dichiarato**: esiti e registro sono file del progetto senza firma, e lo script non vede che cosa pubblica la pipeline.

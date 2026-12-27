@@ -349,7 +349,7 @@ Sezioni: SBOM (CycloneDX o SPDX) per ogni artefatto; scansione delle vulnerabili
 |---|---|---|
 | `sbom.py --artifact A [--platform P] [--format cyclonedx\|spdx] [--version V]` | genera e salva l'SBOM con syft | `SBOM_FAILED`, `TOOL_TIMEOUT` (`error`); `SBOM_EMPTY`, `TOOL_NOT_INSTALLED`, `REGISTRY_UNREACHABLE` (`not_run`) |
 | `sbom-scan.py --sbom S [--artifact A --version V]` | cerca le vulnerabilità dei componenti con osv-scanner | `VULNERABLE`, `SBOM_MISSING`, `SBOM_MISMATCH`, `INPUT_INVALID` (`fail`); `SBOM_EMPTY`, `COMPONENT_NOT_CHECKED`, `VULN_DB_UNAVAILABLE`, `REGISTRY_UNREACHABLE`, `NO_PACKAGE_SOURCES`, `TOOL_NOT_INSTALLED` (`not_run`); `TOOL_ERROR`, `TOOL_TIMEOUT` (`error`) |
-| `signature.py verify --artifact A [--bundle B] --identity I --issuer U [--version V]` | verifica firma, identità ed emittente con cosign | `SIGNATURE_INVALID` (`fail`); `TOOL_NOT_INSTALLED`, `REGISTRY_UNREACHABLE` (`not_run`); `TOOL_ERROR`, `TOOL_TIMEOUT`, `ARGS_INVALID` (`error`) |
+| `signature.py verify --artifact A [--bundle B] --identity I --issuer U [--version V]` | verifica firma, identità ed emittente con cosign | `SIGNATURE_INVALID`, `SIGNER_NOT_DECLARED`, `SIGNER_MISMATCH` (`fail`); `TOOL_NOT_INSTALLED`, `REGISTRY_UNREACHABLE` (`not_run`); `TOOL_ERROR`, `TOOL_TIMEOUT`, `ARGS_INVALID` (`error`) |
 
 Blocca una vulnerabilità con CVSS 7.0 o più, o senza punteggio. Serve osv-scanner 2. Un'immagine vuole `--platform`. I pacchetti rpm (Red Hat, Rocky, SUSE) non sono controllati: `COMPONENT_NOT_CHECKED`, e il gate resta chiuso. La firma si fa nella pipeline: `signature.py` la verifica soltanto. Le licenze le controlla `license-check.py` (file 05).
 
@@ -360,7 +360,7 @@ Sezioni: blue/green e canary; passi e soglie; controlli di salute; rollback auto
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `health-check.py --env E [--endpoints F] [--version V --artifact A [--artifact B]]` | `GET` sui percorsi dichiarati | `UNHEALTHY`, `TARGET_NOT_ALLOWED`, `VERSION_NOT_DEPLOYED`, `INPUT_INVALID`, `INPUT_NOT_FOUND`, `INPUT_OUTSIDE_ROOT` (`fail`); `ENDPOINTS_NOT_DECLARED` (`not_run`); `ARGS_INVALID` (`error`) |
-| `canary-analysis.py --baseline B --canary C [--env E]` | confronta errori e latenza finestra per finestra | `ERROR_RATE_EXCEEDED`, `LATENCY_EXCEEDED` (`fail`: ritorno indietro); `NOT_ENOUGH_DATA`, `BASELINE_UNHEALTHY`, `RELEASE_NOT_OPEN`, `WINDOWS_NOT_COMPARABLE`, `METRICS_INVALID` (`not_run`); `INPUT_NOT_FOUND`, `INPUT_OUTSIDE_ROOT` (`fail`); `PARAMETER_INVALID` (`error`) |
+| `canary-analysis.py --baseline B --canary C [--env E]` | confronta errori e latenza finestra per finestra | `ERROR_RATE_EXCEEDED`, `LATENCY_EXCEEDED` (`fail`: ritorno indietro); `NOT_ENOUGH_DATA`, `BASELINE_UNHEALTHY`, `RELEASE_NOT_OPEN`, `WINDOWS_NOT_COMPARABLE`, `METRICS_INVALID` (`not_run`); `BASELINE_NOT_VERIFIED` (avviso); `INPUT_NOT_FOUND`, `INPUT_OUTSIDE_ROOT` (`fail`); `PARAMETER_INVALID` (`error`) |
 | `rollback-plan-check.py --plan P [--artifact A] [--artifact B]` | piano completo e provato in staging | `ROLLBACK_PLAN_MISSING`, `ROLLBACK_PLAN_INCOMPLETE`, `ROLLBACK_NOT_TESTED_IN_STAGING`, `BACKUP_NOT_VERIFIED`, `MIGRATION_APPROVAL_MISSING`, `PARSE_ERROR` |
 
 Cancello, riga da approvare e registro dei rilasci: skill `release-gate` (file 01, 3.11).
