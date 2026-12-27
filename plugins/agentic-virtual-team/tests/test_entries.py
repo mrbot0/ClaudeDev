@@ -183,3 +183,12 @@ def test_merge_keys_are_bounded(tmp_path):
     with pytest.raises(AvtError) as exc:
         read_entry(path)
     assert exc.value.code == "SCHEMA_INVALID"
+
+
+@pytest.mark.parametrize("value", ["2026-02-30", "!!int ''", "!!timestamp x"])
+def test_an_impossible_value_is_an_unreadable_entry(tmp_path, value):
+    path = tmp_path / "APR-0001.md"
+    path.write_text(f"---\ncreated: {value}\n---\n", encoding="utf-8")
+    with pytest.raises(AvtError, match="APR-0001.md") as e:
+        read_entry(path)
+    assert e.value.code == "SCHEMA_INVALID"

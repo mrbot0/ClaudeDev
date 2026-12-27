@@ -37,6 +37,11 @@ _BARE = re.compile(rf"^({_NAME})$")
 _TRUE = ("true", "yes", "1", "si", "sì")
 
 
+MAX_PREVIOUS = 20  # esecuzioni precedenti conservate in flusso.json: le più recenti
+MAX_OPEN = 20  # voci aperte conservate per esecuzione
+MAX_REASON = 300
+
+
 def _invalid(expr: str, why: str) -> AvtError:
     return AvtError("CONDITION_INVALID", f"Condizione non valida '{expr}': {why}", status="fail")
 
@@ -248,13 +253,80 @@ def _flusso_path(root: Path) -> Path:
     return paths.area_path(root, "stato") / "flusso.json"
 
 
-def record(root: Path, flow: str, facts: dict, resolved: dict) -> Path:
-    """Scrive stato/flusso.json (E1)."""
+def msel_number(path: Path) -> int:
+    """Il numero di `MSEL-nnnn.json`, 0 se il nome è un altro."""
+    match = re.fullmatch(r"MSEL-([0-9]+)", path.stem)
+    return int(match.group(1)) if match else 0
+
+
+def record(root: Path, flow: str, facts: dict, resolved: dict, restart: str | None = None) -> Path:
+    """Scrive stato/flusso.json (E1) e inizia una nuova esecuzione. Rifiuta con lavori attivi o un fermo;
+    con lavori in coda o approvazioni di fase aperte vuole il motivo in `restart`. L'esecuzione che
+    finisce resta in `previous`."""
+    if restart is not None:
+        restart = " ".join(restart.split())[:MAX_REASON]
+        if not restart:
+            raise AvtError("ARGS_INVALID", "--restart vuole un motivo")
     path = _flusso_path(root)
-    doc = {"schema_version": 1, "flow": flow, "recorded": clock.iso(clock.now()),
-           "facts": dict(facts), "resolved": resolved}
-    atomic_write_text(path, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+    with file_lock(path):
+        previous = _close_run(root, path, restart)
+        last = max(map(msel_number, paths.area_path(root, "modelli").glob("MSEL-*.json")), default=0)
+        doc = {"schema_version": 1, "flow": flow, "recorded": clock.iso(clock.now()),
+               "facts": dict(facts), "resolved": resolved, "last_msel": last, "previous": previous}
+        atomic_write_text(path, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
     return path
+
+
+def _close_run(root: Path, path: Path, restart: str | None) -> list[dict]:
+    """Controlla che l'esecuzione corrente si possa chiudere e restituisce l'elenco delle precedenti."""
+    from avt import approvals, scheduler  # qui e non in testa: scheduler usa questo modulo
+    halt = scheduler.halt_info(root)
+    if halt is not None:
+        raise AvtError("FLOW_HALTED", f"Flusso fermo{scheduler.halt_reason(halt)}: una nuova esecuzione "
+                       "non toglie il fermo, serve il comando resume", status="fail")
+    state = scheduler.status_view(root)
+    active = [f"{e['agent']} su {e['task']}" for e in state["active"]]
+    if active:
+        raise AvtError("FLOW_OPEN", f"Lavori ancora attivi: {_some(active)}. Aspettane la fine; se un "
+                       "agente non risponde più chiudi la sua voce con `scheduler.py done --status error`",
+                       status="fail")
+    if not path.is_file():
+        return []
+    left, old, since = [], {}, None
+    try:
+        old = load_recorded(root)
+        since = recorded_at(old)
+    except AvtError as exc:
+        left.append(f"flusso.json illeggibile ({exc.code})")
+    left += [f"{e['agent']} su {e['task']} in coda" for e in state["queue"]]
+    covered: set[str] = set()
+    for phase in sorted(approvals.PHASES, key=lambda p: p not in approvals.GATE_PHASES):
+        if phase in covered:
+            continue
+        covered.update(approvals.GATE_PHASES.get(phase, ()))
+        try:
+            apr = approvals.latest(root, phase, since=since)
+        except AvtError as exc:
+            left.append(f"approvazioni illeggibili: {exc.message}")
+            break
+        if apr is not None and apr.get("answer") in (None, approvals.REJECT):
+            how = "senza risposta" if apr.get("answer") is None else "respinta"
+            left.append(f"{apr['id']} ({apr['phase']}) {how}")
+    if left and restart is None:
+        raise AvtError("FLOW_OPEN", f"L'esecuzione corrente ha ancora: {_some(left)}. Chiudi ciò che resta, "
+                       "oppure, se l'utente vuole abbandonarla, ripeti con --restart \"<motivo>\"",
+                       status="fail")
+    for item in state["queue"]:  # altrimenti il lavoro abbandonato partirebbe nel nuovo flusso
+        scheduler.cancel(root, item["agent"], item["task"], f"esecuzione abbandonata: {restart}")
+    log = old.get("previous")
+    run = {"flow": old.get("flow"), "started": old.get("recorded") if since else None,
+           "ended": clock.iso(clock.now()), "reason": restart, "open": left[:MAX_OPEN]}
+    return [*(log if isinstance(log, list) else []), run][-MAX_PREVIOUS:]
+
+
+def _some(items: list[str]) -> str:
+    more = f" e altri {len(items) - 5}" if len(items) > 5 else ""
+    return ", ".join(items[:5]) + more
 
 
 def load_recorded(root: Path) -> dict:

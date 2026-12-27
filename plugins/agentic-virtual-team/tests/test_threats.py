@@ -22,7 +22,9 @@ def _approval(root, answer, kind="action", line=LINE):
         f"---\nquestion: |\n  Accetti che resti questo rischio?\n  {line}\noptions:\n"
         "- {id: approve, label: Sì, consequences: resta}\n- {id: altro, label: Altro, consequences: si riparla}\n"
         "- {id: reject, label: No, consequences: si corregge}\nrecommendation: approve\n---\n", encoding="utf-8")
-    apr = approvals.create(root, "architettura", kind, root / "domanda.md")
+    apr = approvals.create(root, "architettura", "action", root / "domanda.md")
+    path = root / f".team-memory/stato/approvazioni/{apr}.md"  # `create` rifiuta la riga in un'`approval`
+    path.write_text(path.read_text("utf-8").replace("kind: action", f"kind: {kind}"), encoding="utf-8")
     if answer:
         approvals.record(root, apr, answer)
     return apr

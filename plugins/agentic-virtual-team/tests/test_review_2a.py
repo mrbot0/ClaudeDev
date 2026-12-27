@@ -204,7 +204,9 @@ Testo.
     assert check(apr, line + "-altro") == (1, "APPROVAL_MISMATCH")
     assert check(apr, "git push") == (1, "APPROVAL_MISMATCH")
     assert check(apr, " ") == (2, "ARGS_INVALID")
-    phase = approvals.create(project_root, "rilascio", "approval", path)
+    phase = approvals.create(project_root, "rilascio", "action", path)
+    entry = project_root / f".team-memory/stato/approvazioni/{phase}.md"  # scritta a mano come `approval`
+    entry.write_text(entry.read_text("utf-8").replace("kind: action", "kind: approval"), encoding="utf-8")
     approvals.record(project_root, phase, "approve")
     assert check(phase) == (1, "APPROVAL_NOT_FOUND")  # il sì a una fase non autorizza un push
 

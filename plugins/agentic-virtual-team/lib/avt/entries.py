@@ -9,7 +9,7 @@ from avt.clock import iso, parse_iso
 from avt.errors import AvtError
 from avt.ids import ID_PATTERN
 from avt.locking import atomic_write_text
-from avt.options import MAX_NODES, count_nodes, parse
+from avt.options import MAX_NODES, PARSE_ERRORS, count_nodes, parse
 from avt.paths import AREAS, GENERAL_AREAS, area_path
 from avt.result import Detail
 from avt.text import clip
@@ -58,11 +58,11 @@ def read_entry(path: Path) -> tuple[dict, str]:
     head, body = parts
     try:
         meta = parse(head)  # come `safe_load`, con un tetto alle chiavi di fusione
-    except yaml.YAMLError as exc:
-        raise AvtError("SCHEMA_INVALID", f"Frontmatter YAML non valido: {path} ({exc})") from None
     except RecursionError:
         raise AvtError("SCHEMA_INVALID",
                        f"Frontmatter YAML annidato troppo in profondità: {path}") from None
+    except PARSE_ERRORS as exc:  # anche un valore impossibile, come la data 2026-02-30
+        raise AvtError("SCHEMA_INVALID", f"Frontmatter YAML non valido: {path} ({exc})") from None
     if meta is None:
         meta = {}
     if not isinstance(meta, dict):

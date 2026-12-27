@@ -106,10 +106,11 @@ def check(root: Path, phase_id: str, wave: str | None) -> tuple[list[Detail], di
     out.extend(Detail("CONDITION_RUNTIME", "warning",
                       f"{a}: condizione da valutare a runtime (fatto non fornito)", a)
                for a in runtime)
-    if wave and not any(d.severity == "error" for d in out):
+    if not any(d.severity == "error" for d in out):
         from . import oversight  # qui e non in testa: oversight usa questo modulo
-        if oversight.audit_missing(root, wave, since):
+        scope = wave or phase_id
+        if oversight.audit_missing(root, scope, since):
             out.append(Detail("AUDIT_MISSING", "warning",
-                              f"Manca l'audit di {wave} di questa esecuzione: avvia OversightMonitor",
-                              wave))
+                              f"Manca l'audit di {scope} di questa esecuzione: avvia OversightMonitor",
+                              scope))
     return out, {"gate": gate, "required": required, "done": done, "runtime": runtime}

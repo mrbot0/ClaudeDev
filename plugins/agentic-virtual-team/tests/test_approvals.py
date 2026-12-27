@@ -164,3 +164,54 @@ Testo
         require_approved(project_root, later, answer="approve")
     assert err.value.code == "APPROVAL_NEGATIVE"
     require_approved(project_root, yes, answer="approve")
+
+
+# ---------------------------------------------------------------- il tipo dice che cosa vale il sì
+def _asking(line):
+    return APPROVAL_MSG.replace("question: Approvi l'architettura B?",
+                                f"question: |-\n  Procedo?\n    {line}  \n  Grazie")
+
+
+def _action_lines():
+    from avt import dast, depupdate, oversight, threats
+    row = dict.fromkeys(("Elementi", "Categorie", "Minaccia", "P", "I"), "x")
+    out = [dast.approval_line("full", "https://s.example.com"), "budget run: 5000000",
+           threats.acceptance_line("M-06", row), "git push: h/a/b ramo 0a1b",
+           "pr merge: h/a/b #12 squash 0a1b"]
+    out += [depupdate.approval_line(eco, "web", "@a/b", "1.4.0", "2.0.0") for eco in depupdate._NAMES]
+    return out + [oversight.resume_line(code) for code in oversight.HALT_CODES]
+
+
+def test_an_approval_does_not_carry_an_action(project_root, tmp_path):
+    for line in _action_lines():
+        for phase in ("requisiti", "rilascio"):
+            with pytest.raises(AvtError, match="action") as e:
+                create(project_root, phase, "approval", _msg(tmp_path, _asking(line)))
+            assert (e.value.code, e.value.status) == ("SCHEMA_INVALID", "fail"), line
+        create(project_root, "requisiti", "action", _msg(tmp_path, _asking(line)))
+    create(project_root, "requisiti", "approval", _msg(tmp_path, _asking("Il budget run: 5 resta")))
+
+
+@pytest.mark.parametrize("phase,allowed", [
+    ("rilascio", True), ("rilascio-produzione", True), ("accettazione", False)])
+def test_deploy_line_only_in_a_release_approval(project_root, tmp_path, phase, allowed):
+    message = _msg(tmp_path, _asking("deploy production: 1.4.0"))
+    if allowed:
+        create(project_root, phase, "approval", message)
+    else:
+        with pytest.raises(AvtError) as e:
+            create(project_root, phase, "approval", message)
+        assert e.value.code == "SCHEMA_INVALID"
+
+
+def test_a_handwritten_approval_authorises_no_action(project_root, tmp_path):
+    from avt.approvals import missing_lines
+    line = "zap full: https://s.example.com"
+    text = _asking(line).replace("id: A,", "id: approve,")
+    apr = create(project_root, "rilascio", "action", _msg(tmp_path, text))
+    record(project_root, apr, "approve")
+    path = area_path(project_root, "approvazioni") / f"{apr}.md"
+    path.write_text(path.read_text("utf-8").replace("kind: action", "kind: approval"), encoding="utf-8")
+    with pytest.raises(AvtError) as e:
+        missing_lines(project_root, apr, [line])
+    assert e.value.code == "APPROVAL_NOT_FOUND"

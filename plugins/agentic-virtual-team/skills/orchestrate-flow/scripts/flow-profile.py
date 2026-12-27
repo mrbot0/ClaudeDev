@@ -53,6 +53,8 @@ def _fact(args) -> Result:
 
 
 def handler(args) -> Result:
+    if args.restart is not None and (not args.record or args.flow in ("init", "fact")):
+        raise AvtError("ARGS_INVALID", "--restart vale solo con <flusso> --record.")
     if args.flow == "fact":
         return _fact(args)
     if args.by or args.change is not None:
@@ -62,12 +64,17 @@ def handler(args) -> Result:
     facts = _parse_facts(args.fact)
     root = paths.project_root(args.root)
     resolved = flows.resolve(root, args.flow, facts)
-    recorded = None
+    recorded, details = None, []
     if args.record:
-        recorded = str(flows.record(root, args.flow, facts, resolved))
+        recorded = str(flows.record(root, args.flow, facts, resolved, args.restart))
+        previous = flows.load_recorded(root)["previous"]
+        if previous and previous[-1]["open"]:
+            details = [Detail("FLOW_RESTARTED", "warning", f"{previous[-1]['flow'] or 'Flusso'} "
+                              f"abbandonato, dillo all'utente. Restava aperto: "
+                              f"{'; '.join(previous[-1]['open'])}", "flusso.json")]
     summary = (f"Flusso {args.flow}: {len(resolved['phases'])} fasi, "
                f"{len(resolved['skipped'])} passi saltati")
-    return Result(TOOL, VERSION, Status.PASS, summary, [],
+    return Result(TOOL, VERSION, Status.PASS, summary, details,
                   extra={"flow": resolved, "recorded": recorded})
 
 
@@ -77,6 +84,8 @@ def main() -> int:
     parser.add_argument("flow", metavar="init|fact|flusso")
     parser.add_argument("--fact", action="append", default=[], metavar="nome=valore")
     parser.add_argument("--record", action="store_true")
+    parser.add_argument("--restart", metavar="motivo",
+                        help="con --record: abbandona un'esecuzione con lavori in coda o approvazioni aperte")
     parser.add_argument("--by", metavar="Agente", help="con fact: chi stabilisce il fatto")
     parser.add_argument("--change", metavar="motivo", help="con fact: cambia un valore già registrato")
     return run_cli(TOOL, VERSION, parser, handler)

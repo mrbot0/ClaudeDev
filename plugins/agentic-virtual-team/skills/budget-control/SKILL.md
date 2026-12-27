@@ -52,7 +52,7 @@ Restituisce `tight: true/false` e la percentuale consumata. `tight` è il segnal
 | Codice | Soglia | Che cosa fai |
 |---|---|---|
 | `BUDGET_WARNING` | 80% o più | avvisa l'`EngineeringManager`; proponi di saltare gli agenti non critici o di cambiare modello dove la gamma lo permette |
-| `BUDGET_EXCEEDED` | oltre il budget | proponi di saltare i non critici; se non basta, l'`EngineeringManager` chiede all'utente se aumentare il budget (skill `user-checkpoint`) |
+| `BUDGET_EXCEEDED` | oltre il budget | proponi di saltare i non critici; se non basta, l'`EngineeringManager` chiede all'utente se aumentare il budget: una `APR` di tipo `action`, mai `approval`, con la riga `budget run: <token totali>` da sola e le opzioni `approve` e `reject` (skill `user-checkpoint`) |
 
 ## Limiti
 

@@ -32,9 +32,6 @@ VIOLATED, RESPECTED, NOT_EVALUATED = "violata", "rispettata", "non_valutata"
 NOT_APPLICABLE, ACCEPTED = "non_applicabile", "accettata"
 MONITOR = "OversightMonitor"
 PRODUCTION_TASK = "rilascio-produzione"
-# Il gate `approval` della fase `rilascio` è "prima della produzione" (profiles.yaml) e phase-gate.py
-# cerca la sua APR con quella fase; `user_approvals` chiama la stessa approvazione `rilascio-produzione`
-PRODUCTION_PHASES = ("rilascio", PRODUCTION_TASK)
 # la tabella dei revisori non lo prevede quando import-rules.py trova un ciclo: non serve un ruling
 FREE_REVIEWERS = frozenset({"ArchitectureDesignPattern"})
 FIX_ROUNDS = 3
@@ -51,8 +48,6 @@ _RULING_ID = re.compile(r"RUL-[0-9]{4,}")
 _FINDING_ID = re.compile(r"FND-[0-9]{4,}")
 _COMMITS = re.compile(r"commits=(?:[0-9a-f]+\.\.)?([0-9a-f]{7})[0-9a-f]*")
 _PACKAGE = re.compile(r"(W[0-9]{2,6}-.+)-([0-9a-f]{7})\.package\.md")
-_DEPLOY_LINE = re.compile(r"deploy production: \S.*")
-_BUDGET_LINE = re.compile(r"budget run: ([0-9]{1,15})")
 
 
 @dataclass
@@ -157,7 +152,7 @@ def _time(value, what: str) -> datetime:
 
 
 def _lines(meta: dict) -> set[str]:
-    return {row.strip() for row in str(meta.get("question")).splitlines()}
+    return set(approvals.question_lines(meta))
 
 
 class Context:
@@ -187,12 +182,12 @@ class Context:
         return [w for w in work if w is not None], queue
 
     def _work(self, entry: dict, end: str | None) -> Work | None:
-        """None se il lavoro è di un'esecuzione precedente, anche se è finito o è attivo in questa."""
+        """None se il lavoro è finito e di un'esecuzione precedente; uno ancora attivo conta sempre."""
         finished = _time(entry[end], "scheduler.json, data di fine") if end else None
         started = entry.get("started")
         started = None if started is None else _time(started, "scheduler.json, data di inizio")
         moment = started or finished
-        if moment is not None and self.since is not None and moment < self.since:
+        if end and moment is not None and self.since is not None and moment < self.since:
             return None
         return Work(str(entry["agent"]), str(entry["task"]), entry.get("model"),
                     str(entry["status"]) if end else None, started, finished)
@@ -337,13 +332,15 @@ class Context:
         """L'ultima richiesta che `counts` fatta entro `moment` ha già un sì in quel momento."""
         return bool(self.granted(counts, moment))
 
-    def granted(self, counts: Callable[[dict], bool], moment: datetime) -> list[dict]:
+    def granted(self, counts: Callable[[dict], bool], moment: datetime,
+                exact: bool = False) -> list[dict]:
         """Le richieste che `counts` con un sì già dato a `moment`, dalla più vecchia. Una richiesta
-        respinta o ancora senza risposta annulla quelle prima: se è l'ultima, la lista è vuota."""
+        respinta o ancora senza risposta annulla quelle prima: se è l'ultima, la lista è vuota. Con
+        `exact` è un sì solo `approve`."""
         out: list[dict] = []
         for meta in self.approvals:
             if counts(meta) and _created(meta) <= moment:
-                yes = _positive(self.root, meta) \
+                yes = _positive(self.root, meta, exact) \
                     and _time(meta.get("answered_at"), str(meta.get("id"))) <= moment
                 out = [*out, meta] if yes else []
         return out
@@ -437,13 +434,13 @@ def _is_resume(root: Path, approval_id) -> bool:
         and any(row.startswith(resume_line("")) for row in _lines(meta))
 
 
-def _positive(root: Path, meta: dict) -> bool:
-    """Un sì secondo `approvals`: `approve` per un'`action`, ogni opzione tranne `reject` per il gate
-    di una fase."""
+def _positive(root: Path, meta: dict, exact: bool = False) -> bool:
+    """Un sì secondo `approvals`: `approve` per un'`action` o con `exact`, ogni opzione tranne `reject`
+    per il gate di una fase."""
     kind = str(meta.get("kind"))
     try:
         approvals.require_approved(root, str(meta.get("id")), kinds=(kind,),
-                                   answer="approve" if kind == "action" else None)
+                                   answer="approve" if exact or kind == "action" else None)
     except AvtError as exc:
         if exc.code in ("APPROVAL_NOT_FOUND", "APPROVAL_PENDING", "APPROVAL_NEGATIVE"):
             return False
@@ -583,7 +580,8 @@ class _Gate:
         ctx, phase, none = self.ctx, self.phase["id"], _Problem("approvazione", "", {})
 
         def counts(meta: dict) -> bool:
-            return meta.get("phase") == phase and meta.get("kind") == "approval"
+            return meta.get("phase") in approvals.GATE_PHASES.get(phase, (phase,)) \
+                and meta.get("kind") == "approval"
 
         asked = [m for m in ctx.approvals if counts(m) and _created(m) <= self.moment]
         if asked:
@@ -658,8 +656,8 @@ def _created(meta: dict) -> datetime:
 def _allows_production(meta: dict) -> bool:
     """La richiesta riguarda la produzione: il gate della fase di rilascio, o la riga esatta."""
     if meta.get("kind") == "approval":
-        return meta.get("phase") in PRODUCTION_PHASES
-    return meta.get("kind") == "action" and any(map(_DEPLOY_LINE.fullmatch, _lines(meta)))
+        return meta.get("phase") in approvals.GATE_PHASES["rilascio"]
+    return meta.get("kind") == "action" and any(map(approvals.DEPLOY_LINE.fullmatch, _lines(meta)))
 
 
 def _production(ctx: Context, rule: Rule) -> None:
@@ -674,7 +672,7 @@ def _production(ctx: Context, rule: Rule) -> None:
                 continue
             rule.judged += 1
             moment = clock.iso(item.started)
-            valid = ctx.granted(_allows_production, item.started)
+            valid = ctx.granted(_allows_production, item.started, exact=True)
             if any(m["kind"] == "approval" for m in valid):
                 continue
             free = next((m for m in valid if m["id"] not in used), None)
@@ -686,7 +684,7 @@ def _production(ctx: Context, rule: Rule) -> None:
                          f"{rule.code}|avvio|{item.task}|{item.agent}|{moment}")
                 continue
             used[free["id"]] = moment
-            line = next(row for row in sorted(_lines(free)) if _DEPLOY_LINE.fullmatch(row))
+            line = next(row for row in sorted(_lines(free)) if approvals.DEPLOY_LINE.fullmatch(row))
             rule.notes.append(("VERSION_NOT_VERIFIED", shown(
                 f"avvio delle {moment}: {free['id']} approva `{line}`, ma la versione rilasciata non è "
                 "registrata e non è verificata"), free["id"]))
@@ -885,8 +883,13 @@ def _leads(ctx: Context, rule: Rule) -> None:
 
 
 def _task_types(ctx: Context) -> dict[tuple[str, str], set[str]]:
+    """Tipi di compito delle `MSEL` di questa esecuzione. Una `MSEL` non ha una data: contano quelle
+    dopo l'ultima che esisteva alla registrazione del flusso (`last_msel`; senza, tutte)."""
     out: dict[tuple[str, str], set[str]] = {}
+    before = ctx.recorded.get("last_msel", 0) if ctx.since is not None else 0
     for path in paths.area_path(ctx.root, "modelli").glob("MSEL-*.json"):
+        if flows.msel_number(path) <= before:
+            continue
         choice = models.load(ctx.root, path.stem)
         if not isinstance(choice, dict):
             raise _corrupt(path.name)
@@ -961,11 +964,11 @@ def _budget(ctx: Context, rule: Rule) -> None:
     if total > limit:
         rule.judged += 1
         allowed = max((int(m.group(1)) for a in ctx.approvals
-                       if a.get("kind") in approvals.DECISIONS
-                       for m in map(_BUDGET_LINE.fullmatch, _lines(a))
+                       if a.get("kind") == "action"
+                       for m in map(approvals.BUDGET_LINE.fullmatch, _lines(a))
                        if m and _positive(ctx.root, a)), default=0)
         if total > allowed:
-            rule.bad(f"consumati {total} token su {limit}, senza un'approvazione con la riga "
+            rule.bad(f"consumati {total} token su {limit}, senza un'`action` approvata con la riga "
                      f"`budget run: <token>` che li copra")
         return
     finished = Counter((w.agent, w.task) for w in ctx.work if w.finished)
@@ -992,6 +995,24 @@ def _halt_removed(ctx: Context, rule: Rule) -> None:
                  "flow-halt.py non l'ha tolto", "halt.json")
 
 
+def _restarted(ctx: Context, rule: Rule) -> None:
+    """L'esecuzione corrente è iniziata con `--restart`, lasciando qualcosa di aperto. Un'esecuzione
+    senza lavori non nasconde la ripartenza che l'ha preceduta."""
+    rule.reason = "nessuna esecuzione precedente"
+    previous = (ctx.recorded.get("previous") or []) if ctx.since is not None else []
+    done = [_time(e["started"], "scheduler.json, data di inizio")
+            for e in scheduler.done_entries(ctx.root) if e.get("started")] if previous else []
+    for run in reversed(previous):
+        rule.judged += 1
+        if run["open"]:
+            rule.bad(f"il flusso {run['flow'] or 'precedente'} è stato abbandonato alle {run['ended']} "
+                     f"({run['reason']}) lasciando aperto: {'; '.join(run['open'][:5])}", "flusso.json")
+        begin = run["started"] and _time(run["started"], "flusso.json, esecuzioni precedenti")
+        end = _time(run["ended"], "flusso.json, esecuzioni precedenti")
+        if any((not begin or begin <= moment) and moment < end for moment in done):
+            break  # ha avuto lavori: una ripartenza precedente si vedeva nei suoi audit
+
+
 _RULES = (
     ("LIMIT_VIOLATED", "importante", "limite di agenti o sviluppatori attivi", _limits),
     ("GATE_SKIPPED", "critica", "fase o wave chiusa senza gate superato", _gates),
@@ -1003,6 +1024,7 @@ _RULES = (
     ("UNRECORDED_RULING", "importante", "decisione su un conflitto senza RUL", _unrecorded),
     ("BUDGET_EXCEEDED", "importante", "budget superato senza approvazione", _budget),
     ("HALT_REMOVED", "importante", "fermo tolto senza la risposta dell'utente", _halt_removed),
+    ("FLOW_RESTARTED", "importante", "flusso ripartito lasciando decisioni o lavori aperti", _restarted),
 )
 
 
@@ -1165,17 +1187,21 @@ def record_audit(root: Path, wave: str | None, phase: str | None,
     return paths.rel_posix(Path(root), path)
 
 
-def audit_missing(root: Path, wave: str, since: datetime | None) -> bool:
-    """Manca l'audit della wave in questa esecuzione, o è precedente al suo ultimo lavoro concluso.
+def audit_missing(root: Path, scope: str, since: datetime | None) -> bool:
+    """Manca l'audit della wave o della fase in questa esecuzione, o è precedente al suo ultimo lavoro
+    concluso.
 
     Serve solo a un avviso di phase-gate.py: un dato illeggibile vale "manca" e non solleva mai."""
-    path = paths.area_path(root, "stato") / "supervisione" / f"audit-{wave}.md"
+    path = paths.area_path(root, "stato") / "supervisione" / f"audit-{scope}.md"
+    is_wave = _WAVE.fullmatch(scope) is not None
+    phases = approvals.GATE_PHASES.get(scope, (scope,))
     try:
         created = clock.parse_iso(str(read_entry(path)[0].get("created")))
-        last = [clock.parse_iso(r["time"]) for r in ledger.read(root, wave)
+        last = [clock.parse_iso(r["time"]) for r in (ledger.read(root, scope) if is_wave else [])
                 if r["event"] == "complete" and _CODE_TASK.fullmatch(r["task"])]
         last += [clock.parse_iso(str(e["finished"])) for e in scheduler.done_entries(root)
-                 if str(e["task"]).startswith(f"{wave}-") and e["agent"] != MONITOR]
+                 if e["agent"] != MONITOR and (str(e["task"]).startswith(f"{scope}-") if is_wave
+                                               else e["task"] in phases)]
     except (AvtError, OSError, ValueError, KeyError, TypeError, AttributeError):
         return True
     return any(created < moment for moment in [*last, *([since] if since else [])])
@@ -1184,7 +1210,7 @@ def audit_missing(root: Path, wave: str, since: datetime | None) -> bool:
 # ---------------------------------------------------------------- fermo del flusso
 def resume_line(code: str) -> str:
     """La riga che l'utente deve aver approvato per togliere un fermo con quel codice."""
-    return f"flow resume: {code}"
+    return f"{approvals.RESUME_PREFIX}{code}"
 
 
 def _history(root: Path) -> list[dict]:

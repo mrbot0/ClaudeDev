@@ -1,6 +1,7 @@
 """Approvazioni e notifiche (`APR`) in stato/approvazioni/, formato 3.10 del file 00."""
 
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -10,11 +11,23 @@ from avt.errors import AvtError
 from avt.ids import ID_PATTERN, next_id
 from avt.locking import file_lock
 from avt.paths import area_path
+from avt.text import clip
 
 PHASES = ("contesto", "requisiti", "architettura", "piano", "sviluppo",
           "revisione", "accettazione", "rilascio", "rilascio-produzione", "business")
 REJECT = "reject"  # `id` dell'opzione di rifiuto, obbligatoria in ogni approvazione
 DECISIONS = ("approval", "action")  # `action`: il sì a una sola azione, non chiude la fase
+# le `approval` che contano per il gate di una fase, se non sono solo le sue
+GATE_PHASES = {"rilascio": ("rilascio", "rilascio-produzione")}
+# Righe di una domanda che autorizzano un'azione: valgono solo in un'`action`. `deploy production:` sta
+# anche nell'`approval` del rilascio, che è il sì alla produzione.
+BUDGET_LINE = re.compile(r"budget run: ([0-9]{1,15})")
+DEPLOY_LINE = re.compile(r"deploy production: \S.*")
+RESUME_PREFIX = "flow resume: "
+_ACTION_LINE = re.compile(
+    r"(?:budget run|flow resume|accept risk|deploy production|zap [a-z]+|git push"
+    r"|pr (?:create|comment|review|label|merge)): *\S.*"
+    r"|(?:npm|python|cargo|go): \S+ \S+ -> \S.*", re.IGNORECASE)  # aggiornamento major di deps-update.py
 _PLACEHOLDER_ID = "APR-0000"
 
 
@@ -46,6 +59,20 @@ def _check_options(meta: dict) -> None:
         raise _fail("SCHEMA_INVALID", f"Campo 'recommendation': deve essere uno tra {ids}")
 
 
+def question_lines(meta: dict) -> list[str]:
+    """Le righe della domanda, senza spazi ai lati."""
+    return [row.strip() for row in str(meta.get("question") or "").splitlines()]
+
+
+def _check_kind(meta: dict) -> None:
+    """Un'`approval` chiude solo la sua fase: il sì a un'azione si chiede con un'`action`."""
+    release = meta["phase"] in GATE_PHASES["rilascio"]
+    for line in question_lines(meta):
+        if _ACTION_LINE.fullmatch(line) and not (release and DEPLOY_LINE.fullmatch(line)):
+            raise _fail("SCHEMA_INVALID", f"Campo 'kind': la riga `{clip(line)}` autorizza un'azione e "
+                        "un'`approval` chiude solo la sua fase: serve una voce a parte, `--kind action`")
+
+
 def _read(path: Path) -> tuple[dict, str]:
     try:
         return read_entry(path)
@@ -75,6 +102,8 @@ def create(root: Path, phase: str, kind: str, message_file: Path,
         raise _fail("SCHEMA_INVALID", "; ".join(d.message for d in problems))
     if kind in DECISIONS or meta["options"] is not None:
         _check_options(meta)
+    if kind == "approval":
+        _check_kind(meta)
     apr_id = next_id("APR", root)
     meta["id"] = apr_id
     write_entry(area_path(root, "approvazioni", create=True) / f"{apr_id}.md", meta, body)
@@ -154,12 +183,11 @@ def require_approved(root: Path, approval_id: str, *, answer: str | None = None,
 
 
 def missing_lines(root: Path, approval_id: str, lines: list[str],
-                  kinds: tuple[str, ...] = DECISIONS) -> list[str]:
+                  kinds: tuple[str, ...] = ("action",)) -> list[str]:
     """Le `lines` che la domanda di `approval_id` non contiene, ognuna da sola e identica: un sì vale
     solo per l'azione scritta nella domanda. Solleva se la risposta non è `approve`."""
     require_approved(root, approval_id, answer="approve", kinds=kinds)
-    question = str(_read(_path(root, approval_id))[0].get("question") or "")
-    approved = {row.strip() for row in question.splitlines()}
+    approved = set(question_lines(_read(_path(root, approval_id))[0]))
     missing = [line for line in lines if line not in approved]
     if not missing:
         require_fresh(root, approval_id)
@@ -201,10 +229,12 @@ def require_fresh(root: Path, approval_id: str) -> None:
 
 def latest(root: Path, phase: str, kind: str = "approval",
            since: datetime | None = None) -> dict | None:
-    """L'`APR` della fase e del tipo con ID più alto (frontmatter), oppure None.
+    """L'`APR` della fase e del tipo con ID più alto (frontmatter), oppure None. Per `rilascio`
+    contano anche quelle di `rilascio-produzione`: sono lo stesso gate.
 
     Con `since` contano solo le `APR` con `created` non precedente (esecuzione corrente).
     """
-    found = [m for m in _all(root) if m.get("phase") == phase and m.get("kind") == kind
+    phases = GATE_PHASES.get(phase, (phase,))
+    found = [m for m in _all(root) if m.get("phase") in phases and m.get("kind") == kind
              and clock.at_or_after(m.get("created"), since)]
     return max(found, key=lambda m: str(m.get("id")), default=None)

@@ -406,8 +406,11 @@ def test_work_of_an_interrupted_run_does_not_count(team):  # I1
     team.begin("BackendEngineer", "W01-T01", "implement_from_plan")
     team.begin("FrontendEngineer", "W01-T02", "implement_from_plan")
     team.tick(60)
+    assert team.run("flow", "fix", "--record")["details"][0]["code"] == "FLOW_OPEN"
+    team.end("BackendEngineer", "W01-T01", "error")
+    team.end("FrontendEngineer", "W01-T02", "error")
+    team.tick()
     team.flow("fix")
-    team.end("BackendEngineer", "W01-T01", "error")  # finito ora, ma partito nell'altra esecuzione
     team.job("contesto", "ContextKnowledge", kind="summarize")
     team.job("W01-rca", "DebuggingRCA", kind="debug")
     out, rules = team.audit("W01")
@@ -731,3 +734,25 @@ def test_every_agent_has_its_own_fact(team):
     facts = team.ok("halt", "status")["facts"]
     for agent in ("ContextKnowledge", "RequirementsElicitation", "RequirementsQuality"):
         assert sum(agent in fact for fact in facts) == 1
+
+
+# ---------------------------------------------------------------- ripartenza forzata
+def test_a_forced_restart_stays_visible(team):
+    team.flow("feature", "--fact", "architecture_changed=true")
+    team.job("contesto", "ContextKnowledge", kind="summarize")
+    assert team.audit(phase="contesto")[1]["FLOW_RESTARTED"] == "non_applicabile"
+    team.ask("architettura", "approval", "Approvi?", "reject")
+    team.flow("feature", "--fact", "architecture_changed=false", "--restart", "si cambia strada")
+
+    def restarted():
+        out, rules = team.audit(phase="contesto")
+        return out["status"], out["halt_codes"], rules["FLOW_RESTARTED"]
+
+    assert restarted() == ("fail", [], "violata")
+    message = team.messages("FLOW_RESTARTED", phase="contesto")[0]
+    assert "APR-0001" in message and "si cambia strada" in message
+    team.flow("feature")  # registrare di nuovo, senza aver lavorato, non lo nasconde
+    assert restarted() == ("fail", [], "violata")
+    team.job("contesto", "ContextKnowledge", kind="summarize")
+    team.flow("feature")
+    assert restarted()[2] == "rispettata"

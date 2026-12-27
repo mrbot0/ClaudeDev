@@ -316,13 +316,23 @@ def test_ruling(root, monkeypatch):
 
 @pytest.mark.parametrize("kind,answer,expected", [
     ("action", "approve", "rispettata"), ("action", "wait", "violata"),
-    ("approval", "wait", "rispettata")])  # nel gate di una fase approva ogni opzione tranne `reject`
-def test_an_action_needs_the_exact_yes(root, monkeypatch, tmp_path, kind, answer, expected):
+    ("approval", "approve", "rispettata"), ("approval", "wait", "violata")])
+def test_production_needs_the_exact_yes(root, monkeypatch, tmp_path, kind, answer, expected):
     approval(root, monkeypatch, tmp_path, "rilascio", 1, 2, answer, kind,
-             "Pubblico?\ndeploy production: 1.4.0\nbudget run: 9999999999")
+             "Pubblico?\ndeploy production: 1.4.0")
     ran(root, "DeploymentOrchestrator", "rilascio-produzione", 20, 30)
-    monkeypatch.setattr(oversight.budget, "status", lambda _: {"total": 200, "budget": 100})
     assert outcome(root, "PROD_WITHOUT_APPROVAL") == expected
+
+
+@pytest.mark.parametrize("kind,answer,expected", [
+    ("action", "approve", "rispettata"), ("action", "wait", "violata"),
+    ("approval", "approve", "violata")])  # scritta a mano: il sì a una fase non alza il budget
+def test_budget_needs_an_action(root, monkeypatch, tmp_path, kind, answer, expected):
+    apr = approval(root, monkeypatch, tmp_path, "rilascio", 1, 2, answer, "action",
+                   "Aumento?\nbudget run: 1000")
+    path = tm(root, "stato", "approvazioni", f"{apr}.md")
+    path.write_text(path.read_text("utf-8").replace("kind: action", f"kind: {kind}"), encoding="utf-8")
+    monkeypatch.setattr(oversight.budget, "status", lambda _: {"total": 200, "budget": 100})
     assert outcome(root, "BUDGET_EXCEEDED") == expected
 
 
@@ -515,7 +525,7 @@ def test_clear_needs_a_real_answer(repo, monkeypatch, tmp_path):
                        question=f"?\n{line}")
     refused(repo, waiting, "APPROVAL_PENDING")
     refused(repo, halt_apr(repo, monkeypatch, tmp_path, 6, line, "reject"), "APPROVAL_NEGATIVE")
-    refused(repo, halt_apr(repo, monkeypatch, tmp_path, 6, line, kind="approval"),
+    refused(repo, halt_apr(repo, monkeypatch, tmp_path, 6, "Approvi la fase?", kind="approval"),
             "APPROVAL_NOT_FOUND")
     refused(repo, halt_apr(repo, monkeypatch, tmp_path, 6, f"non {line}"), "APPROVAL_MISMATCH")
     good = halt_apr(repo, monkeypatch, tmp_path, 7, line)
@@ -625,3 +635,25 @@ def test_cost_is_linear(root):
     oversight.audit(root, wave="W10")
     oversight.anomalies(root, None)
     assert time.perf_counter() - begin < 10
+
+
+def test_task_types_of_an_earlier_run_do_not_count(root, monkeypatch):
+    flow(root)
+    msel(root, 1, "TechnologyAdvisor", "architettura", "design")
+    monkeypatch.setenv("AVT_NOW", at(5))
+    flow(root, "feature")
+    msel(root, 2, "TechnologyAdvisor", "architettura", "classify")
+    ran(root, "TechnologyAdvisor", "architettura", 6, 7, model="haiku")
+    assert outcome(root, "MODEL_OUT_OF_RANGE", phase="architettura") == "rispettata"
+    msel(root, 3, "TechnologyAdvisor", "architettura", "design")
+    assert outcome(root, "MODEL_OUT_OF_RANGE", phase="architettura") == "non_valutata"
+
+
+def test_active_work_always_counts(root, monkeypatch):
+    ran(root, "DeploymentOrchestrator", "rilascio-produzione", 0, None)
+    ran(root, "DeliveryLead", "rilascio", 0, 1)
+    monkeypatch.setenv("AVT_NOW", at(5))
+    path = tm(root, "stato", "flusso.json")  # scritto da una versione che non controllava
+    path.write_text(json.dumps({"flow": "new-project", "recorded": at(5), "facts": {}, "resolved":
+                                flows.resolve(root, "new-project", {})}), encoding="utf-8")
+    assert outcome(root, "PROD_WITHOUT_APPROVAL") == "violata"

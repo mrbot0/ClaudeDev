@@ -34,8 +34,9 @@ def _apr(root, tmp_path, phase, answer=None):
 
 
 def _codes(root, phase, wave=None):
+    """I dettagli del gate, senza l'avviso sull'audit che ha i suoi test."""
     details, _ = phasegate.check(root, phase, wave)
-    return [(d.code, d.where) for d in details]
+    return [(d.code, d.where) for d in details if d.code != "AUDIT_MISSING"]
 
 
 def test_context_phase_passes(project_root):
@@ -43,7 +44,7 @@ def test_context_phase_passes(project_root):
     _all_done(project_root, ["ContextKnowledge", "DocumentIngestion", "DocumentSynthesis"],
               "contesto")
     details, extra = phasegate.check(project_root, "contesto", None)
-    assert details == []
+    assert [d.code for d in details] == ["AUDIT_MISSING"]
     assert extra["gate"] == "none" and extra["runtime"] == []
     assert extra["required"] == ["ContextKnowledge", "DocumentIngestion", "DocumentSynthesis"]
     assert extra["done"] == extra["required"]
@@ -91,7 +92,7 @@ def test_gate_when(project_root):
     _record(project_root, "feature", {"architecture_changed": "false"})
     _all_done(project_root, ["ArchitectureLead", "ArchitectureModeling"], "architettura")
     details, extra = phasegate.check(project_root, "architettura", None)
-    assert details == [] and extra["gate"] == "none"
+    assert [d.code for d in details] == ["AUDIT_MISSING"] and extra["gate"] == "none"
     _record(project_root, "feature")
     details, extra = phasegate.check(project_root, "architettura", None)
     assert [d.code for d in details] == ["APPROVAL_PENDING"] and extra["gate"] == "approval"
@@ -230,7 +231,8 @@ def test_a_fact_never_hides_an_approval(project_root, tmp_path, answer, expected
     _all_done(project_root, ["ArchitectureLead", "ArchitectureModeling"], "architettura")
     _apr(project_root, tmp_path, "architettura", answer)
     details, extra = phasegate.check(project_root, "architettura", None)
-    assert [d.code for d in details] == expected and extra["gate"] == "approval"
+    codes = [d.code for d in details if d.code != "AUDIT_MISSING"]
+    assert codes == expected and extra["gate"] == "approval"
 
 
 def test_a_refusal_counts_where_the_flow_has_no_gate(project_root, tmp_path):
@@ -239,3 +241,36 @@ def test_a_refusal_counts_where_the_flow_has_no_gate(project_root, tmp_path):
     assert _codes(project_root, "piano") == []
     apr = _apr(project_root, tmp_path, "piano", "reject")
     assert _codes(project_root, "piano") == [("APPROVAL_NEGATIVE", apr)]
+
+
+def test_a_phase_without_its_audit_is_reported(project_root, monkeypatch):
+    from avt import oversight
+    _record(project_root, "feature")
+    monkeypatch.setenv("AVT_NOW", "2026-10-20T10:00:00+02:00")
+    assert "AUDIT_MISSING" not in [c.code for c in phasegate.check(project_root, "contesto", None)[0]]
+    _done(project_root, "ContextKnowledge", "contesto")
+
+    def missing():
+        return [(d.severity, d.where) for d in phasegate.check(project_root, "contesto", None)[0]
+                if d.code == "AUDIT_MISSING"]
+
+    assert missing() == [("warning", "contesto")]
+    oversight.record_audit(project_root, None, "contesto")
+    assert missing() == []
+    _done_at(project_root, "OversightMonitor", "contesto", LATER)
+    assert missing() == []
+    _done_at(project_root, "ContextKnowledge", "contesto", LATER)
+    assert missing() == [("warning", "contesto")]
+
+
+@pytest.mark.parametrize("answers,expected", [
+    ([("rilascio", "A"), ("rilascio-produzione", "reject")], "APPROVAL_NEGATIVE"),
+    ([("rilascio", "A"), ("rilascio-produzione", None)], "APPROVAL_PENDING"),
+    ([("rilascio", "reject"), ("rilascio-produzione", "A")], None),
+    ([("rilascio-produzione", "reject"), ("rilascio", "A")], None)])
+def test_release_gate_counts_the_production_approval(project_root, tmp_path, answers, expected):
+    _record(project_root, "new-project")
+    for phase, answer in answers:
+        _apr(project_root, tmp_path, phase, answer)
+    found = [c for c, _ in _codes(project_root, "rilascio") if c.startswith("APPROVAL")]
+    assert found == ([expected] if expected else [])

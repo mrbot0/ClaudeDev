@@ -308,3 +308,115 @@ def test_fact_cannot_remove_an_approval(project_root, cfg, run_script):
         code, out = run_script(SCRIPT, "fact", "--fact", "architecture_changed=false", *extra)
         assert code == 1 and out["details"][0]["code"] == "FACT_CONFLICT"
     assert "approvazione" in out["summary"] and _flusso(project_root) == before
+
+
+# ---------------------------------------------------------------- una nuova esecuzione
+def _queue(root, agent="ProductLead", task="requisiti", start=False):
+    from avt import scheduler
+    scheduler.enqueue(root, agent, task, "design", 1)
+    if start:
+        scheduler.start(root, agent, task)
+
+
+def _ask(root, tmp_path, phase, answer, kind="approval"):
+    from avt import approvals
+    message = tmp_path / "m.md"
+    message.write_text("---\nquestion: ok?\noptions:\n  - {id: ok, label: a, consequences: b}\n"
+                       "  - {id: reject, label: a, consequences: b}\nrecommendation: ok\n---\n",
+                       encoding="utf-8")
+    apr = approvals.create(root, phase, kind, message)
+    if answer:
+        approvals.record(root, apr, answer)
+    return apr
+
+
+def _start(run_script, *extra, minute=30, flow="fix"):
+    return run_script(SCRIPT, flow, "--record", *extra,
+                      env={"AVT_NOW": f"2026-10-17T10:{minute}:00+02:00"})
+
+
+def test_active_work_always_blocks_a_new_run(project_root, cfg, run_script):
+    from avt import scheduler
+    run_script(SCRIPT, "feature", "--record")
+    before = _flusso(project_root)
+    _queue(project_root, start=True)
+    for extra in ([], ["--restart", "lo abbandono"]):
+        code, out = _start(run_script, *extra)
+        assert code == 1 and out["details"][0]["code"] == "FLOW_OPEN"
+        assert "ProductLead su requisiti" in out["summary"] and "done" in out["summary"]
+    assert _flusso(project_root) == before
+    scheduler.done(project_root, "ProductLead", "requisiti", "error")  # un agente che non risponde più
+    assert _start(run_script)[0] == 0
+
+
+def test_a_halt_always_blocks_a_new_run(project_root, cfg, run_script):
+    from avt import oversight, scheduler
+    run_script(SCRIPT, "feature", "--record")
+    _queue(project_root, start=True)
+    oversight.set_halt(project_root, "GATE_SKIPPED", "x")
+    scheduler.done(project_root, "ProductLead", "requisiti", "error")  # si chiude anche a flusso fermo
+    code, out = _start(run_script, "--restart", "x")
+    assert code == 1 and out["details"][0]["code"] == "FLOW_HALTED"
+
+
+@pytest.mark.parametrize("case", ["queue", "rejected", "pending"])
+def test_open_work_needs_a_reason(project_root, cfg, run_script, tmp_path, case):
+    from avt import scheduler
+    run_script(SCRIPT, "feature", "--record")
+    if case == "queue":
+        _queue(project_root)
+    else:
+        _ask(project_root, tmp_path, "requisiti", "reject" if case == "rejected" else None)
+    what = "ProductLead su requisiti" if case == "queue" else "APR-0001"
+    code, out = _start(run_script)
+    assert code == 1 and out["details"][0]["code"] == "FLOW_OPEN"
+    assert what in out["summary"] and "--restart" in out["summary"]
+    assert _start(run_script, "--restart", " ")[0] == 2
+    code, out = _start(run_script, "--restart", "l'utente cambia\nidea")
+    assert code == 0 and [(d["code"], d["severity"]) for d in out["details"]] \
+        == [("FLOW_RESTARTED", "warning")]
+    assert what in out["details"][0]["message"]
+    previous = _flusso(project_root)["previous"]
+    assert [(p["flow"], p["started"][11:16], p["ended"][11:16], p["reason"]) for p in previous] \
+        == [("feature", "10:00", "10:30", "l'utente cambia idea")]
+    assert len(previous[0]["open"]) == 1 and what in previous[0]["open"][0]
+    assert scheduler.status_view(project_root)["queue"] == []  # il vecchio lavoro non riparte da solo
+
+
+def test_what_does_not_hold_a_run_open(project_root, cfg, run_script, tmp_path):
+    run_script(SCRIPT, "new-project", "--record")
+    _ask(project_root, tmp_path, "requisiti", "reject")
+    _ask(project_root, tmp_path, "requisiti", "ok")  # rifatta e approvata
+    _ask(project_root, tmp_path, "requisiti", "reject", "action")
+    _ask(project_root, tmp_path, "rilascio", "reject")
+    _ask(project_root, tmp_path, "rilascio-produzione", "ok")
+    code, out = _start(run_script)
+    assert code == 0 and out["details"] == []
+    previous = _flusso(project_root)["previous"]
+    assert (previous[0]["reason"], previous[0]["open"]) == (None, [])
+    _ask(project_root, tmp_path, "requisiti", "ok")
+    assert _start(run_script, minute=31)[0] == 0
+    assert [p["flow"] for p in _flusso(project_root)["previous"]] == ["new-project", "fix"]
+
+
+def test_history_has_a_limit(project_root, cfg):
+    resolved = flows.resolve(project_root, "fix", {})
+    for _ in range(flows.MAX_PREVIOUS + 3):
+        flows.record(project_root, "fix", {}, resolved)
+    assert len(flows.load_recorded(project_root)["previous"]) == flows.MAX_PREVIOUS
+
+
+def test_an_unreadable_flow_needs_a_reason(project_root, cfg, run_script):
+    path = project_root / ".team-memory/stato/flusso.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{", encoding="utf-8")
+    assert _start(run_script)[1]["details"][0]["code"] == "FLOW_OPEN"
+    assert _start(run_script, "--restart", "file rovinato")[0] == 0
+    assert "illeggibile" in _flusso(project_root)["previous"][0]["open"][0]
+
+
+@pytest.mark.parametrize("args", [["feature", "--restart", "x"], ["init", "--restart", "x"],
+                                  ["fact", "--fact", "architecture_changed=true", "--restart", "x"]])
+def test_restart_goes_with_record(project_root, cfg, run_script, args):
+    code, out = run_script(SCRIPT, *args)
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
