@@ -53,7 +53,7 @@ EOF
 
 ### 3.1 Risorse
 
-- Ogni acquisizione ha un rilascio su **tutti** i percorsi: ritorno anticipato, eccezione, cancellazione. Cerca `open`, socket, connessioni di un pool, lock presi senza `with`/`defer`/`try-with-resources`, file temporanei, ascoltatori e timer mai tolti.
+- Ogni acquisizione ha un rilascio su **tutti** i percorsi: ritorno anticipato, eccezione, cancellazione. Cerca `open`, socket, client HTTP, lock presi senza `with`/`defer`/`try-with-resources`, file temporanei, ascoltatori e timer mai tolti.
 - `defer` dentro un ciclo in Go rilascia solo alla fine della funzione.
 - `asyncio.create_task(...)` senza conservare il riferimento: il loop tiene solo un riferimento debole e il task può sparire; anche la sua eccezione si perde.
 - Goroutine o thread che nessuno può fermare: di' su quale canale o attesa restano fermi.
@@ -109,7 +109,7 @@ Un lock tenuto durante I/O o un `await` di rete è un rilievo se **blocca lavoro
 |---|---|
 | Timeout, ritentativi e idempotenza delle chiamate esterne | `IntegrationDependencies` |
 | I/O sincrono in codice **non** async, lavoro rinviabile dopo la risposta, latenza, allocazioni | `PerformanceProfiling` |
-| Transazioni, isolamento, lock e aggiornamento perso su righe del database; istanze × connessioni contro il massimo del database | `DatabaseOptimizer` |
+| Transazioni, isolamento, lock e aggiornamento perso su righe del database; istanze × connessioni contro il massimo del database; connessione al database non restituita | `DatabaseOptimizer` |
 | GIL, `JNIEnv` e thread che attraversano un confine nativo | `LanguageInteroperability` |
 | Race sfruttabile per superare un controllo di accesso | la registri tu e avvisi `SecuritySAST` tramite il manager |
 
