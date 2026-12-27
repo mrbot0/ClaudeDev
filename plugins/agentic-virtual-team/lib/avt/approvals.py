@@ -26,7 +26,7 @@ BUDGET_LINE = re.compile(r"budget run: ([0-9]{1,15})")
 DEPLOY_LINE = re.compile(r"deploy production: \S.*")
 RESUME_PREFIX = "flow resume: "
 _ACTION_LINE = re.compile(
-    r"(?:budget run|flow resume|accept risk|deploy production|zap [a-z]+|git push"
+    r"(?:budget run|flow resume|accept risk|accept difference|deploy production|zap [a-z]+|git push"
     r"|pr (?:create|comment|review|label|merge)|terraform (?:plan|apply)|irreversible migration): *\S.*"
     r"|(?:npm|python|cargo|go): \S+ \S+ -> \S.*", re.IGNORECASE)  # aggiornamento major di deps-update.py
 _PLACEHOLDER_ID = "APR-0000"
@@ -192,13 +192,15 @@ def require_approved(root: Path, approval_id: str, *, answer: str | None = None,
 
 
 def missing_lines(root: Path, approval_id: str, lines: list[str],
-                  kinds: tuple[str, ...] = ("action",)) -> list[str]:
+                  kinds: tuple[str, ...] = ("action",), lasting: bool = False) -> list[str]:
     """Le `lines` che la domanda di `approval_id` non contiene, ognuna da sola e identica: un sì vale
-    solo per l'azione scritta nella domanda. Solleva se la risposta non è `approve`."""
+    solo per l'azione scritta nella domanda. Solleva se la risposta non è `approve`. Un'azione si fa una
+    volta e vuole un sì recente; `lasting` è per un'accettazione che si ricontrolla nel tempo e vale anche
+    dopo un commit, perché la riga porta l'impronta esatta di ciò che si accetta."""
     require_approved(root, approval_id, answer="approve", kinds=kinds)
     approved = set(question_lines(_read(_path(root, approval_id))[0]))
     missing = [line for line in lines if line not in approved]
-    if not missing:
+    if not missing and not lasting:
         require_fresh(root, approval_id)
     return missing
 

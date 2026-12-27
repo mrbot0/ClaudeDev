@@ -341,6 +341,7 @@ Testo.
     def refused():
         with pytest.raises(AvtError) as exc:
             approvals.missing_lines(project_root, apr, ["riga"])
+        assert approvals.missing_lines(project_root, apr, ["riga"], lasting=True) == []  # un'accettazione
         return exc.value.code == "APPROVAL_COMMITTED"
 
     assert refused()  # nell'indice

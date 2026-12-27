@@ -9,8 +9,7 @@ import json
 import re
 from pathlib import Path
 
-from avt import agents, approvals, inputs, paths
-from avt.entries import read_entry
+from avt import agents, approvals, inputs
 from avt.errors import AvtError
 from avt.mdtable import Document, Row, Section, is_empty, parse, split_list
 from avt.result import Detail
@@ -249,11 +248,8 @@ def acceptance_line(name: str, row: Row) -> str:
 
 def _consent(root: Path, approval: str, line: str) -> None:
     """Solleva se `approval` non è il sì dell'utente a questo rischio: un'`action` con la sua riga nella
-    domanda. Un'`approval` chiuderebbe la fase. Non si usa `approvals.missing_lines`, che rifiuta una voce già
-    in un commit: vale per un'azione da eseguire una volta, mentre questo documento si ricontrolla nel tempo."""
-    approvals.require_approved(root, approval, answer="approve", kinds=("action",))
-    question = read_entry(paths.area_path(root, "approvazioni") / f"{approval}.md")[0].get("question")
-    if line not in [row.strip() for row in str(question or "").splitlines()]:
+    domanda. Un'`approval` chiuderebbe la fase."""
+    if approvals.missing_lines(root, approval, [line], lasting=True):
         raise AvtError("APPROVAL_MISMATCH", f"la domanda di {approval} non contiene, da sola su una riga, `{line}`",
                        status="fail")
 
