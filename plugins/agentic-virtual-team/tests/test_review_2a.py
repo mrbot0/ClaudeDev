@@ -187,6 +187,10 @@ recommendation: approve
 Testo.
 """, encoding="utf-8")
 
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.invalid", "-c",
+                        "commit.gpgsign=false", *args], cwd=project_root, check=True, capture_output=True)
+
     def check(apr, text=line):
         code, out = run_script(script, "check", "--id", apr, "--line", text)
         return code, out["details"][0]["code"] if out["details"] else None
@@ -194,6 +198,8 @@ Testo.
     apr = approvals.create(project_root, "rilascio", "action", path)
     assert check(apr) == (1, "APPROVAL_PENDING")
     approvals.record(project_root, apr, "approve")
+    assert check(apr) == (2, "GIT_FAILED")  # senza repository non si sa da dove viene il sì
+    git("init", "-q")
     assert check(apr) == (0, None)
     assert check(apr, line + "-altro") == (1, "APPROVAL_MISMATCH")
     assert check(apr, "git push") == (1, "APPROVAL_MISMATCH")
@@ -201,3 +207,87 @@ Testo.
     phase = approvals.create(project_root, "rilascio", "approval", path)
     approvals.record(project_root, phase, "approve")
     assert check(phase) == (1, "APPROVAL_NOT_FOUND")  # il sì a una fase non autorizza un push
+
+
+def test_a_committed_yes_is_not_a_yes(project_root, tmp_path, run_script):
+    """Un ramo altrui può portare una APR già approvata: vale solo un sì non ancora in un commit."""
+    line = "git push: a.b/c/d x 0a1b"
+    message = tmp_path / "m.md"
+    message.write_text(f"""---
+question: "{line}"
+options:
+  - {{id: approve, label: "Sì", consequences: "Parte"}}
+  - {{id: reject, label: "No", consequences: "Non parte"}}
+recommendation: approve
+---
+$Id$
+""", encoding="utf-8")
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.invalid", "-c",
+                        "commit.gpgsign=false", "-c", "core.autocrlf=false", *args], cwd=project_root,
+                       check=True, capture_output=True)
+
+    def check():
+        code, out = run_script("skills/user-checkpoint/scripts/approval.py", "check", "--id", apr,
+                               "--line", line)
+        return code, out["details"][0]["code"] if out["details"] else None
+
+    refused = (1, "APPROVAL_COMMITTED")
+    git("init", "-q")
+    apr = approvals.create(project_root, "rilascio", "action", message)
+    path = project_root / f".team-memory/stato/approvazioni/{apr}.md"
+    git("add", "-f", "-A")
+    git("commit", "-q", "-m", "chore: domanda")
+    approvals.record(project_root, apr, "approve")
+    assert check() == (0, None)  # la domanda è in un commit, il sì no
+    git("add", "-f", "-A")
+    assert check() == refused  # un merge non concluso porta le voci altrui nell'indice
+    git("commit", "-q", "-m", "chore: risposta")
+    assert check() == refused
+    path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    assert check() == refused  # fini riga diverse, stesso sì
+    path.write_text(path.read_text(encoding="utf-8").replace("$Id$", "$Id: 1 $"), encoding="utf-8")
+    assert check() == refused  # attributo `ident`: il testo cambia, la risposta no
+    git("rm", "-q", "--cached", str(path))
+    assert check() == refused
+    if os.name == "nt":
+        other = path.with_name(apr.lower() + ".md")
+        git("commit", "-q", "-m", "chore: via")
+        assert check() == (0, None)
+        path.rename(other)
+        git("-c", "core.ignorecase=false", "add", "-f", str(other))
+        git("commit", "-q", "-m", "chore: minuscolo")
+        assert check() == refused
+
+
+@pytest.mark.parametrize("folder", [".team-memory/stato/approvazioni", ".team-memory"])
+@pytest.mark.parametrize("bare", [True, False])
+def test_embedded_repository_does_not_answer_for_the_project(project_root, tmp_path, run_script, folder,
+                                                             bare):
+    """Un ramo ostile può portare un repository dentro la memoria: la voce già approvata, che lì non
+    c'è, sembrerebbe un sì appena dato."""
+    message = tmp_path / "m.md"
+    message.write_text("""---
+question: "riga"
+options:
+  - {id: approve, label: "Sì", consequences: "Parte"}
+  - {id: reject, label: "No", consequences: "Non parte"}
+recommendation: approve
+---
+Testo.
+""", encoding="utf-8")
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.invalid", "-c",
+                        "commit.gpgsign=false", *args], cwd=project_root, check=True, capture_output=True)
+
+    git("init", "-q")
+    apr = approvals.create(project_root, "rilascio", "action", message)
+    approvals.record(project_root, apr, "approve")
+    git("add", "-f", "-A")
+    git("commit", "-q", "-m", "chore: voce altrui")
+    git("init", "-q", *(["--bare"] if bare else []), folder)
+    code, out = run_script("skills/user-checkpoint/scripts/approval.py", "check", "--id", apr,
+                           "--line", "riga")
+    assert (code, out["details"][0]["code"]) == (2, "GIT_FAILED"), out

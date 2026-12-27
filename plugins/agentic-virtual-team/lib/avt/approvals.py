@@ -1,9 +1,10 @@
 """Approvazioni e notifiche (`APR`) in stato/approvazioni/, formato 3.10 del file 00."""
 
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from avt import clock
+from avt import clock, commits
 from avt.entries import APPROVAL_KINDS, read_entry, validate_entry, write_entry
 from avt.errors import AvtError
 from avt.ids import ID_PATTERN, next_id
@@ -160,6 +161,44 @@ def missing_lines(root: Path, approval_id: str, lines: list[str],
     question = str(_read(_path(root, approval_id))[0].get("question") or "")
     approved = {row.strip() for row in question.splitlines()}
     return [line for line in lines if line not in approved]
+
+
+def _unanswered(root: Path, blob: str) -> bool:
+    """La versione `blob` della voce si legge e non ha ancora una risposta."""
+    with tempfile.TemporaryDirectory(prefix="avt-apr-") as tmp:
+        copy = Path(tmp) / "voce.md"
+        copy.write_text(commits.ask(root, "cat-file", "blob", blob), encoding="utf-8")
+        try:
+            return read_entry(copy)[0].get("answer") is None
+        except AvtError:
+            return False
+
+
+def require_fresh(root: Path, approval_id: str) -> None:
+    """Solleva se la risposta di `approval_id` è già in `HEAD` o nell'indice: `.team-memory/` è
+    versionata e un ramo altrui può contenere una voce già approvata. Un sì appena dato non è ancora
+    in un commit. Conta la risposta e non il testo, che fini riga e attributi di git possono cambiare;
+    una versione che non si legge si rifiuta. Risponde solo il repository del progetto: fuori da un
+    repository, o con un altro dentro la memoria, `GIT_FAILED`."""
+    root, path = Path(root).resolve(), _path(root, approval_id).resolve()
+    top = Path(commits.ask(root, "rev-parse", "--show-toplevel").rstrip("\r\n")).resolve()
+    inner = [folder for folder in path.parents if folder != root and folder.is_relative_to(root)]
+    if not (root.is_relative_to(top) and path.is_relative_to(root)) or any(
+            commits.is_bare(folder) or (folder / ".git").exists() for folder in inner):
+        raise AvtError("GIT_FAILED", f"{approval_id}: la voce non sta nel repository del progetto, o la "
+                       "memoria contiene un altro repository: non si può dire se il sì è nuovo")
+    # `icase`: su Windows `apr-0001.md` nel commit è lo stesso file
+    spec = ("--", f":(top,icase,literal){path.relative_to(top).as_posix()}")
+    blobs = [entry.partition("\t")[0].split(" ")[1] for entry in
+             commits.ask(top, "ls-files", "--stage", "-z", *spec).split("\0") if entry]
+    if commits.git(top, "rev-parse", "--verify", "--quiet", "HEAD").returncode == 0:
+        run = commits.git(top, "grep", "-l", "-z", "--text", "--no-color", "-e", "", "HEAD", *spec)
+        if run.returncode not in (0, 1):
+            raise commits.failed(run, "grep")
+        blobs += [name for name in run.stdout.split("\0") if name]
+    if not all(_unanswered(top, blob) for blob in blobs):
+        raise _fail("APPROVAL_COMMITTED", f"{approval_id}: la risposta è già in un commit o nell'indice "
+                    "di git, quindi non è un sì appena dato: serve un'approvazione nuova")
 
 
 def latest(root: Path, phase: str, kind: str = "approval",
