@@ -886,3 +886,18 @@ def test_copy_with_a_forward_read_first_is_still_flagged(project_root, mid, resu
     assert [r["subject"] for r in rows] == ["Offerta hosting", "Nuovo IBAN", "Offerta hosting"]
     assert rows[2]["parse_warnings"] == ["duplicate_differs"] and extra["duplicates"] == 1 + resumed
     assert codes(details) == ["DUPLICATE_DIFFERS"]
+
+
+def test_forward_outside_the_period_still_marks_its_carrier(project_root):
+    """L'inoltro escluso dal periodo e letto dopo, allargandolo, non finisce su una copia già unita."""
+    old = carrier("a1@example.test", True).replace(b"falso@x.test>\r\nDate: Mon, 14 Sep 2026",
+                                                   b"falso@x.test>\r\nDate: Mon, 14 Sep 2020")
+    put(project_root, "a.eml", old)
+    put(project_root, "b.eml", carrier("a1@example.test", False))
+    rows = ingest(project_root, since="2026-01-01")[3]
+    assert [r["parse_warnings"] for r in rows] == [[], ["duplicate_differs"]]
+    assert [r["forwards"] for r in rows] == [True, False]
+    put(project_root, "c.eml", carrier("a1@example.test", False, " bis"))
+    rows = ingest(project_root)[3]
+    assert [r["subject"] for r in rows] == ["Offerta hosting", "Offerta hosting", "Nuovo IBAN"]
+    assert rows[2]["forwarded_in"] == rows[0]["id"]

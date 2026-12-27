@@ -812,7 +812,9 @@ class _Batch:
         self.total += 1
         self.shas.update((sha, row["id"]) for sha in [row["sha256"], *row["merged_sha256"]])
         self.prints[row["fingerprint"]] = row["id"]
-        if row["forwarded_in"]:
+        if row["forwards"]:
+            self.carriers.add(row["id"])
+        if row["forwarded_in"]:  # archivi scritti prima del campo `forwards`
             self.carriers.add(row["forwarded_in"])
         if row["message_id"]:
             self.by_id.setdefault(row["message_id"], []).append(
@@ -1095,7 +1097,7 @@ class _Batch:
             "signature_removed": False, "attachments": fields["parts"].attachments,
             "language": language(full), "parse_warnings": warnings, "forwarded_in": parent,
             "fingerprint": hashlib.sha256(mark.encode("utf-8", "replace")).hexdigest()[:32],
-            "merged_sha256": []}
+            "forwards": bool(fields["parts"].nested), "merged_sha256": []}
 
     def _duplicate(self, row: dict, forwards: bool) -> tuple[str | None, str | None]:
         """(ID del messaggio gia letto di cui `row` e una copia, ID di quello da cui differisce).
@@ -1430,6 +1432,8 @@ def _check_row(row) -> str | None:
         row.setdefault(key, [] if empty == [] else empty)
         if not isinstance(row[key], (str, type(empty))):
             return f"{key} non valido"
+    if not isinstance(row.setdefault("forwards", False), bool):
+        return "forwards non valido"
     if any(not isinstance(row.get(k), str) for k in _TEXT_KEYS):
         return "oggetto o corpo mancante"
     if any(not isinstance(row.get(k), list) for k in _LIST_KEYS):

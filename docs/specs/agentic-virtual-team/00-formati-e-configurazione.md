@@ -1959,7 +1959,7 @@ I file vivono in `.team-memory/mail/<archivio>/` (o in `~/.claude/team-memory/ma
 }
 ```
 
-`parse_warnings` riporta problemi come codifica non dichiarata, allegato illeggibile, data mancante. Un messaggio con lo stesso `sha256`, o con lo stesso `message_id` e lo stesso contenuto, non viene duplicato; `merged_sha256` elenca le copie unite. Una copia non identica con testo o allegati diversi, o con messaggi inoltrati, resta una riga a parte con `duplicate_differs`: non sostituisce mai quella già letta. Un messaggio XML dentro un altro non si legge a parte (`FILE_SKIPPED`, esito `not_run`).
+`parse_warnings` riporta problemi come codifica non dichiarata, allegato illeggibile, data mancante. Un messaggio con lo stesso `sha256`, o con lo stesso `message_id` e lo stesso contenuto, non viene duplicato; `merged_sha256` elenca le copie unite. Una copia non identica con testo o allegati diversi, o con messaggi inoltrati (`forwards: true`), resta una riga a parte con `duplicate_differs`: non sostituisce mai quella già letta. Un messaggio XML dentro un altro non si legge a parte (`FILE_SKIPPED`, esito `not_run`).
 
 Altri campi: `body_original` (testo intero, da cui la pulizia si può ripetere), `body_removed` (testo tolto), `body_unmatched` (testo tolto che non compare in un messaggio precedente), `forwarded_in`, `fingerprint`.
 
