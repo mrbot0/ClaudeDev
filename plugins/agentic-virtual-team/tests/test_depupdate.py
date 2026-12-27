@@ -5,12 +5,13 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
 import yaml
 
-from avt import approvals, depupdate, tools
+from avt import approvals, depupdate, pkgtools, tools
 from avt.errors import AvtError
 from avt.result import Status
 
@@ -479,6 +480,40 @@ def test_detached_head_and_project_in_a_subfolder(tmp_path, npm):
     assert (status, details) == (Status.PASS, []) and _git(top, "symbolic-ref", "-q", "HEAD",
                                                           check=False) == "" == before[2]
     assert "servizi/web/package.json" in _git(top, "diff", "--name-only", "main", "deps/a")
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib da Python 3.11")
+@pytest.mark.parametrize("committed", [False, True])
+def test_uv_environment_in_git_is_not_used(repo, npm, monkeypatch, committed):
+    """`uv sync` lancerebbe l'interprete di un `.venv` che sta nel repository."""
+    _write(repo, {"py/pyproject.toml": '[project]\nname = "x"\nversion = "1"\ndependencies = ["requests"]\n',
+                  "py/uv.lock": 'version = 1\n[[package]]\nname="requests"\nversion="2.0.0"\n',
+                  **({"py/.venv/pyvenv.cfg": "home = x\n"} if committed else {})})
+    _git(repo, "add", "py")
+    _git(repo, "commit", "-qm", "py")
+    seen = []
+
+    def run(argv, cwd, timeout_s, env=None):
+        if argv[0] != "uv":
+            return npm(argv, cwd, timeout_s, env)
+        seen.append((argv[1], Path(cwd), Path(env["UV_PROJECT_ENVIRONMENT"])))
+        assert not seen[-1][2].exists()
+        return tools.ToolRun("uv", argv, 0, "", "", False, False, False, 0)
+
+    monkeypatch.setattr(tools, "run", run)
+    assert depupdate.apply(repo, _propose(repo, "minor"), "deps/alfa")[0] == Status.PASS
+    [(_, cwd, venv)] = [s for s in seen if s[0] == "sync"]
+    assert cwd in venv.parents and (venv != cwd / ".venv") == committed
+
+
+def test_work_happens_in_the_private_folder(repo, npm, monkeypatch, tmp_path):
+    private = tmp_path / "privata"
+    private.mkdir()
+    monkeypatch.setattr(pkgtools, "private_temp",
+                        lambda root, prefix: Path(tempfile.mkdtemp(prefix=prefix, dir=private)))
+    assert depupdate.apply(repo, _propose(repo, "minor"), "deps/alfa")[0] == Status.PASS
+    changed = [cwd for argv, cwd in npm.calls if argv[1] != "view"]
+    assert changed and all(private in cwd.parents for cwd in changed) and not list(private.iterdir())
 
 
 def test_git_variables_do_not_redirect_the_work(repo, npm, tmp_path, monkeypatch):

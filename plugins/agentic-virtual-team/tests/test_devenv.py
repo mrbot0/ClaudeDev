@@ -185,7 +185,8 @@ def _container(root, text='{"image": "x"}', rel=".devcontainer/devcontainer.json
 def test_build_and_trial_start(project_root, docker):
     _container(project_root, '{"image": "x", // commento\n}')
     status, details, extra = devcontainer.check(project_root)
-    assert (status, details) == (Status.PASS, []) and extra["steps"] == ["build", "up", "cleanup"]
+    assert status == Status.PASS and _codes(details, "warning") == ["HOST_ACCESS"]
+    assert extra["steps"] == ["build", "up", "cleanup"]
     commands = [argv for argv, _ in docker.calls]
     assert commands[1] == ["devcontainer", "build", "--workspace-folder", "."]
     up = commands[2]
@@ -210,7 +211,7 @@ def test_failures(project_root, docker, step, answer, status, code):
     _container(project_root)
     docker.answers[step] = answer
     got, details, _ = devcontainer.check(project_root)
-    assert got == Status(status) and _codes(details)[0] == code
+    assert got == Status(status) and _codes(details)[:2] == ["HOST_ACCESS", code]
     if code == "START_FAILED":  # anche un avvio fallito può lasciare un contenitore
         assert docker.calls[-1][0][-1] == "beef00"
 
@@ -219,7 +220,7 @@ def test_container_id_is_never_an_option(project_root, docker):
     _container(project_root)
     docker.answers["up"] = {"stdout": '{"outcome":"success","containerId":"--all"}'}
     _, details, _ = devcontainer.check(project_root)
-    assert _codes(details) == ["CLEANUP_INCOMPLETE"]
+    assert _codes(details) == ["HOST_ACCESS", "CLEANUP_INCOMPLETE"]
     assert not [argv for argv, _ in docker.calls if argv[:2] == ["docker", "rm"]]
 
 
@@ -309,12 +310,28 @@ def test_everything_that_reaches_the_host_is_shown(project_root, docker, data, s
     assert shown in " ".join(d.message for d in details)
 
 
-def test_ordinary_devcontainer_has_nothing_to_show(project_root, docker):
+@pytest.mark.parametrize("data,shown", [
+    ({"image": "ghcr.io/x/y:1"}, ["image ghcr.io/x/y:1"]),
+    ({"build": {"dockerfile": "D"}}, ["build.dockerfile D"]), ({"dockerFile": "E"}, ["dockerFile E"]),
+    ({"image": "x", "features": {"ghcr.io/devcontainers/features/node:1": {}}},
+     ["image x", "features ghcr.io/devcontainers/features/node:1"]),
+    ({"dockerComposeFile": ["a.yml"], "service": "s"}, ['dockerComposeFile ["a.yml"]']),
+])
+def test_metadata_of_images_is_declared_as_unchecked(project_root, docker, data, shown):
+    """`devcontainer.metadata` di un'immagine può chiedere privilegi e cartelle: qui non si legge."""
+    _container(project_root, json.dumps(data))
+    found = [d.message for d in devcontainer.check(project_root, inspect=True)[1]
+             if "devcontainer.metadata" in d.message]
+    assert len(found) == len(shown) and all(m.endswith(s) for m, s in zip(found, shown))
+
+
+def test_ordinary_devcontainer_shows_only_its_images(project_root, docker):
     _container(project_root, json.dumps({
         "build": {"dockerfile": "Dockerfile", "context": ".."}, "postCreateCommand": "npm ci",
         "features": {"ghcr.io/devcontainers/features/node:1": {"version": "22"},
                      "ghcr.io/devcontainers/features/python@sha256:" + "a" * 64: {}}}))
-    assert devcontainer.check(project_root, inspect=True)[1] == []
+    details = devcontainer.check(project_root, inspect=True)[1]
+    assert len(details) == 3 and all("devcontainer.metadata" in d.message for d in details)
 
 
 @pytest.mark.parametrize("name,expected,output,ok", [

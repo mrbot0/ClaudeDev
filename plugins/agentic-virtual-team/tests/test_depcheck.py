@@ -2,13 +2,17 @@
 import builtins
 import json
 import os
+import stat
 import sys
 import time
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fakes import FakeRunner
 
-from avt import depcheck, deps, lockverify
+from avt import depcheck, deps, lockverify, pkgtools, tools
+from avt.errors import AvtError
 from avt.result import Status
 
 CHECK = "skills/dependency-management/scripts/deps-check.py"
@@ -518,6 +522,20 @@ def test_npmrc_that_starts_programs_is_refused(project_root, monkeypatch, text):
     assert status == Status.NOT_RUN and _codes(details) == ["UNSAFE_COMMAND"] and not fake.calls
 
 
+def test_npmrc_of_the_workspace_root_is_checked(project_root, monkeypatch):
+    """Da una cartella di un workspace npm usa la radice, e quindi il `.npmrc` di sopra."""
+    _npm(project_root / "a/b")
+    fake = FakeRunner(monkeypatch).set("npm")
+    for folder in ("", "a/"):
+        file = project_root / f"{folder}.npmrc"
+        file.write_text("script-shell=x\n", encoding="utf-8")
+        status, details, _ = lockverify.verify(project_root)
+        assert status == Status.NOT_RUN and _codes(details) == ["UNSAFE_COMMAND"] and not fake.calls
+        assert f"{folder}.npmrc imposta" in details[0].message
+        file.unlink()
+    assert lockverify.verify(project_root)[0] == Status.PASS
+
+
 def test_ordinary_npmrc_is_accepted(project_root, monkeypatch):
     _npm(project_root, **{".npmrc": "; git=x\n# git=x\n@a:registry=https://r.example/\n"
                                     "//r.example/:_authToken=${TOKEN}\nlegacy-peer-deps=true\n"})
@@ -610,6 +628,117 @@ def test_variables_that_move_the_work_are_removed(project_root, monkeypatch):
     lockverify.pkgtools.execute(["npm", "ci"], project_root, ".")
     kept = {n for n in names if seen.get(n.upper()) == "x"}
     assert not kept and seen["NPM_CONFIG_REGISTRY"] == "https://r.example/"
+
+
+def test_uv_never_uses_the_environment_of_the_project(project_root, monkeypatch):
+    """uv lancia l'interprete di `.venv`, che un repository può contenere."""
+    for name in ("VIRTUAL_ENV", "CONDA_PREFIX"):
+        monkeypatch.setenv(name, str(project_root / ".venv"))
+    seen = []
+
+    def run(argv, cwd, timeout_s, env=None):
+        if argv[0] == "uv":
+            folder = Path(env["UV_PROJECT_ENVIRONMENT"])
+            assert folder.is_absolute() and folder.parent.is_dir() and not folder.exists()
+            assert project_root not in folder.parents
+            seen.append(folder)
+        assert env["VIRTUAL_ENV"] is None and env["CONDA_PREFIX"] is None
+        assert env["POETRY_VIRTUALENVS_IN_PROJECT"] == "false"
+        return lockverify.pkgtools.tools.ToolRun(argv[0], argv, 0, "", "", False, False, False, 0)
+
+    monkeypatch.setattr(lockverify.pkgtools.tools, "run", run)
+    for argv in (["uv", "lock", "--check"], ["uv", "tree"], ["poetry", "check", "--lock"]):
+        lockverify.pkgtools.execute(argv, project_root, ".")
+    assert len(set(seen)) == 2 and not any(f.parent.exists() for f in seen)
+
+
+# ---------------------------------------------------------------- cartella temporanea privata
+
+@pytest.fixture
+def shared_temp(monkeypatch, tmp_path):
+    """Una macchina dove la cartella temporanea di sistema è di tutti; `modes` cambia (uid, permessi)."""
+    modes: dict[Path, tuple[int, int]] = {}
+    cache = Path(os.path.realpath(tmp_path)) / "cache"
+
+    def look(path):
+        uid, mode = modes.get(Path(path), (7, 0o700))
+        return SimpleNamespace(st_uid=uid, st_mode=stat.S_IFDIR | mode)
+
+    monkeypatch.setattr(pkgtools, "_SHARED_TEMP", True)
+    monkeypatch.setattr(pkgtools, "_uid", lambda: 7)
+    monkeypatch.setattr(pkgtools, "_stat", look)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    return SimpleNamespace(cache=cache, modes=modes)
+
+
+def test_private_folder_place(project_root, shared_temp, monkeypatch, tmp_path):
+    made = pkgtools.private_temp(project_root, "avt-x-")
+    assert made.parent == shared_temp.cache / "avt" and made.name.startswith("avt-x-") and made.is_dir()
+    home = Path(os.path.realpath(tmp_path)) / "casa"
+    monkeypatch.setattr(pkgtools.Path, "home", lambda: home)
+    for value in ("relativa", ""):  # la specifica XDG ignora un percorso relativo
+        monkeypatch.setenv("XDG_CACHE_HOME", value)
+        assert pkgtools.private_temp(project_root, "avt-x-").parent == home / ".cache/avt"
+
+
+@pytest.mark.parametrize("place,uid,mode", [
+    ("avt", 8, 0o700), ("avt", 0, 0o700), ("avt", 7, 0o770), ("avt", 7, 0o702),
+    (".", 8, 0o700), (".", 7, 0o777), (".", 0, 0o1777)])
+def test_unsafe_private_folder_is_refused(project_root, shared_temp, monkeypatch, place, uid, mode):
+    """Chi può scrivere lì, o in una cartella sopra, può metterci una configurazione di cargo o uv."""
+    shared_temp.modes[shared_temp.cache / place] = (uid, mode)
+    _npm(project_root)
+    fake = FakeRunner(monkeypatch).set("npm")
+    with pytest.raises(AvtError) as err:
+        lockverify.verify(project_root)
+    assert err.value.code == "ENV_NOT_READY" and "cache" in err.value.message and not fake.calls
+    with pytest.raises(AvtError):
+        pkgtools.execute(["uv", "lock"], project_root, ".")
+    assert not fake.calls and not list(shared_temp.cache.glob("avt/*"))
+
+
+def test_private_folder_that_is_a_link_or_in_the_project_is_refused(project_root, shared_temp, monkeypatch,
+                                                                    tmp_path):
+    (tmp_path / "altrove").mkdir()
+    shared_temp.cache.mkdir()
+    make_link(shared_temp.cache / "avt", tmp_path / "altrove")
+    with pytest.raises(AvtError) as err:
+        pkgtools.private_temp(project_root, "avt-x-")
+    assert "collegamento" in err.value.message and not list((tmp_path / "altrove").iterdir())
+    monkeypatch.setenv("XDG_CACHE_HOME", str(project_root / "cache"))
+    with pytest.raises(AvtError) as err:
+        pkgtools.private_temp(project_root, "avt-x-")
+    assert "progetto" in err.value.message and not (project_root / "cache").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="permessi POSIX")
+def test_private_folder_real_permissions(tmp_path, monkeypatch):
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    real = pkgtools._stat
+    # sopra `tmp_path` c'è /tmp, che qui non conta
+    monkeypatch.setattr(pkgtools, "_stat", lambda p: real(p) if cache in (p, *p.parents) else
+                        SimpleNamespace(st_uid=0, st_mode=stat.S_IFDIR | 0o755))
+    made = pkgtools.private_temp(tmp_path / "progetto", "avt-x-")
+    assert {stat.S_IMODE(os.lstat(p).st_mode) for p in (cache, cache / "avt", made)} == {0o700}
+    (cache / "avt").chmod(0o770)
+    with pytest.raises(AvtError):
+        pkgtools.private_temp(tmp_path / "progetto", "avt-x-")
+
+
+def test_managers_run_in_the_private_folder_and_leave_nothing(project_root, shared_temp, monkeypatch):
+    _npm(project_root)
+    seen = []
+
+    def run(argv, cwd, timeout_s, env=None):
+        seen.append(Path(env["UV_PROJECT_ENVIRONMENT"]) if argv[0] == "uv" else Path(cwd))
+        return tools.ToolRun(argv[0], argv, 0, "", "", False, False, False, 0)
+
+    monkeypatch.setattr(tools, "run", run)
+    assert lockverify.verify(project_root)[0] == Status.PASS
+    pkgtools.execute(["uv", "lock"], project_root, ".")
+    private = shared_temp.cache / "avt"
+    assert len(seen) == 2 and all(private in p.parents for p in seen) and not list(private.iterdir())
 
 
 def test_credentials_are_hidden_before_cutting(project_root, monkeypatch):

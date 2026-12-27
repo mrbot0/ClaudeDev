@@ -72,7 +72,7 @@ def _ipv6(host: str) -> str | None:
     return (address.ipv4_mapped or address).compressed
 
 
-def _read_endpoint(url) -> tuple[tuple[str, str, int] | None, str]:
+def read_endpoint(url) -> tuple[tuple[str, str, int] | None, str]:
     """`((schema, host canonico, porta effettiva), "")` di un URL http/https, oppure
     `(None, che cosa correggere)`. Host: minuscolo, senza punto finale, indirizzi IP nella forma
     canonica; porta predefinita 80/443. Nessuna risoluzione DNS."""
@@ -119,11 +119,11 @@ def _read_endpoint(url) -> tuple[tuple[str, str, int] | None, str]:
 
 def _endpoint(url) -> tuple[str, str, int] | None:
     """(schema, host canonico, porta effettiva) di un URL, `None` se non e leggibile."""
-    return _read_endpoint(url)[0]
+    return read_endpoint(url)[0]
 
 
 def _checked_url(url: str, endpoint: tuple[str, str, int]) -> str:
-    """`url` (gia letto da `_read_endpoint`) con schema, host e porta di `endpoint`: lo strumento
+    """`url` (gia letto da `read_endpoint`) con schema, host e porta di `endpoint`: lo strumento
     riceve l'indirizzo controllato, non una forma che potrebbe leggere in altro modo. Il resto
     (percorso, query, frammento) resta com'e scritto."""
     scheme, host, port = endpoint
@@ -157,7 +157,7 @@ def _machine(host: str) -> str:
     return "localhost" if address.is_loopback or address.is_unspecified else address.compressed
 
 
-def _same_service(a: tuple[str, str, int], b: tuple[str, str, int]) -> bool:
+def same_service(a: tuple[str, str, int], b: tuple[str, str, int]) -> bool:
     """Stessa macchina e stessa porta; le porte web predefinite (80 e 443) contano come una sola,
     perche http e https dello stesso host sono di norma lo stesso servizio. Serve solo contro la
     produzione: `dast_allowlist` resta a uguaglianza esatta."""
@@ -166,11 +166,23 @@ def _same_service(a: tuple[str, str, int], b: tuple[str, str, int]) -> bool:
     return a[2] == b[2] or {a[2], b[2]} <= set(_DEFAULT_PORTS.values())
 
 
-def _production_names(envs) -> list:
-    """Le chiavi di `environments` che sono la produzione, senza distinguere le maiuscole."""
+_PRODUCTION_LIKE = re.compile(r"prod|prd|(?<![a-z])live(?![a-z])")
+_BEFORE_PRODUCTION = re.compile(
+    r"(?:pre|non)[-_. ]?(?:prod|prd|live|production|produzione)[-_. ]?\d*")
+
+
+def looks_like_production(name) -> bool:
+    """`production`, `prod-eu`, `proddb`, `Live 2`; non `pre-prod`, `non-prod`, `preprod2`. Solo
+    il nome intero vale come eccezione: nel dubbio e produzione."""
+    lowered = str(name).strip().lower()
+    return bool(_PRODUCTION_LIKE.search(lowered)) and not _BEFORE_PRODUCTION.fullmatch(lowered)
+
+
+def production_names(envs) -> list:
+    """Le chiavi di `environments` che sono la produzione, a giudicare dal nome."""
     if not isinstance(envs, dict):
         return []
-    return [k for k in envs if isinstance(k, str) and k.strip().lower() == "production"]
+    return [k for k in envs if isinstance(k, str) and looks_like_production(k)]
 
 
 def _admit(project: dict, url, name: str) -> str:
@@ -185,22 +197,22 @@ def _admit(project: dict, url, name: str) -> str:
     if envs is not None and not isinstance(envs, dict):
         raise refuse("environments non è una mappa, impossibile escludere la produzione")
     production = []
-    for key in _production_names(envs):
-        endpoint, reason = _read_endpoint(envs[key])
+    for key in production_names(envs):
+        endpoint, reason = read_endpoint(envs[key])
         if endpoint is None:
             raise refuse(f"l'URL di {clip(key)} non è leggibile, impossibile escludere la "
                          f"produzione: {reason}")
         production.append(endpoint)
-    endpoint, reason = _read_endpoint(url)
+    endpoint, reason = read_endpoint(url)
     if endpoint is None:
         raise refuse(f"l'URL di {name} non è leggibile: {reason}")
-    if any(_same_service(endpoint, p) for p in production):
+    if any(same_service(endpoint, p) for p in production):
         raise AvtError("PRODUCTION_TARGET",
                        f"{name} punta allo stesso host e porta della produzione", status="fail")
     allow = project.get("dast_allowlist")
     entries = allow if isinstance(allow, list) else []
     if endpoint not in map(_endpoint, entries):
-        reasons = [reason for _, reason in map(_read_endpoint, entries) if reason]
+        reasons = [reason for _, reason in map(read_endpoint, entries) if reason]
         unread = f" (una voce non è leggibile: {reasons[0]})" if reasons else ""
         raise refuse(f"l'URL di {name} non è in dast_allowlist di project.yaml{unread}")
     return _checked_url(url, endpoint)
@@ -224,7 +236,7 @@ def target_url(project: dict, target: str) -> tuple[str | None, str | None]:
         raise AvtError("ARGS_INVALID",
                        f"Ambiente sconosciuto: {clip(target)} (environments: {clip(known)})")
     name = clip(target)
-    if target in _production_names(envs):
+    if target in production_names(envs):
         return None, f"{name} è l'ambiente di produzione: mai controlli di livello 4"
     try:
         return _admit(project, envs[target], name), None

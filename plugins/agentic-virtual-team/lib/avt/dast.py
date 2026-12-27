@@ -19,7 +19,7 @@ from urllib.parse import quote, urlsplit
 from avt import approvals, checks, clock, config, inputs, locking, paths, tools
 from avt import findings as fnd
 from avt.checks_target import (
-    LEVEL4_TIMEOUT_S, LEVEL4_TOOLS, _production_names, _read_endpoint, _same_service,
+    LEVEL4_TIMEOUT_S, LEVEL4_TOOLS, production_names, read_endpoint, same_service,
     check_url, zap_command,
 )
 from avt.errors import AvtError
@@ -393,17 +393,17 @@ def _oversized(folder: Path, hide) -> tuple[str | None, list[str]]:
 
 def _production_seen(project: dict, sites: list[str]) -> bool:
     envs = project.get("environments")
-    production = [_read_endpoint(envs[k])[0] for k in _production_names(envs)]
-    seen = filter(None, (_read_endpoint(s)[0] for s in set(sites)))
-    return any(_same_service(site, p) for site in seen for p in production if p)
+    production = [read_endpoint(envs[k])[0] for k in production_names(envs)]
+    seen = filter(None, (read_endpoint(s)[0] for s in set(sites)))
+    return any(same_service(site, p) for site in seen for p in production if p)
 
 
 def _credential_seen(url: str, sites: list[str]) -> bool:
     """ZAP confronta `ZAP_AUTH_HEADER_SITE` per "contiene": un altro host il cui nome comprende
     quello del bersaglio ha ricevuto la credenziale. Un nome non leggibile vale se lo contiene."""
-    target = _read_endpoint(url)[0][1]
+    target = read_endpoint(url)[0][1]
     for site in set(sites):
-        endpoint = _read_endpoint(site)[0]
+        endpoint = read_endpoint(site)[0]
         host = site.lower() if endpoint is None else endpoint[1]
         if host != target and target in host:
             return True
@@ -454,7 +454,7 @@ def _judge(run: tools.ToolRun, folder: Path, url: str, project: dict, secret: st
         status = "fail"
         details.insert(0, Detail("CHECK_FAILED", "error", "Una regola configurata come FAIL in ZAP "
                                                           "ha trovato un problema"))
-    if _read_endpoint(url)[0] not in (_read_endpoint(s)[0] for s in sites):
+    if read_endpoint(url)[0] not in (read_endpoint(s)[0] for s in sites):
         notes = _failed("Il rapporto non contiene il sito richiesto: non è stato esaminato") + notes
     if any(d.code == "SCAN_FAILED" for d in notes):  # gli avvisi trovati restano nell'elenco
         status = "error"

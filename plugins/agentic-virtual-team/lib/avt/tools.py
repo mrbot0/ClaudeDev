@@ -10,6 +10,7 @@ riga di comando (8191 caratteri per cmd.exe, circa 32K per CreateProcess).
 """
 
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -27,6 +28,7 @@ MAX_TOOL_OUTPUT = 2 * 1024 * 1024
 CMD_LINE_LIMIT = 7000
 LINE_LIMIT = 30000          # altri eseguibili (CreateProcess: 32767)
 _CHUNK = 64 * 1024
+_REMOTE = re.compile(r"[\\/]{2}|[\\/]\?\?[\\/]")  # `//host/x`, `\\?\`, `\\.\`, `\??\`, anche con barre miste
 # Dopo la fine del processo (o la sua chiusura) si aspetta al massimo questo per svuotare le pipe.
 _DRAIN_GRACE_S = 5.0
 
@@ -82,17 +84,37 @@ def which(name: str, project: dict | None = None) -> str | None:
     """Percorso dell'eseguibile di `name`: il primo elemento di `tools.<name>` se dichiarato,
     altrimenti `name` stesso. `None` se non si trova."""
     command = declared_command(name, project)
-    return shutil.which(command[0] if command else name)
+    return resolve(command[0] if command else name, os.getcwd())
 
 
 def _has_separator(text: str) -> bool:
     return "/" in text or "\\" in text
 
 
+def _on_path(name: str) -> str | None:
+    """`name` nelle sole voci assolute del PATH. `shutil.which` su Windows guarda prima nella
+    cartella corrente: un `npm.cmd` del progetto partirebbe al posto di quello installato."""
+    names = [name]
+    if os.name == "nt":
+        if os.path.splitdrive(name)[0]:  # `C:npm`: relativo alla cartella corrente del disco
+            return None
+        extensions = [e for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if e]
+        known = name.lower().endswith(tuple(e.lower() for e in extensions))
+        names = [name] * known + [name + e for e in extensions]
+    for folder in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        if os.path.isabs(folder):
+            for candidate in (os.path.join(folder, n) for n in names):
+                if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                    return candidate
+    return None
+
+
 def resolve(program: str, cwd: Path | str) -> str | None:
     """Eseguibile da lanciare. Un percorso relativo (con separatore) si risolve rispetto a `cwd`
-    e deve restare dentro `cwd`, senza collegamenti; un nome semplice si cerca nel PATH."""
-    if "\x00" in program:
+    e deve restare dentro `cwd`, senza collegamenti; un nome semplice si cerca nel PATH, mai
+    nella cartella corrente. Un percorso di rete o di dispositivo non si guarda nemmeno: su Windows
+    basta cercarlo per mandare le credenziali a quel server."""
+    if "\x00" in program or _REMOTE.match(program):
         return None
     if _has_separator(program) and not os.path.isabs(program):
         base = Path(cwd)
@@ -101,7 +123,7 @@ def resolve(program: str, cwd: Path | str) -> str | None:
         if not is_inside(candidate, base) or is_link(candidate):
             return None
         return shutil.which(str(candidate))
-    return shutil.which(program)
+    return shutil.which(program) if os.path.isabs(program) else _on_path(program)
 
 
 def is_cmd_launcher(program: str) -> bool:
@@ -211,9 +233,11 @@ def run(argv: list[str], cwd: Path, timeout_s: float, env: dict | None = None) -
         return _result(None, missing=True)
     full = [exe] + argv[1:]
     check_argv(full)  # il nome trovato puo essere un lanciatore .cmd/.bat
-    run_env = None
+    run_env = dict(os.environ)
+    if os.name == "nt":
+        # cmd.exe non cerca nella cartella corrente i programmi che un lanciatore `.cmd` nomina (`node`)
+        run_env["NoDefaultCurrentDirectoryInExePath"] = "1"
     if env is not None:
-        run_env = dict(os.environ)
         for key, value in env.items():
             if value is None:
                 run_env.pop(str(key), None)

@@ -87,5 +87,7 @@ def check(root: Path, schema_arg: str, samples: str) -> tuple[str, list[Detail],
     if not extra["messages_checked"]:
         details.add(Detail("NO_SAMPLES", "warning", "Nessun messaggio .json nella cartella",
                            clip(samples)))
-    status = "fail" if details.error_total else "pass" if extra["messages_checked"] else "not_run"
+    # una visita interrotta lascia messaggi non letti: niente `pass`
+    complete = extra["messages_checked"] and not truncated
+    status = "fail" if details.error_total else "pass" if complete else "not_run"
     return status, details.result(), extra

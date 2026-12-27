@@ -381,7 +381,7 @@ Script:
 |---|---|---|
 | `contract-test.py --contract C` | esempi del contratto OpenAPI 3.0 o 3.1 contro i loro schemi | `CONTRACT_VIOLATION`, `SCHEMA_INVALID`, `SCHEMA_KEYWORD_UNSUPPORTED`, `EXAMPLE_NOT_CHECKED`, `NO_EXAMPLES` |
 | `contract-test.py --contract C --provider-url U` | risposte `GET` del fornitore contro il contratto | `CONTRACT_VIOLATION`, `OPERATION_NOT_VERIFIED`, `NO_OPERATIONS`, `ENV_NOT_READY` |
-| `message-schema.py --schema S --samples D` | ogni `.json` della cartella contro un JSON Schema | `MESSAGE_INVALID`, `SCHEMA_INVALID`, `SCHEMA_KEYWORD_UNSUPPORTED`, `NO_SAMPLES` |
+| `message-schema.py --schema S --samples D` | ogni `.json` della cartella contro un JSON Schema | `MESSAGE_INVALID`, `SCHEMA_INVALID`, `SCHEMA_KEYWORD_UNSUPPORTED`, `NO_SAMPLES`; `WALK_TRUNCATED` (`not_run`: cartella letta solo in parte) |
 | `resilience-lint.py --files ...` | regole Semgrep per Python, JavaScript e TypeScript | `NO_TIMEOUT`, `UNBOUNDED_RETRY`, `UNHANDLED_ERROR`, `TOOL_NOT_INSTALLED` |
 
 `contract-test.py` legge contratti OpenAPI 3.0 e 3.1; con `--provider-url` fa solo richieste `GET` senza credenziali verso un ambiente di `dast_allowlist`. Dà `pass` solo se ogni operazione è stata verificata.
@@ -393,7 +393,7 @@ Sezioni: librerie standard per stack; password (Argon2id o bcrypt con parametri 
 Script:
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `authz-matrix.py --requirements R --tests C` | confronta la matrice con le dichiarazioni `authz:` dei test | `ROLE_RESOURCE_UNTESTED`, `AUTHZ_CONFLICT`, `AUTHZ_MATRIX_INVALID`, `REQUIREMENTS_NOT_FOUND`, `REQUIREMENTS_UNREADABLE`, `PATH_NOT_FOUND`, `INPUT_OUTSIDE_ROOT`, `INPUT_UNREADABLE`, `INPUT_TOO_LARGE` (`fail`); `AUTHZ_UNDECLARED` (avviso se la cella è vuota o la coppia non c'è, `fail` se il testo non si riconosce); `AUTHZ_MARKER_INVALID`, `FILE_SKIPPED` (avviso); `AUTHZ_MATRIX_MISSING` (avviso, `not_run`) |
+| `authz-matrix.py --requirements R --tests C` | confronta la matrice con le dichiarazioni `authz:` dei test | `ROLE_RESOURCE_UNTESTED`, `AUTHZ_CONFLICT`, `AUTHZ_MATRIX_INVALID`, `REQUIREMENTS_NOT_FOUND`, `REQUIREMENTS_UNREADABLE`, `PATH_NOT_FOUND`, `INPUT_OUTSIDE_ROOT`, `INPUT_UNREADABLE`, `INPUT_TOO_LARGE` (`fail`); `AUTHZ_UNDECLARED` (avviso se la cella è vuota o la coppia non c'è, `fail` se il testo non si riconosce); `AUTHZ_MARKER_INVALID`, `FILE_SKIPPED` (avviso; un file di test con errori di sintassi toglie il `pass`: `not_run`); `AUTHZ_MATRIX_MISSING` (avviso, `not_run`) |
 | `security-headers.py --url U` | legge una pagina e giudica le intestazioni | `HEADER_MISSING`, `HEADER_WEAK` (`fail` o avviso secondo la gravità); `TARGET_NOT_ALLOWED`, `PRODUCTION_TARGET` (`fail`); `PAGE_NOT_CHECKED`, `ENV_NOT_READY` (avviso, `not_run`) |
 | `gitleaks-adapter.py` | adattatore della skill `review-security-sast` (06 §3.4) | |
 

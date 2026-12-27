@@ -1,7 +1,6 @@
 import copy
 import importlib.util
 import json
-import shutil
 import socket
 import sys
 import time
@@ -11,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from avt import openapi
+from avt import openapi, tools
 from avt.errors import AvtError
 from reqfactory import make_openapi
 
@@ -210,7 +209,7 @@ SPECTRAL_OUT = json.dumps([
 
 
 def _fake_spectral(monkeypatch, output, calls=None):
-    monkeypatch.setattr(shutil, "which", lambda name: "/bin/spectral")
+    monkeypatch.setattr(tools, "which", lambda name: "/bin/spectral")
 
     def fake(argv, cwd=None):
         if calls is not None:
@@ -292,7 +291,7 @@ def test_cmd_launcher_rejects_shell_metacharacters(project_root, monkeypatch, ca
     _put(project_root, name, _clean())
     calls = []
     _fake_spectral(monkeypatch, "[]", calls)
-    monkeypatch.setattr(shutil, "which", lambda n: "C:/tools/spectral.cmd")
+    monkeypatch.setattr(tools, "which", lambda n: "C:/tools/spectral.cmd")
     code, out = _run_inprocess(monkeypatch, capsys, "--engine", "spectral", name)
     # il file dell'utente non arriva mai allo strumento: il nome con `&` non e nell'argv
     assert code == 0 and len(calls) == 1 and not any("&" in a for a in calls[0][0][1:])
@@ -349,7 +348,7 @@ def test_run_tool_failures(monkeypatch):
 
 def test_engine_selection(project_root, monkeypatch, capsys):
     _put(project_root, "c.yaml", _clean())
-    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.setattr(tools, "which", lambda name: None)
     code, out = _run_inprocess(monkeypatch, capsys, "--engine", "auto", "c.yaml")
     assert code == 0 and out["status"] == "pass" and out["engine"] == "internal"
     code, out = _run_inprocess(monkeypatch, capsys, "--engine", "spectral", "c.yaml")
@@ -585,7 +584,7 @@ OASDIFF_OUT = json.dumps([
 
 
 def _fake_oasdiff(monkeypatch, output, calls=None):
-    monkeypatch.setattr(shutil, "which", lambda name: "/bin/oasdiff")
+    monkeypatch.setattr(tools, "which", lambda name: "/bin/oasdiff")
 
     def fake(argv, cwd=None):
         if calls is not None:
@@ -631,7 +630,7 @@ def test_oasdiff_adapter(project_root, monkeypatch, capsys):
 def test_oasdiff_missing_and_default_never_starts(project_root, monkeypatch, capsys):
     _put(project_root, "v1.yaml", _old())
     _put(project_root, "v2.yaml", _old())
-    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.setattr(tools, "which", lambda name: None)
     code, out = _run_breaking(monkeypatch, capsys, "--engine", "oasdiff", "v1.yaml", "v2.yaml")
     assert code == 3 and out["status"] == "not_run"
     assert out["details"][0]["code"] == "TOOL_NOT_FOUND"
@@ -672,7 +671,7 @@ def _capture_run_tool(monkeypatch, output):
         seen.append((argv, cwd, files))
         return output
 
-    monkeypatch.setattr(shutil, "which", lambda name: "/bin/tool")
+    monkeypatch.setattr(tools, "which", lambda name: "/bin/tool")
     monkeypatch.setattr(openapi, "run_tool", fake)
     return seen
 

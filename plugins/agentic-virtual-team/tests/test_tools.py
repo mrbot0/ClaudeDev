@@ -113,6 +113,63 @@ def test_which(tmp_path):
     assert tools.which("mytool", {"tools": {"mytool": ["no-such-tool-avt-xyz"]}}) is None
 
 
+def _program(folder, name, says):
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / (f"{name}.cmd" if os.name == "nt" else name)
+    path.write_text(f"@echo off\r\necho {says}\r\n" if os.name == "nt" else f"#!/bin/sh\necho {says}\n",
+                    encoding="utf-8", newline="")
+    path.chmod(0o755)
+    return path
+
+
+@pytest.mark.parametrize("entry", [None, "", ".", "bin"])
+def test_plain_name_is_never_taken_from_the_working_folder(tmp_path, monkeypatch, entry):
+    """Un `npm.cmd` messo nel progetto non parte al posto di quello installato."""
+    project = tmp_path / "progetto"
+    for folder in (project, project / "bin"):
+        _program(folder, "avt-prova", "PROGETTO")
+    monkeypatch.chdir(project)
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)  # Claude Code la imposta
+    before = [] if entry is None else [entry]
+    monkeypatch.setenv("PATH", os.pathsep.join([*before, os.environ["PATH"]]))
+    assert tools.resolve("avt-prova", project) is None
+    assert tools.run(["avt-prova"], project, 30).missing
+    good = _program(tmp_path / "vero", "avt-prova", "VERO")
+    monkeypatch.setenv("PATH", os.pathsep.join([*before, str(good.parent), os.environ["PATH"]]))
+    assert os.path.samefile(tools.resolve("avt-prova", project), good)
+    assert tools.run(["avt-prova"], project, 30).stdout.strip() == "VERO"
+    # un percorso relativo dichiarato resta ammesso
+    assert os.path.samefile(tools.resolve("bin/avt-prova", project), project / "bin" / good.name)
+
+
+@pytest.mark.parametrize("program", [
+    "//198.51.100.7/s/x.exe", "\\\\198.51.100.7\\s\\x.exe", "/\\198.51.100.7/s/x.exe", "\\/198.51.100.7\\s/x.exe",
+    "\\\\?\\C:\\x.exe", "\\\\.\\pipe\\x", "//?/UNC/198.51.100.7/s/x.exe", "\\??\\UNC\\198.51.100.7\\s\\x.exe"])
+def test_network_and_device_paths_never_touch_the_disk(tmp_path, monkeypatch, program):
+    """Su Windows il solo cercare `//host/x` manda le credenziali a quel server."""
+    touched = []
+    with monkeypatch.context() as patch:
+        for owner, name in ((tools.shutil, "which"), (os.path, "exists"), (os.path, "isfile"),
+                            (os.path, "lexists"), (os.path, "realpath"), (os, "stat"), (os, "lstat"),
+                            (os, "access"), (tools.subprocess, "Popen")):
+            patch.setattr(owner, name, lambda *a, _name=name, **k: touched.append(_name))
+        found, run = tools.resolve(program, tmp_path), tools.run([program], tmp_path, 30)
+    assert found is None and run.missing and touched == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="regole di Windows")
+def test_plain_name_follows_pathext(tmp_path, monkeypatch):
+    for name in ("uno", "uno.txt", "uno.cmd", "due.bat"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("PATHEXT", ".EXE;.CMD")
+    assert tools.resolve("uno", tmp_path).lower() == str(tmp_path / "uno.cmd").lower()
+    assert tools.resolve("uno.CMD", tmp_path).lower() == str(tmp_path / "uno.cmd").lower()
+    assert tools.resolve("due", tmp_path) is None and tools.resolve("uno.txt", tmp_path) is None
+    monkeypatch.chdir(tmp_path)
+    assert tools.resolve(f"{tmp_path.drive}uno", tmp_path) is None  # relativo alla cartella del disco
+
+
 def test_fake_runner(monkeypatch, tmp_path):
     from fakes import FakeRunner
     fake = FakeRunner(monkeypatch).set("mypy", returncode=1, stdout="err")
@@ -253,3 +310,11 @@ def test_args_invalid_is_error_at_the_source(tmp_path):
         with pytest.raises(AvtError) as exc:
             call()
         assert exc.value.code == "ARGS_INVALID" and exc.value.status == "error"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="regola di cmd.exe")
+def test_children_never_search_the_current_folder(tmp_path, monkeypatch):
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+    code = "import os; print(os.environ.get('NoDefaultCurrentDirectoryInExePath'))"
+    for env in (None, {"X": "1"}):
+        assert tools.run([sys.executable, "-c", code], tmp_path, 30, env).stdout.strip() == "1"

@@ -20,24 +20,31 @@ import json
 import os
 import posixpath
 import re
+import shutil
+import stat
+import tempfile
 from pathlib import Path
 from urllib.parse import unquote
 
 from avt import deps, inputs, tools
 from avt.errors import AvtError
+from avt.links import is_link
 from avt.redact import redact
 from avt.result import Detail, Status
 from avt.text import clip
 
 TIMEOUT_S = 600.0
+_SHARED_TEMP = os.name != "nt"  # la cartella temporanea di sistema è di tutti gli utenti
+_stat = os.lstat
 ENV = {"npm_config_ignore_scripts": "true", "npm_config_update_notifier": "false",
        "UV_NO_BUILD": "1", "UV_PYTHON_DOWNLOADS": "never", "GOTOOLCHAIN": "local", "NO_COLOR": "1",
        "CARGO_TERM_COLOR": "never", "POETRY_NO_INTERACTION": "1", "RUSTUP_AUTO_INSTALL": "0",
-       "GOWORK": "off"}
+       "GOWORK": "off", "POETRY_VIRTUALENVS_IN_PROJECT": "false"}
 # variabili che cambiano progetto, cartella o significato dei comandi lanciati qui
 _MOVING = frozenset({
     "UV_PROJECT", "UV_PROJECT_ENVIRONMENT", "UV_WORKING_DIR", "UV_WORKING_DIRECTORY", "UV_FROZEN",
-    "UV_LOCKED", "UV_NO_SYNC", "GOFLAGS", "GOWORK", "GO111MODULE"})
+    "UV_LOCKED", "UV_NO_SYNC", "GOFLAGS", "GOWORK", "GO111MODULE",
+    "VIRTUAL_ENV", "CONDA_PREFIX"})
 _NPM_MOVING = frozenset({
     "prefix", "local_prefix", "location", "global", "workspace", "workspaces", "include_workspace_root",
     "dry_run", "package_lock", "package_lock_only", "omit", "only", "production", "save"})
@@ -121,7 +128,54 @@ def execute(argv: list[str], root: Path, directory: str, project: dict | None = 
     if ("/" in command[0] or "\\" in command[0]) and not os.path.isabs(command[0]):
         command[0] = tools.resolve(command[0], root) or str(Path(root) / command[0])
     cwd = cwd or (Path(root) / directory if directory != "." else Path(root))
-    return tools.run(command + argv[1:], cwd, timeout_s, {**moved_variables(), **ENV, **(env or {})})
+    own = env or {}
+    env = {**moved_variables(), **ENV, **own}
+    if name != "uv" or "UV_PROJECT_ENVIRONMENT" in own:
+        return tools.run(command + argv[1:], cwd, timeout_s, env)
+    # uv lancia l'interprete di `.venv`, che può venire dal repository: gli si dà una cartella vuota
+    temp = private_temp(root, "avt-uv-")
+    try:
+        env["UV_PROJECT_ENVIRONMENT"] = str(temp / "env")
+        return tools.run(command + argv[1:], cwd, timeout_s, env)
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
+
+
+def private_temp(root: Path, prefix: str) -> Path:
+    """Una cartella temporanea nuova, fuori dal progetto `root`, che nessun altro utente può preparare.
+    cargo, uv, npm e git cercano la configurazione anche nelle cartelle sopra: sotto `/tmp`, dove tutti
+    scrivono, chiunque può farne trovare una. Su Windows quella di sistema è già dell'utente; altrove si
+    usa `avt` nella cache dell'utente. Chi chiama la toglie."""
+    if not _SHARED_TEMP:
+        return Path(os.path.realpath(tempfile.mkdtemp(prefix=prefix)))
+    cache = os.environ.get("XDG_CACHE_HOME", "")
+    folder = Path(os.path.realpath(cache if os.path.isabs(cache) else Path.home() / ".cache")) / "avt"
+
+    def unsafe(path: Path, reason: str) -> AvtError:
+        return AvtError("ENV_NOT_READY", f"Cartella temporanea non sicura: {clip(str(path))} {reason}. "
+                        "Correggila o imposta XDG_CACHE_HOME", "not_run")
+
+    base = Path(os.path.realpath(root))
+    if base == folder or base in folder.parents:
+        raise unsafe(folder, "è dentro il progetto")
+    try:
+        for path in (*reversed(folder.parents), folder):
+            if not os.path.lexists(path):
+                path.mkdir(mode=0o700, exist_ok=True)
+            if is_link(path):
+                raise unsafe(path, "è un collegamento")
+            info = _stat(path)
+            if info.st_uid != _uid() and (path == folder or info.st_uid != 0):
+                raise unsafe(path, "è di un altro utente")
+            if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+                raise unsafe(path, "è scrivibile da altri utenti")
+        return Path(tempfile.mkdtemp(prefix=prefix, dir=folder))
+    except OSError as exc:
+        raise unsafe(folder, f"non si può usare ({type(exc).__name__})") from None
+
+
+def _uid() -> int:
+    return os.getuid()
 
 
 def moved_variables() -> dict[str, None]:
@@ -340,7 +394,12 @@ def _text(root: Path, file: str) -> str | None:
 
 
 def _npm_refusal(root: Path, eco: deps.Ecosystem) -> str | None:
-    file = posixpath.normpath(posixpath.join(eco.directory, ".npmrc"))
+    """npm legge il `.npmrc` della radice del workspace, che può stare in una cartella sopra."""
+    return next((r for folder in _above(eco.directory)
+                 if (r := _npmrc_refusal(root, posixpath.join(folder, ".npmrc")))), None)
+
+
+def _npmrc_refusal(root: Path, file: str) -> str | None:
     try:
         text = _text(root, file) or ""
     except AvtError:

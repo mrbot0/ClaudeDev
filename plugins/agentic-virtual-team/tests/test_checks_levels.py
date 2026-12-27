@@ -1450,10 +1450,10 @@ def test_level3_overflowing_yaml_does_not_stop_the_level(project_root, monkeypat
 @pytest.mark.parametrize("host", ["10.0.0.1;x", "10.0.0.1,x", "10.0.0.1&x", '"10.0.0.1"',
                                   "<10.0.0.1>", "a!b.example"])
 def test_endpoint_refuses_odd_host_characters(host):
-    endpoint, hint = checks_target._read_endpoint(f"http://{host}/")
+    endpoint, hint = checks_target.read_endpoint(f"http://{host}/")
     assert endpoint is None and "lettere, cifre" in hint
 
 
 @pytest.mark.parametrize("host", ["my_host", "a-b.example", "xn--bcher-kva.example", "10.0.0.2"])
 def test_endpoint_keeps_ordinary_hosts(host):
-    assert checks_target._read_endpoint(f"http://{host}/")[0] == ("http", host, 80)
+    assert checks_target.read_endpoint(f"http://{host}/")[0] == ("http", host, 80)

@@ -71,7 +71,7 @@ Controlla anche il nome lettera per lettera, la pagina del progetto e la data de
 
 `license-check.py` usa una tabella locale per il caso di una libreria non modificata e distribuita con il progetto. Non è un parere legale. Una licenza, un'eccezione o un'espressione che non conosce dà `LICENSE_UNKNOWN`, mai compatibile: la decisione è dell'utente. Con `verdict` `compatible` leggi anche `notes`, che elenca le condizioni.
 
-`advisories.py` controlla le versioni del lockfile, anche se gli dai il manifest. Con un file requirements serve `==` per ogni voce, anche dei file inclusi: senza, o con un include remoto o una voce senza nome, l'esito è `not_run` `NO_PACKAGE_SOURCES`. Se `osv-scanner.toml` accanto al lockfile esclude delle vulnerabilità, `ADVISORY_EXCEPTIONS` le elenca con il motivo e l'esito non è mai `pass`: riporta l'elenco all'utente.
+`advisories.py` controlla le versioni del lockfile, anche se gli dai il manifest. Con un file requirements serve `==` per ogni voce, anche dei file inclusi: senza, o con un include remoto o una voce senza nome, l'esito è `not_run` `NO_PACKAGE_SOURCES`. Se `osv-scanner.toml` accanto al lockfile esclude delle vulnerabilità, `ADVISORY_EXCEPTIONS` le elenca con il motivo e l'esito non è mai `pass`: riporta l'elenco all'utente. Vale come eccezione anche una chiave che lo script non conosce.
 
 ## Installazione riproducibile
 
@@ -100,9 +100,9 @@ Nessun gestore parte se manifest, lockfile o configurazione contengono in un pun
 
 | File | Rifiutato (`UNSAFE_COMMAND`) | Non controllato |
 |---|---|---|
-| `.npmrc` | `git`, `script-shell`, `node-options`, `prefix`, `global` e simili | registri, proxy e certificati; il `.npmrc` dell'utente |
+| `.npmrc`, anche nelle cartelle sopra fino alla radice del progetto | `git`, `script-shell`, `node-options`, `prefix`, `global` e simili | registri, proxy e certificati; il `.npmrc` dell'utente |
 | `.cargo/config.toml`, `rust-toolchain.toml` | `rustc*`, `credential-*`, `include`, compilatore con un percorso | `linker` e `runner`, che partono solo con i test; la configurazione dell'utente |
-| `pyproject.toml`, `.python-version` | metadati da calcolare, sorgenti locali da compilare, interprete con un percorso, plugin di poetry | un `.venv` già presente, di cui uv lancia l'interprete; `uv.toml` |
+| `pyproject.toml`, `.python-version` | metadati da calcolare, sorgenti locali da compilare, interprete con un percorso, plugin di poetry | `uv.toml`. Un `.venv` del progetto non si usa: uv riceve una cartella nuova |
 | `go.mod` | `replace` fuori dal progetto | `replace` verso una cartella del progetto; `go.work` si ignora |
 
 ## Aggiornamenti
@@ -124,7 +124,7 @@ Per un major aggiungi `--approval APR-0007`.
 Come lavora `apply`:
 
 1. Rifiuta un albero con modifiche o file non tracciati, un merge o un rebase in corso, un ramo che esiste già.
-2. Crea il ramo in una cartella temporanea (`git worktree`). Il tuo ramo e i tuoi file non cambiano mai, neanche se il processo si interrompe.
+2. Crea il ramo in una cartella temporanea (`git worktree`). Il tuo ramo e i tuoi file non cambiano mai, neanche se il processo si interrompe. Fuori da Windows la cartella sta in `~/.cache/avt` (o `$XDG_CACHE_HOME/avt`), non in `/tmp`: se quella cartella o una sopra è scrivibile da altri utenti l'esito è `not_run` `ENV_NOT_READY`.
 3. Aggiorna manifest e lockfile, installa senza script e lancia i test di `checks.level3` (`pytest`, `vitest` e i comandi del progetto).
 4. Se tutto passa lascia sul ramo un solo commit con manifest e lockfile. Se qualcosa fallisce toglie ramo e cartella.
 
@@ -152,11 +152,11 @@ Mai risolverli a mano. Risolvi il manifest, riparti dal lockfile di uno dei due 
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `deps-check.py` | manifest, lockfile e importazioni | `LOCK_OUT_OF_SYNC`, `MISSING_DEPENDENCY`, `VERSION_CONFLICT`; avvisi `UNUSED_DEPENDENCY`, `DUPLICATE_DEPENDENCY`, `IMPORTS_NOT_CHECKED`; `not_run` `PARSE_ERROR`, `NO_PACKAGE_SOURCES`, `ECOSYSTEM_UNSUPPORTED`, `PARSER_MISSING` |
-| `lock-verify.py` | installazione dal lockfile, senza installare | `NOT_REPRODUCIBLE` (anche avviso, senza impronte), `HASH_MISMATCH`; `not_run` `TOOL_NOT_INSTALLED`, `REGISTRY_UNREACHABLE`, `UNSAFE_COMMAND` |
+| `lock-verify.py` | installazione dal lockfile, senza installare | `NOT_REPRODUCIBLE` (anche avviso, senza impronte), `HASH_MISMATCH`; `not_run` `ENV_NOT_READY`, `TOOL_NOT_INSTALLED`, `REGISTRY_UNREACHABLE`, `UNSAFE_COMMAND` |
 | `advisories.py --manifest F` | vulnerabilità note, con `osv-scanner` | `VULNERABLE`; `not_run` `ADVISORY_EXCEPTIONS`, `TOOL_NOT_INSTALLED`, `NO_PACKAGE_SOURCES`, `REGISTRY_UNREACHABLE` |
 | `license-check.py --license L --project-license P` | compatibilità delle licenze | `LICENSE_INCOMPATIBLE`, `LICENSE_UNKNOWN` |
-| `deps-update.py propose [--kind patch/minor/major/security]` | scrive le proposte | `not_run` `UPDATE_UNSUPPORTED`, `UNSAFE_COMMAND`; `VULNERABLE` se la correzione non è automatica |
-| `deps-update.py apply --proposal F --branch B [--approval APR-n]` | applica su un ramo nuovo | `MAJOR_NEEDS_APPROVAL`, `TESTS_FAILED_AFTER_UPDATE`, `UPDATE_FAILED`, `PROPOSAL_STALE`, `TREE_NOT_CLEAN`, `GIT_OPERATION_IN_PROGRESS`, `BRANCH_INVALID`, `GIT_FAILED`; avviso `CLEANUP_INCOMPLETE`; `not_run` `NO_CHECKS_CONFIGURED`, `UPDATE_UNSUPPORTED`, `UNSAFE_COMMAND` |
+| `deps-update.py propose [--kind patch/minor/major/security]` | scrive le proposte | `not_run` `ENV_NOT_READY`, `UPDATE_UNSUPPORTED`, `UNSAFE_COMMAND`; `VULNERABLE` se la correzione non è automatica |
+| `deps-update.py apply --proposal F --branch B [--approval APR-n]` | applica su un ramo nuovo | `MAJOR_NEEDS_APPROVAL`, `TESTS_FAILED_AFTER_UPDATE`, `UPDATE_FAILED`, `PROPOSAL_STALE`, `TREE_NOT_CLEAN`, `GIT_OPERATION_IN_PROGRESS`, `BRANCH_INVALID`, `GIT_FAILED`; avviso `CLEANUP_INCOMPLETE`; `not_run` `ENV_NOT_READY`, `NO_CHECKS_CONFIGURED`, `UPDATE_UNSUPPORTED`, `UNSAFE_COMMAND` |
 
 Un `not_run` o un `error` non è un successo: dichiaralo nel report.
 

@@ -532,7 +532,7 @@ def _collect(active: dict[str, Requirement], sources: _Sources,
             if rid not in active:
                 orphans.setdefault(title.where, set()).add(rid)
             elif not tests[rid]:
-                tests[rid][f"{clip(title.where, 80)}::{clip(name, 80)}"] = None
+                tests[rid][f"{clip(title.where, 80)}::{clip(redact(name), 80)}"] = None
     for where, ids in orphans.items():
         details.add(Detail("ORPHAN_TEST", "warning", "Test che cita requisiti assenti o rimossi: "
                            f"{clip(', '.join(sorted(ids)))}", where))
@@ -542,7 +542,7 @@ def _collect(active: dict[str, Requirement], sources: _Sources,
             for rid in evidence.red(case) & active.keys():
                 seen[rid].add("failed")
                 if not tests[rid]:
-                    tests[rid][clip(_plain(case.name), 100)] = None
+                    tests[rid][clip(redact(_plain(case.name)), 100)] = None
         elif fresh:
             ids, other = evidence.green(case)
             unproved += other

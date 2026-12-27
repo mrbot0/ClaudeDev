@@ -8,7 +8,7 @@ import time
 import pytest
 import yaml
 
-from avt import migrations
+from avt import checks_target, migrations
 from avt.errors import AvtError
 
 DRYRUN = "skills/data-engineering/scripts/migration-dryrun.py"
@@ -149,7 +149,7 @@ def test_dryrun_allows_target(migration_project, envs, target):
     ("staging", False), ("delivery", False), ("olive", False),
 ])
 def test_production_names(name, production):
-    assert migrations._looks_like_production(name) is production
+    assert checks_target.looks_like_production(name) is production
 
 
 @pytest.mark.parametrize("args", [["--target", "ignoto"], ["--target", ""], []])

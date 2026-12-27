@@ -210,6 +210,37 @@ def test_exceptions_are_listed_and_never_pass(project_root, monkeypatch):
     assert advisories.check(project_root, "package-lock.json")[0] == Status.PASS
 
 
+@pytest.mark.parametrize("text,shown", [
+    ('[[ignoredvulns]]\nID = "CVE-7"\nReason = "perché"\n', "CVE-7 (perché)"),
+    ('[[packageOverrides]]\nName = "beta"\nIGNORE = true\n', "beta"),
+    ('[[PACKAGEOVERRIDES]]\nname = "beta"\nVulnerability.Ignore = true\n', "beta"),
+    ('goversionoverride = "1.0"\n', "GoVersionOverride"),
+    ('NuovaChiave = true\n', "nuovachiave"),
+    ('"IgnoredVuln\u017f" = [{id = "CVE-7"}]\n', "ignoredvuln"),  # per Go `\u017f` vale `s`
+    ('[[PackageOverrides]]\nname = "x"\nnuova = 1\nlicense.override = ["MIT"]\n', "nuova"),
+    ('[[PackageOverrides]]\nname = "x"\nlicense.nuova = 1\n', "license.nuova"),
+    ('[[PackageOverrides]]\nname = "x"\nignore = false\nIgnore = true\n', "non si legge"),
+    ('IgnoredVulns = []\nignoredVulns = [{id = "CVE-7"}]\n', "non si legge"),
+])
+def test_exception_keys_are_read_like_osv_scanner(project_root, monkeypatch, text, shown):
+    """osv-scanner non distingue le maiuscole; una chiave sconosciuta vale come eccezione."""
+    _lock(project_root)
+    (project_root / "osv-scanner.toml").write_text(text, encoding="utf-8")
+    FakeRunner(monkeypatch).set("osv-scanner", stdout='{"results": []}')
+    status, details, _ = advisories.check(project_root, "package-lock.json")
+    assert status == Status.NOT_RUN and _codes(details) == ["ADVISORY_EXCEPTIONS"]
+    assert shown in details[0].message
+
+
+def test_osv_settings_that_hide_nothing(project_root, monkeypatch):
+    _lock(project_root)
+    (project_root / "osv-scanner.toml").write_text(
+        'scanGoModVersion = true\nIgnoredVulns = []\n[[packageoverrides]]\nName = "x"\nEcosystem = "npm"\n'
+        'License.Override = ["MIT"]\nReason = "r"\n', encoding="utf-8")
+    FakeRunner(monkeypatch).set("osv-scanner", stdout='{"results": []}')
+    assert advisories.check(project_root, "package-lock.json")[0] == Status.PASS
+
+
 def test_python_2_license_and_agpl_network_note():
     assert licenses.compare("Python-2.0", "GPL-2.0-only").verdict == NO
     assert licenses.compare("Python-2.0", "MIT").verdict == OK

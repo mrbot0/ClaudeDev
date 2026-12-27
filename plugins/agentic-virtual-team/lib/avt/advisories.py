@@ -17,6 +17,11 @@ from avt.text import cap_details, clip
 
 TIMEOUT_S = 300.0
 _MAX_IDS = 20
+# tabelle di `osv-scanner.toml` e chiavi conosciute delle loro voci
+_OSV_KEYS = {
+    "ignoredvulns": {"id", "ignoreuntil", "effectiveuntil", "reason"},
+    "packageoverrides": {"name", "nameisregex", "version", "ecosystem", "group", "ignore", "vulnerability",
+                         "license", "effectiveuntil", "reason"}}
 # file che osv-scanner legge -> nome con cui riconosce il formato
 _FORMATS = {name: name for name in (
     "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "uv.lock", "poetry.lock",
@@ -104,23 +109,44 @@ def _included(root: Path, file: str) -> set[str]:
     return reached
 
 
+def _lower(table) -> dict | None:
+    """`table` con le chiavi minuscole: osv-scanner non distingue le maiuscole. `None` se non è una
+    tabella o se due chiavi diventano uguali: non si sa quale vale."""
+    if not isinstance(table, dict):
+        return None
+    out = {k.lower(): _lower(v) if isinstance(v, dict) else v for k, v in table.items()}
+    return out if len(out) == len(table) and None not in out.values() else None
+
+
 def _exceptions(root: Path, file: str) -> tuple[Detail | None, list[dict]]:
     """Le vulnerabilità che l'`osv-scanner.toml` accanto a `file` toglie dal risultato."""
     path = posixpath.join(posixpath.dirname(file), "osv-scanner.toml")
     if not os.path.lexists(Path(root) / path):
         return None, []
-    data = pkgtools._toml(Path(root), path)
+    data = _lower(pkgtools._toml(Path(root), path))
     found, readable = [], data is not None
-    for key in ("IgnoredVulns", "PackageOverrides") if readable else ():
-        entries = data.get(key, [])
-        readable = readable and isinstance(entries, list) and all(isinstance(e, dict) for e in entries)
+    for key, known in _OSV_KEYS.items() if readable else ():
+        entries = data.pop(key, [])
+        entries = [_lower(e) for e in entries] if isinstance(entries, list) else [None]
+        readable = readable and None not in entries
         for entry in entries if readable else ():
-            if key == "PackageOverrides" and not entry.get("ignore") and "vulnerability" not in entry:
-                continue  # cambia solo la licenza
+            unknown = [k for k in entry if k not in known]
+            if key == "packageoverrides":
+                license_ = entry.get("license")
+                unknown += [f"license.{k}" for k in license_ if k not in ("ignore", "override")] \
+                    if isinstance(license_, dict) else []
+                if not entry.get("ignore") and "vulnerability" not in entry and not unknown:
+                    continue  # cambia solo la licenza
             name = entry.get("id") or entry.get("name") or "ogni pacchetto"
-            found.append({"id": clip(str(name)), "reason": clip(str(entry.get("reason") or ""))})
-    if readable and data.get("GoVersionOverride"):
-        found.append({"id": "GoVersionOverride", "reason": "cambia la versione di Go controllata"})
+            reason = str(entry.get("reason") or "")
+            if unknown:
+                reason = f"chiavi non riconosciute: {', '.join(unknown)}; {reason}".removesuffix("; ")
+            found.append({"id": clip(str(name)), "reason": clip(reason)})
+    if readable:
+        data.pop("scangomodversion", None)  # aggiunge un controllo, non ne toglie
+        if data.pop("goversionoverride", None):
+            found.append({"id": "GoVersionOverride", "reason": "cambia la versione di Go controllata"})
+        found += [{"id": clip(k), "reason": "chiave non riconosciuta"} for k in data]
     if readable and not found:
         return None, []
     shown = "; ".join(f"{e['id']} ({e['reason'] or 'senza motivo'})" for e in found[:20])

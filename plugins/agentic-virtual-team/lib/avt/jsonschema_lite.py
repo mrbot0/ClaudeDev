@@ -540,13 +540,15 @@ class Schemas:
             if len(out) >= MAX_VIOLATIONS:
                 return
             name = str(raw)
-            here = _join(path, clip(name))
+            # una chiave non dichiarata puo essere un dato (email, token): nel percorso resta `*`
+            here = _join(path, clip(name) if name in known else "*")
             children = [known[name]] if name in known else []
             children += [child for source, child in patterns.items()
                          if self._pattern(source).search(name, self._charge)]
             if not children and schema.get("additionalProperties", True) is not True:
                 if schema["additionalProperties"] is False:
-                    out.append(Violation(here, "additionalProperties", "proprieta non prevista"))
+                    out.append(Violation(_join(path, clip(name)), "additionalProperties",
+                                         "proprieta non prevista"))
                     continue
                 children = [schema["additionalProperties"]]
             for child in children or [True]:

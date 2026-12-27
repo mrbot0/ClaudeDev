@@ -176,6 +176,13 @@ def host_access(data: dict, file: str) -> list[Detail]:
         if value:
             add(name, value)
     features = data.get("features")
+    sources = [(name, data.get(name)) for name in ("image", "dockerFile", "dockerComposeFile")]
+    sources += [("build.dockerfile", build.get("dockerfile"))]
+    sources += [("features", name) for name in features] if isinstance(features, dict) else []
+    for name, value in sources:
+        if value:
+            add("non verificato: i metadati (devcontainer.metadata) possono chiedere privilegi e cartelle "
+                f"della macchina: {name} {_text(value)}")
     if isinstance(features, dict):
         features = {k: v for k, v in features.items() if not _FEATURE.fullmatch(k)}
     if features:

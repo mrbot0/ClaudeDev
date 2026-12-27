@@ -591,7 +591,7 @@ class _Worktree:
 
     # ------------------------------------------------------------ lavoro
     def run(self, proposal: dict, tests: list) -> tuple[list[Detail], str]:
-        temp = Path(os.path.realpath(tempfile.mkdtemp(prefix="avt-deps-")))
+        temp = pkgtools.private_temp(self.root, "avt-deps-")
         tree = temp / "w"
         done = False
         created = True
@@ -644,8 +644,8 @@ class _Worktree:
             raise _stop("GIT_FAILED", "Un hook ha aggiunto altri file al commit")
         return warnings
 
-    def _manager(self, argv: list[str], base: Path, folder: str) -> None:
-        run = pkgtools.execute(argv, base, folder, self.project)
+    def _manager(self, argv: list[str], base: Path, folder: str, env: dict | None = None) -> None:
+        run = pkgtools.execute(argv, base, folder, self.project, env=env)
         problem = _failed(run, argv[0], argv[1], clip(folder))
         if problem is None:
             return
@@ -691,11 +691,15 @@ class _Worktree:
                               eco.directory)
                 paths.append(str(folder / "node_modules" / ".bin"))
             elif tool == "uv" and eco.manifests:
+                # un `.venv` in git non si usa: uv ne lancerebbe l'interprete
+                venv = folder / ".venv"
+                if os.path.lexists(venv):
+                    venv = Path(tempfile.mkdtemp(prefix=".venv-", dir=folder)) / "env"
                 # il progetto non si installa (sarebbe una build): si importa dalle sue cartelle
                 self._manager(["uv", "sync", "--frozen", "--no-build", "--no-python-downloads",
                                "--no-install-workspace", "--all-groups", "--all-extras"], base,
-                              eco.directory)
-                paths.append(str(folder / ".venv" / ("Scripts" if os.name == "nt" else "bin")))
+                              eco.directory, {"UV_PROJECT_ENVIRONMENT": str(venv)})
+                paths.append(str(venv / ("Scripts" if os.name == "nt" else "bin")))
                 sources += [str(p) for p in (folder / "src", folder) if p.is_dir()]
         self._configure(base, tests)
         search = {"PATH": os.pathsep.join([*paths, os.environ.get("PATH", "")])}

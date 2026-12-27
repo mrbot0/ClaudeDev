@@ -422,12 +422,12 @@ I livelli 3 e 4 possono durare più di quanto il tool `Bash` attende: si avviano
 ### 6.4 Guardia sugli ambienti
 
 `--target` è il **nome** di un ambiente di `environments` (00 §9), mai un URL; un nome sconosciuto dà `ARGS_INVALID`. L'URL si controlla prima di avviare qualunque strumento: se non è ammesso l'esito è `fail` `TARGET_NOT_ALLOWED` e nessuno strumento parte. Non è ammesso se:
-1. l'ambiente si chiama `production`, comunque siano scritte le maiuscole;
-2. ha lo stesso host e la stessa porta di `production` (le porte 80 e 443 valgono come una sola); schema, percorso e query non contano;
-3. l'URL di `production` è presente ma non è leggibile: senza sapere qual è la produzione non si parte;
+1. il suo nome è quello di una produzione: contiene `prod` o `prd`, oppure la parola `live` (`production`, `prod-eu`, `Live 2`); fanno eccezione i nomi interi come `pre-prod` e `non-prod`. Nel dubbio è produzione;
+2. ha lo stesso host e la stessa porta di un ambiente di produzione (le porte 80 e 443 valgono come una sola); schema, percorso e query non contano;
+3. l'URL di un ambiente di produzione è presente ma non è leggibile: senza sapere qual è la produzione non si parte;
 4. schema, host e porta non sono in `dast_allowlist`;
 5. l'URL non è `http` o `https`, oppure contiene credenziali, spazi o una barra rovesciata;
-6. l'host, suo o di `production`, non ha una forma ammessa.
+6. l'host, suo o della produzione, non ha una forma ammessa.
 
 **Forma canonica degli host.** Il confronto avviene in minuscolo e senza punto finale. Le forme abbreviate, esadecimali e decimali di un IPv4 diventano `a.b.c.d` (`127.1`, `0x7f.0.0.1` e `2130706433` sono `127.0.0.1`), un IPv6 si riduce alla forma compressa e un IPv4 mappato in IPv6 al suo IPv4. Sono rifiutati:
 - gli IPv4 con zeri iniziali (`010.0.0.1`), che alcuni programmi leggono in ottale e altri in decimale;

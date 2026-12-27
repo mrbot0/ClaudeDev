@@ -163,7 +163,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/security-engineering/scripts/security-heade
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `authz-matrix.py --requirements R --tests C` | confronta la matrice con le dichiarazioni `authz:` dei test | `ROLE_RESOURCE_UNTESTED`, `AUTHZ_CONFLICT`, `AUTHZ_MATRIX_INVALID`, `REQUIREMENTS_NOT_FOUND`, `REQUIREMENTS_UNREADABLE`, `PATH_NOT_FOUND`, `INPUT_OUTSIDE_ROOT`, `INPUT_UNREADABLE`, `INPUT_TOO_LARGE` (`fail`); `AUTHZ_UNDECLARED` (avviso se la cella è vuota o la coppia non c'è, `fail` se il testo non si riconosce); `AUTHZ_MARKER_INVALID`, `FILE_SKIPPED` (avviso); `AUTHZ_MATRIX_MISSING` (avviso, `not_run`) |
+| `authz-matrix.py --requirements R --tests C` | confronta la matrice con le dichiarazioni `authz:` dei test | `ROLE_RESOURCE_UNTESTED`, `AUTHZ_CONFLICT`, `AUTHZ_MATRIX_INVALID`, `REQUIREMENTS_NOT_FOUND`, `REQUIREMENTS_UNREADABLE`, `PATH_NOT_FOUND`, `INPUT_OUTSIDE_ROOT`, `INPUT_UNREADABLE`, `INPUT_TOO_LARGE` (`fail`); `AUTHZ_UNDECLARED` (avviso se la cella è vuota o la coppia non c'è, `fail` se il testo non si riconosce); `AUTHZ_MARKER_INVALID`, `FILE_SKIPPED` (avviso; un file di test con errori di sintassi toglie il `pass`: `not_run`); `AUTHZ_MATRIX_MISSING` (avviso, `not_run`) |
 | `security-headers.py --url U` | legge una pagina e giudica le intestazioni | `HEADER_MISSING`, `HEADER_WEAK` (`fail` o avviso secondo la gravità); `TARGET_NOT_ALLOWED`, `PRODUCTION_TARGET` (`fail`); `PAGE_NOT_CHECKED`, `ENV_NOT_READY` (avviso, `not_run`) |
 
 **`authz-matrix.py`**

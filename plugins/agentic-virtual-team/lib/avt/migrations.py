@@ -16,7 +16,7 @@ from pathlib import Path
 
 from avt import config, inputs, tools
 from avt.checks import timeout_from_env
-from avt.checks_target import _production_names, _read_endpoint, _same_service
+from avt.checks_target import production_names, read_endpoint, same_service
 from avt.errors import AvtError
 from avt.openapi import check_argv
 from avt.paths import rel_posix
@@ -27,16 +27,6 @@ from avt.text import CappedDetails, clip
 # ---------------------------------------------------------------- ambiente di prova
 
 COMMAND_TIMEOUT_S = 900.0  # per ciascun comando: il ritorno indietro ha sempre il suo tempo
-_PRODUCTION_LIKE = re.compile(r"prod|prd|(?<![a-z])live(?![a-z])")
-_BEFORE_PRODUCTION = re.compile(
-    r"(?:pre|non)[-_. ]?(?:prod|prd|live|production|produzione)[-_. ]?\d*")
-
-
-def _looks_like_production(name) -> bool:
-    """`production`, `prod-eu`, `proddb`, `Live 2`; non `pre-prod`, `non-prod`, `preprod2`. Solo
-    il nome intero vale come eccezione: nel dubbio e produzione."""
-    lowered = str(name).strip().lower()
-    return bool(_PRODUCTION_LIKE.search(lowered)) and not _BEFORE_PRODUCTION.fullmatch(lowered)
 
 
 def _is_local(host: str) -> bool:
@@ -59,26 +49,24 @@ def check_target(project: dict, target: str) -> None:
         raise AvtError("ARGS_INVALID",
                        f"Ambiente sconosciuto: {clip(target)} (environments: {clip(known)})")
     name = clip(target)
-    declared = _production_names(envs)
-    if target in declared or _looks_like_production(target):
+    production = production_names(envs)
+    if target in production:
         raise AvtError("PRODUCTION_TARGET",
                        f"{name} è un ambiente di produzione: le migrazioni non si provano lì",
                        status="fail")
-    endpoint, reason = _read_endpoint(envs[target])
+    endpoint, reason = read_endpoint(envs[target])
     if endpoint is None:
         raise AvtError("TARGET_NOT_ALLOWED", f"l'URL di {name} non è leggibile, impossibile "
                        f"escludere la produzione: {reason}", status="fail")
-    for key in envs:
-        if key not in declared and not _looks_like_production(key):
-            continue
-        production, reason = _read_endpoint(envs[key])
-        if production is None:
+    for key in production:
+        other, reason = read_endpoint(envs[key])
+        if other is None:
             raise AvtError("TARGET_NOT_ALLOWED", f"l'URL di {clip(key)} non è leggibile, "
                            f"impossibile escludere la produzione: {reason}", status="fail")
-        if _same_service(endpoint, production):
+        if same_service(endpoint, other):
             raise AvtError("PRODUCTION_TARGET", f"{name} punta allo stesso host e porta di "
                            f"{clip(key)}", status="fail")
-    if not declared and not _is_local(endpoint[1]):
+    if not any(k.strip().lower() == "production" for k in production) and not _is_local(endpoint[1]):
         raise AvtError("TARGET_NOT_ALLOWED",
                        f"environments.production non è dichiarato: {name} non è locale e la "
                        "produzione non si può escludere", status="fail")

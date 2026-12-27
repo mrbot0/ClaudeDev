@@ -117,11 +117,11 @@ def _is_production(name: str, element: str, end: int, production: tuple[str, str
         name = f"[{name}]"
     elif "." in host:
         name = name.strip("._-")
-    endpoint = checks_target._read_endpoint(f"http://{name}{port[0] if port else ''}")[0]
+    endpoint = checks_target.read_endpoint(f"http://{name}{port[0] if port else ''}")[0]
     if endpoint is None:
         return host in name.lower() if "." in host else name.strip("._").lower() == host
     if host == "localhost":
-        return checks_target._same_service(endpoint, production)
+        return checks_target.same_service(endpoint, production)
     return checks_target._machine(endpoint[1]) == host
 
 
@@ -140,8 +140,8 @@ def _names_production(project: dict, argv: list[str], url: str, root: Path | Non
     ammessi l'indirizzo dato, `utente@host` come valore di un'opzione come `--email` e, se l'host
     non ha punti (`app`), un percorso come `tests/app`."""
     envs = project.get("environments")
-    production = [e for key in checks_target._production_names(envs)
-                  if (e := checks_target._read_endpoint(envs[key])[0])]
+    production = [e for key in checks_target.production_names(envs)
+                  if (e := checks_target.read_endpoint(envs[key])[0])]
     allowed = re.compile(rf"(?<![\w.@-]){re.escape(urlsplit(url).netloc)}(?![\w:.-])")
     remote = PurePosixPath(argv[0].replace("\\", "/")).stem.lower() in _REMOTE
     previous = ""
@@ -227,10 +227,10 @@ def _case_details(report: junit.Report, returncode: int, extra: dict) -> list[De
             message = clip(redact(case.message)) or "nessun messaggio"
         if outcome == "failed":
             details.append(Detail("TESTS_FAILED", "error", f"Test fallito: {name}: {message}",
-                                  clip(case.file) or None))
+                                  clip(redact(case.file or "")) or None))
         else:
             details.append(Detail("TEST_FLAKY", "warning", "Test riuscito solo dopo una "
-                                  f"ripetizione: {name}", clip(case.file) or None))
+                                  f"ripetizione: {name}", clip(redact(case.file or "")) or None))
     details += [Detail("RUN_ERROR", "error", f"Errore fuori dai test: {clip(redact(message))}")
                 for message in report.errors]
     if report.errors_total > len(report.errors):

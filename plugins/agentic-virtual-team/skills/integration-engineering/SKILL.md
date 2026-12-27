@@ -80,7 +80,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/integration-engineering/scripts/resilience-
 |---|---|---|
 | `contract-test.py --contract C` | esempi del contratto OpenAPI 3.0 o 3.1 contro i loro schemi | `CONTRACT_VIOLATION`, `SCHEMA_INVALID`, `SCHEMA_KEYWORD_UNSUPPORTED`, `EXAMPLE_NOT_CHECKED`, `NO_EXAMPLES` |
 | `contract-test.py --contract C --provider-url U` | risposte `GET` del fornitore contro il contratto | `CONTRACT_VIOLATION`, `OPERATION_NOT_VERIFIED`, `NO_OPERATIONS`, `ENV_NOT_READY` |
-| `message-schema.py --schema S --samples D` | ogni `.json` della cartella contro un JSON Schema | `MESSAGE_INVALID`, `SCHEMA_INVALID`, `SCHEMA_KEYWORD_UNSUPPORTED`, `NO_SAMPLES` |
+| `message-schema.py --schema S --samples D` | ogni `.json` della cartella contro un JSON Schema | `MESSAGE_INVALID`, `SCHEMA_INVALID`, `SCHEMA_KEYWORD_UNSUPPORTED`, `NO_SAMPLES`; `WALK_TRUNCATED` (`not_run`: cartella letta solo in parte) |
 | `resilience-lint.py --files ...` | regole Semgrep per Python, JavaScript e TypeScript | `NO_TIMEOUT`, `UNBOUNDED_RETRY`, `UNHANDLED_ERROR`, `TOOL_NOT_INSTALLED` |
 
 `not_run` non è un successo: scrivilo nel report. `contract-test.py` dà `pass` solo se ha verificato tutti gli esempi, o tutte le operazioni `GET`; quelle diverse da `GET` non si chiamano mai per scelta: il riepilogo dice quante sono e vanno provate con un test del progetto. Una risposta di errore coperta solo da `default` e un corpo che non è JSON non verificano l'operazione. Gli schemi si leggono in un sottoinsieme di JSON Schema; una parola chiave non gestita è segnalata, mai ignorata.

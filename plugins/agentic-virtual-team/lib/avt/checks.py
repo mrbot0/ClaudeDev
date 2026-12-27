@@ -7,7 +7,6 @@ import json
 import math
 import os
 import re
-import shutil
 import signal
 import subprocess
 import tempfile
@@ -121,7 +120,7 @@ def _trim(text: str) -> str:
 
 
 def run_tool(name: str, command: list[str], file: Path, timeout_s: float) -> dict:
-    exe = shutil.which(command[0])
+    exe = tools.resolve(command[0], os.getcwd())
     if exe is None:
         return {"tool": name, "status": "not_run", "output": f"{command[0]} non installato"}
     argv = [exe] + [a.replace("{file}", str(file)) for a in command[1:]]

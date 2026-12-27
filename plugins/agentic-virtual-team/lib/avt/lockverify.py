@@ -9,7 +9,6 @@ import os
 import posixpath
 import re
 import shutil
-import tempfile
 from collections import deque
 from pathlib import Path
 
@@ -110,7 +109,7 @@ def _npm_in_copy(root: Path, eco: Ecosystem, argv: list[str], project: dict, loc
     """Lancia npm su una copia di manifest (workspace compresi), lockfile e `.npmrc`."""
     config = posixpath.normpath(posixpath.join(eco.directory, ".npmrc"))
     files = [*eco.manifests, lock, *([config] if os.path.lexists(root / config) else [])]
-    temp = Path(os.path.realpath(tempfile.mkdtemp(prefix="avt-lock-")))
+    temp = pkgtools.private_temp(root, "avt-lock-")
     try:
         base = temp / "w"  # un percorso `../x` del lockfile resta nella cartella temporanea
         for file in files:

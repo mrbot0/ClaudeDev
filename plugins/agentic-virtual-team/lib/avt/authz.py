@@ -192,8 +192,9 @@ def _undeclared_actors(doc: Document, roles: set[str], details: CappedDetails) -
 # ---------------------------------------------------------------- test
 
 def _read_tests(root: Path, base: Path, details: CappedDetails
-                ) -> tuple[dict[tuple[str, str, str], str], int]:
-    """({(ruolo, risorsa, esito): `file:riga` del primo test}, test con una dichiarazione che non girano).
+                ) -> tuple[dict[tuple[str, str, str], str], int, int]:
+    """({(ruolo, risorsa, esito): `file:riga` del primo test}, test con una dichiarazione che non girano,
+    file di test non leggibili).
 
     Per attribuire una dichiarazione al suo test si riusa `testsrc`, che collega ai test gli ID dei
     requisiti: ogni dichiarazione diventa un ID provvisorio, dopo aver tolto quelli veri."""
@@ -205,7 +206,7 @@ def _read_tests(root: Path, base: Path, details: CappedDetails
         raise AvtError("INPUT_TOO_LARGE", f"--tests: oltre {MAX_WALK_ENTRIES} voci o "
                        f"{MAX_TOTAL_BYTES} byte: indica una cartella più precisa", status="fail")
     claims: dict[tuple[str, str, str], str] = {}
-    skipped = 0
+    skipped = unread = 0
     for path, _ in found:
         rel = rel_posix(root, path)
         try:
@@ -243,6 +244,7 @@ def _read_tests(root: Path, base: Path, details: CappedDetails
         if tests is None:
             details.add(Detail("FILE_SKIPPED", "warning", "File Python con errori di sintassi: i "
                                                           "suoi test non contano", clip(rel)))
+            unread += 1
             continue
         skipped += off
         owned = {ref for test in tests for ref in test.ids}
@@ -257,7 +259,7 @@ def _read_tests(root: Path, base: Path, details: CappedDetails
         for test in tests:
             for ref in test.ids:
                 claims.setdefault(marks[int(ref[4:]) - 1], clip(f"{rel}:{test.line}"))
-    return claims, skipped
+    return claims, skipped, unread
 
 
 # ---------------------------------------------------------------- confronto
@@ -276,7 +278,7 @@ def check(root: Path, requirements_arg: str, tests_arg: str) -> tuple[str, dict,
     pairs = _matrix(doc, details)
     if pairs:
         _undeclared_actors(doc, {role for role, _ in pairs}, details)
-    claims, skipped = _read_tests(root, base, details)
+    claims, skipped, unread = _read_tests(root, base, details)
     covered, matrix = 0, []
     for (role, resource), pair in pairs.items():
         name = f"{pair.role} × {pair.resource}"
@@ -302,4 +304,6 @@ def check(root: Path, requirements_arg: str, tests_arg: str) -> tuple[str, dict,
                                f"la matrice dice {known.expected if known else DENY}"
                                f"{'' if known else ' (coppia non dichiarata)'}", where))
     extra = {"pairs": len(pairs), "covered": covered, "skipped_tests": skipped, "matrix": matrix}
-    return "fail" if details.error_total else "pass", extra, details.result()
+    # un file di test non letto puo contraddire la matrice: niente `pass`
+    status = "fail" if details.error_total else "not_run" if unread else "pass"
+    return status, extra, details.result()

@@ -92,7 +92,7 @@ Costruire e avviare un devcontainer **esegue ciò che il progetto dichiara**: il
 python "${CLAUDE_PLUGIN_ROOT}/skills/dev-environment/scripts/devcontainer-build.py" --root "${CLAUDE_PROJECT_DIR}" --inspect
 ```
 
-`--inspect` non giudica: mostra per intero `runArgs`, `build.options`, `mounts`, le `features` fuori da un piccolo elenco noto, i percorsi fuori dal progetto e le variabili d'ambiente lette dalla macchina. Non legge il `Dockerfile` né il contenuto delle `features`.
+`--inspect` non giudica: mostra per intero `runArgs`, `build.options`, `mounts`, le `features` fuori da un piccolo elenco noto, i percorsi fuori dal progetto e le variabili d'ambiente lette dalla macchina. Non legge il `Dockerfile` né il contenuto delle `features`. Un'immagine, un `Dockerfile` o una feature possono chiedere privilegi e cartelle della macchina nei propri metadati (`devcontainer.metadata`): lo script non può verificarlo e lo dichiara con una voce `HOST_ACCESS` per ognuno. Usa solo immagini di cui l'utente si fida.
 
 **Serve la conferma dell'utente** se il file non l'ha scritto il team in questa sessione, o se l'elenco contiene voci `HOST_ACCESS`. Mostragli l'elenco, il `Dockerfile` e gli eventuali file Compose, che `--inspect` nomina ma non analizza. Poi:
 

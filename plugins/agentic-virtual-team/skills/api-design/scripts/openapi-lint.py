@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """openapi-lint.py: controllo dei contratti OpenAPI (skill api-design)."""
 import argparse
-import shutil
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
-from avt import openapi, paths  # noqa: E402
+from avt import openapi, paths, tools  # noqa: E402
 from avt.errors import AvtError  # noqa: E402
 from avt.result import Result, Status, run_cli  # noqa: E402
 
@@ -44,7 +43,7 @@ def handler(args) -> Result:
     doc = openapi.load(root, args.contract)
     engine = "spectral" if args.engine == "spectral" else "internal"
     if engine == "spectral":
-        details = _spectral(doc, shutil.which("spectral"))
+        details = _spectral(doc, tools.which("spectral"))
     else:
         details = openapi.lint_internal(doc)
     blocking = [d for d in details if d.severity == "error"]

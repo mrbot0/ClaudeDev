@@ -18,6 +18,7 @@ from pathlib import Path
 from avt import config, diffs, guardrails, paths, practice_rules, practices, tools
 from avt.errors import AvtError
 from avt.links import is_link, is_link_info
+from avt.redact import redact
 from avt.result import Detail
 from avt.text import MAX_DETAILS, cap_details, clip
 
@@ -349,7 +350,7 @@ def _fault(run: tools.ToolRun, tool: str, timeout_s: float):
 
 
 def _tool_error(message: str, code: str = "TOOL_ERROR"):
-    return "error", [Detail(code, "error", clip(message))], []
+    return "error", [Detail(code, "error", clip(redact(message)))], []
 
 
 def _rel_of(raw, work: Path) -> str:
@@ -447,7 +448,7 @@ def _semgrep_result(run: tools.ToolRun, work: Path, timeout_s: float, counts: di
     if serious:
         text = first.get("message") if isinstance(first, dict) else first
         details.append(Detail("TOOL_ERROR", "error",
-                              f"semgrep ha segnalato {serious} errori: {clip(text)}"))
+                              f"semgrep ha segnalato {serious} errori: {clip(redact(str(text)))}"))
     if warned:
         details.append(Detail("TOOL_WARNINGS", "warning",
                               f"semgrep ha segnalato {warned} avvisi (file non analizzati del "
