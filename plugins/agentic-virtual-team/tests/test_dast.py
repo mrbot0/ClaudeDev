@@ -495,6 +495,24 @@ def test_position_keeps_the_path_without_private_parts(project_root, monkeypatch
     assert f"GET {URL}{shown}. Rapporto" in evidence
 
 
+@pytest.mark.parametrize("site,auth,exposed", [
+    ("https://staging.example.test.evil.it", True, True), ("http://xstaging.example.test:8080", True, True),
+    ("https://STAGING.example.test.evil.it", True, True),
+    ("https://staging.example.test.evil.it", False, False), ("https://cdn.example.test", True, False),
+    ("http://staging.example.test:8080", True, False)])
+def test_credential_sent_to_a_similar_host(project_root, monkeypatch, site, auth, exposed):
+    """ZAP manda l'intestazione a ogni host il cui nome contiene quello del bersaglio."""
+    _config(project_root)
+    monkeypatch.setenv("DAST_ACCOUNT", "Bearer SEGRETO9")
+    report = _report()
+    report["site"].append({"@name": site, "alerts": []})
+    Zap(monkeypatch, report)
+    file = _auth(project_root, "value_env: DAST_ACCOUNT\n") if auth else None
+    status, _, details = _run(project_root, auth=file)
+    assert ("CREDENTIAL_EXPOSED" in _codes(details)) is exposed
+    assert status == ("fail" if exposed else "pass")
+
+
 # ---------------------------------------------------------------- validita della scansione
 
 def _insight(level, key="insight.code.5xx"):

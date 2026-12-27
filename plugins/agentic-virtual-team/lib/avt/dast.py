@@ -394,6 +394,14 @@ def _production_seen(project: dict, sites: list[str]) -> bool:
     return any(_same_service(site, p) for site in seen for p in production if p)
 
 
+def _credential_seen(url: str, sites: list[str]) -> bool:
+    """ZAP confronta `ZAP_AUTH_HEADER_SITE` per "contiene": un altro host il cui nome comprende
+    quello del bersaglio ha ricevuto la credenziale."""
+    target = _read_endpoint(url)[0]
+    seen = filter(None, (_read_endpoint(s)[0] for s in set(sites)))
+    return any(site[1] != target[1] and target[1] in site[1] for site in seen)
+
+
 def _judge(run: tools.ToolRun, folder: Path, url: str, project: dict, secret: str | None,
            timeout_s: float, shown: str) -> tuple[str, list[Detail], str | None]:
     """(stato, rilievi, testo del rapporto da conservare)."""
@@ -432,6 +440,11 @@ def _judge(run: tools.ToolRun, folder: Path, url: str, project: dict, secret: st
         details.insert(0, Detail("PRODUCTION_TARGET", "error", "Durante la scansione ZAP ha raggiunto "
                                  "la produzione, di solito per un reindirizzamento: ferma le "
                                  "scansioni e avvisa il responsabile"))
+    if secret is not None and _credential_seen(url, sites):
+        status = "fail"
+        details.insert(0, Detail("CREDENTIAL_EXPOSED", "error", "ZAP ha contattato un altro host il cui "
+                                 "nome contiene quello del bersaglio e gli ha mandato la credenziale "
+                                 "di --auth: revocala e avvisa il responsabile"))
     return status, details, _cleaned(json.loads(text), hide)
 
 

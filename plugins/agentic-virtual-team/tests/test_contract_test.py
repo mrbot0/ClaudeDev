@@ -251,6 +251,18 @@ def test_operations_that_cannot_be_called(project_root, server, path, op, extra)
     assert _codes(details) == ["OPERATION_NOT_VERIFIED"] and out["operations_unverified"] == 1
 
 
+@pytest.mark.parametrize("name", [
+    "X-HTTP-Method-Override", "x_http_method_override", "X-HTTP-Method", "X-Method-Override",
+    "X-Original-URL", "X-Rewrite-URL", "Forwarded", "X-Forwarded-Host", "X_Forwarded_For",
+    "X-Real-IP", "X-Original-Method"])
+def test_headers_that_change_the_request_are_not_sent(project_root, server, name):
+    status, details, _ = _provider(project_root, server, {"/o": {"get": {
+        "responses": _ok(), "parameters": [{"name": name, "in": "header", "required": True,
+                                            "example": "DELETE"}]}}})
+    assert status == "not_run" and server.hits == []
+    assert _codes(details) == ["OPERATION_NOT_VERIFIED"]
+
+
 def test_optional_security_is_called(project_root, server):
     status, _, _ = _provider(project_root, server, {"/o": {"get": {
         "responses": _ok(), "security": [{}, {"token": []}]}}})

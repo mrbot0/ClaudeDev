@@ -33,7 +33,14 @@ _TOKEN = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+")
 # intestazioni che cambiano destinatario, inquadramento o identita della richiesta
 _RESERVED = {"host", "connection", "content-length", "transfer-encoding", "te", "trailer",
              "upgrade", "expect", "authorization", "proxy-authorization", "cookie",
-             "accept-encoding"}
+             "accept-encoding", "x-http-method-override", "x-http-method", "x-method-override",
+             "x-original-url", "x-original-method", "x-rewrite-url", "forwarded", "x-real-ip"}
+
+
+def _is_reserved(header: str) -> bool:
+    """Alcuni server leggono `_` come `-`."""
+    header = header.lower().replace("_", "-")
+    return header in _RESERVED or header.startswith("x-forwarded-")
 
 
 def check_version(doc: dict) -> None:
@@ -280,7 +287,7 @@ def _request(doc: dict, path: str, item: dict, op: dict) -> tuple[str, dict[str,
             values[param["name"]] = _quoted(_text(value, name), name)
         else:
             text = _text(value, name)
-            if (not _TOKEN.fullmatch(param["name"]) or param["name"].lower() in _RESERVED
+            if (not _TOKEN.fullmatch(param["name"]) or _is_reserved(param["name"])
                     or not text.isascii() or not text.isprintable()):
                 raise _NotCallable(f"l'intestazione {name} non si puo inviare")
             headers[param["name"]] = text

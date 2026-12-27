@@ -109,7 +109,7 @@ Aggiungi `--auth <file>`. La variabile la imposta l'utente con il valore intero 
 - `AUTH_MISSING`: la variabile non c'è. Chiedila tramite il manager; non chiedere mai il valore in un messaggio.
 - `AUTH_NOT_VERIFIED` compare sempre: ZAP non dice se l'accesso è riuscito. Cerca nel rapporto un indirizzo riservato; se non c'è, dichiara che la parte riservata non risulta provata.
 - Con ZAP 2.17 o successivo un accesso fallito dà `SCAN_FAILED`; se ZAP non lo riconosce resta solo l'avviso.
-- Lo script limita l'intestazione all'host del bersaglio con `ZAP_AUTH_HEADER_SITE`. Secondo la documentazione di ZAP il confronto è "il nome del sito contiene questo testo": un host come `staging.example.com.altro.it` la riceverebbe. Usa un account di test che si può revocare.
+- Lo script limita l'intestazione all'host del bersaglio con `ZAP_AUTH_HEADER_SITE`. ZAP però confronta per "contiene" e non offre altro: un host come `staging.example.com.altro.it`, raggiunto per un reindirizzamento, la riceve. Usa sempre un account di test che si può revocare. Se nel rapporto compare un host così, lo script dà `fail` `CREDENTIAL_EXPOSED`: revoca la credenziale e avvisa il manager.
 - L'accesso con modulo e cookie non è gestito: serve un'intestazione.
 
 ## 5. Test previsti dal modello delle minacce
