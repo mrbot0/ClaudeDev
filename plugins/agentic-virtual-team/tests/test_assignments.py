@@ -164,3 +164,68 @@ def test_int_task_ids_are_coerced(root):
     plan["assignments"][1]["task"] = "101"
     assert [(d.code, d.where) for d in assignments.validate(root, plan, "DevelopmentLead")
             if d.code == "PLAN_INVALID"] == [("PLAN_INVALID", "101")]
+
+
+def phase_plan(*rows, **over):
+    """Piano della fase `architettura`: tutte le assegnazioni hanno l'ID della fase."""
+    plan = {"schema_version": 1, "lead": "ArchitectureLead", "phase": "architettura",
+            "assignments": [{"task": "architettura", "agent": agent, "task_type": "design",
+                             "done_when": done, **extra} for agent, done, extra in rows]}
+    plan.update(over)
+    return plan
+
+
+def problems(root, plan):
+    return [(d.code, d.message) for d in assignments.validate(root, plan, "ArchitectureLead")]
+
+
+def test_agents_of_a_phase_share_the_phase_id(root):
+    plan = phase_plan(("ArchitectureModeling", "modello proposto", {"step": 1}),
+                      ("DomainModeling", "dominio completo", {"step": 1}),
+                      ("DevilsAdvocate", "obiezioni scritte", {"step": 2}),
+                      ("ArchitectureModeling", "obiezioni integrate", {"step": 3}))
+    assert problems(root, plan) == []
+    for row in plan["assignments"]:
+        del row["step"]  # senza `step` vale l'ordine dell'elenco
+    assert problems(root, plan) == []
+
+
+def test_same_phase_assignment_twice_is_refused(root):
+    row = ("DomainModeling", "dominio completo", {})
+    assert [c for c, _ in problems(root, phase_plan(row, row))] == ["PLAN_INVALID"]
+
+
+def test_same_agent_twice_in_one_step_is_refused(root):
+    plan = phase_plan(("ArchitectureModeling", "a", {"step": 1}), ("ArchitectureModeling", "b", {"step": 1}))
+    assert [c for c, _ in problems(root, plan)] == ["PLAN_INVALID"]
+
+
+@pytest.mark.parametrize("step", [0, -1, True, "1", 1.5])
+def test_step_must_be_a_positive_integer(root, step):
+    assert [c for c, _ in problems(root, phase_plan(("DomainModeling", "x", {"step": step})))] \
+        == ["PLAN_INVALID"]
+
+
+def test_step_on_all_phase_assignments_or_none(root):
+    plan = phase_plan(("ArchitectureModeling", "a", {"step": 1}), ("DomainModeling", "b", {}))
+    assert [c for c, _ in problems(root, plan)] == ["PLAN_INVALID"]
+
+
+def test_phase_assignments_in_one_step_need_disjoint_files(root):
+    rows = [("ArchitectureModeling", "a", {"step": 1, "files": ["m.md"]}),
+            ("DomainModeling", "b", {"step": 1, "files": ["m.md"]})]
+    assert [c for c, _ in problems(root, phase_plan(*rows))] == ["FILE_OVERLAP_PARALLEL"]
+    rows[1][2]["step"] = 2
+    assert problems(root, phase_plan(*rows)) == []
+
+
+def test_depending_on_the_phase_itself_explains_step(root):
+    plan = phase_plan(("DomainModeling", "x", {"depends_on": ["architettura"]}))
+    (code, message), = problems(root, plan)
+    assert code == "PLAN_INVALID" and "step" in message
+
+
+def test_wave_task_ids_stay_unique(root):
+    plan = make_plan()
+    plan["assignments"][1].update(task="W03-T01", depends_on=[])
+    assert "PLAN_INVALID" in codes(root, plan)

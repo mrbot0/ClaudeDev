@@ -22,10 +22,11 @@ Se il comando indica già il flusso, la classificazione è fatta. Altrimenti usa
 | un difetto da correggere | `fix` |
 | rivedere codice esistente | `review` |
 | leggere e capire dei documenti | `ingest-docs` |
+| analizzare una cartella di posta salvata | nessun flusso: comando `mail` |
 
 - Se la richiesta è ambigua, fai all'utente **una sola domanda**.
 - Se mescola più flussi (per esempio "aggiungi una funzione e rilascia"), esegui i flussi in sequenza e dichiaralo all'utente.
-- Flussi non presenti nel nucleo (`port`, `release`, `business`, `studio`, `mail`, `browser`): di' all'utente che non sono ancora disponibili e fermati.
+- Flussi non presenti nel nucleo (`port`, `release`, `business`, `studio`, `browser`): di' all'utente che non sono ancora disponibili e fermati.
 
 Prima del flusso, se manca `.team-memory/config/project.yaml`, inizializza la configurazione:
 
@@ -33,7 +34,7 @@ Prima del flusso, se manca `.team-memory/config/project.yaml`, inizializza la co
 python "${CLAUDE_PLUGIN_ROOT}/skills/orchestrate-flow/scripts/flow-profile.py" --root "${CLAUDE_PROJECT_DIR}" init
 ```
 
-`init` crea `project.yaml`, `profiles.yaml`, `routing.yaml` e `models.yaml` in `.team-memory/config/` e non sovrascrive mai un file esistente: lo lascia e lo segnala con `CONFIG_EXISTS` (`warning`). In `project.yaml` `stack` e `checks` partono vuoti: vanno completati (`DevEnvironment` e l'utente) prima della prima wave.
+`init` crea `project.yaml`, `profiles.yaml`, `routing.yaml` e `models.yaml` in `.team-memory/config/` e non sovrascrive mai un file esistente: lo lascia e lo segnala con `CONFIG_EXISTS` (`warning`). Prima di registrare il flusso chiedi all'utente se il software andrà su un cloud e quale, e scrivilo in `stack.cloud` (`aws`, `gcp`, `azure` o `none`): la condizione si valuta alla registrazione e con `none` il passo di `CloudPlatformEngineer` si salta. Se la scelta è ancora aperta dillo all'utente e non scrivere `none` come se fosse decisa: aggiungi comunque `CloudPlatformEngineer` al piano di `ArchitectureLead`. Il resto di `stack` e `checks` parte vuoto e va completato (`DevEnvironment` e l'utente) prima della prima wave.
 
 Poi leggi il profilo del flusso e registralo in `stato/flusso.json`:
 
@@ -43,7 +44,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/orchestrate-flow/scripts/flow-profile.py" -
 
 Il risultato elenca le fasi con le condizioni `when` già valutate; i passi con condizione falsa stanno in `skipped`. I fatti di esecuzione ammessi sono `wave`, `smoke_tests_requested`, `architecture_changed` e `browser_tests_requested`: passali con `--fact` (ripetibile) quando li conosci. Un passo con `condition: "runtime"` dipende da un fatto non fornito: valutala tu, prima di mettere in coda il passo. Una pagina per flusso, con fasi, agenti e punti di approvazione, è in `references/flows/`.
 
-Registra il flusso una sola volta, all'inizio dell'esecuzione, e mai a metà: `--record` segna l'inizio di una nuova esecuzione (campo `recorded`). `phase-gate.py` conta solo i passi conclusi dello scheduler (`finished`) e le `APR` (`created`) non precedenti a quell'istante, e `budget.py` conta solo i token registrati da quell'istante: registrare di nuovo il flusso a metà esecuzione azzera l'avanzamento dei gate e il consumo del budget.
+Registra il flusso una sola volta, all'inizio dell'esecuzione, e mai a metà: `--record` segna l'inizio di una nuova esecuzione (campo `recorded`). `phase-gate.py` conta solo i passi conclusi dello scheduler (`finished`) e le `APR` (`created`) non precedenti a quell'istante, e `budget.py` conta solo i token registrati da quell'istante: registrare di nuovo il flusso a metà esecuzione azzera l'avanzamento dei gate e il consumo del budget. Per questo `--record` si rifiuta con `FLOW_OPEN` se l'esecuzione precedente ha lavori attivi, lavori in coda o approvazioni di fase respinte o senza risposta, e con `FLOW_HALTED` se il flusso è fermo. Con lavori attivi aspettane la fine. Negli altri casi, solo se l'utente vuole abbandonarla, ripeti con `--restart "<motivo dell'utente>"`: annulla la coda, e `FLOW_RESTARTED` dice che cosa era rimasto aperto. Riportalo all'utente.
 
 ## ID dei task e tipi di compito
 
@@ -56,8 +57,17 @@ Gli ID dei task di fase sono l'ID della fase; il lavoro di wave usa `Wnn-Tnn`, i
 | requisiti | `requisiti` | `ProductLead` | `design` (`classify` se la fase è semplice) |
 | requisiti | `requisiti` | `RequirementsElicitation` | `design` |
 | requisiti | `requisiti` | `RequirementsQuality` | `review` |
-| architettura | `architettura` | `ArchitectureLead`, `ArchitectureModeling`, `APIDesign`, `DevilsAdvocate` | `design` |
+| requisiti | `requisiti` | `FeatureResearch`, `UXDesign` | `design` |
+| requisiti | `requisiti` | `Prototyping` | `implement_with_design` |
+| architettura | `architettura` | `ArchitectureLead`, `ArchitectureModeling`, `DomainModeling`, `APIDesign`, `ThreatModeling`, `IaCArchitect`, `DevilsAdvocate` | `design` |
+| architettura | `architettura` | `TechnologyAdvisor` | `design` (`classify` per una libreria minore) |
 | piano | `piano` | `DevelopmentLead`, `WavePlanner` | `design` |
+| piano | `piano` | `RiskRegister` | `summarize` |
+| sviluppo | `Wnn-rischi` | `RiskRegister`, a fine wave, se ci sono rischi aperti o nuovi | `summarize` |
+| contesto | `contesto` | `MailArchiveAnalyst`, se tra i documenti c'è posta salvata | `summarize` |
+| dove serve, in background | ID della fase | `KnowledgeCurator`: all'avvio di `new-project` e `feature` se lo stack è noto, su voci scadute, su richiesta di un agente | `summarize` |
+| ogni fase e ogni wave, prima del gate | ID della fase o `Wnn-audit` | `OversightMonitor` | `review` |
+| rilascio | `rilascio-produzione` | `DeploymentOrchestrator` (non ancora installato), solo per la produzione; lo staging usa `rilascio` | `integration` |
 | sviluppo | `Wnn-Tnn` | sviluppatori del piano di `DevelopmentLead` | `implement_from_plan`, `implement_with_design`, `integration`, `mechanical_edit`, `debug` come dice il piano |
 | sviluppo | `Wnn-review` | `QualityLead` e revisori | `review`, `review_small_diff`, `re_review`, `final_review` |
 | sviluppo | `Wnn-post-code` | `DependencyManager`, sicurezza e ricerca di bug | `review` |
@@ -110,15 +120,15 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/budget-control/scripts/budget.py" --root "$
 ```
 
    Se lo strumento non restituisce i token, dichiaralo nel riepilogo di fase: il consuntivo è incompleto.
-6. **Piano di un responsabile.** Se il responsabile restituisce un piano di assegnazione, validalo (skill `lead-planning`) e metti in coda gli agenti del piano. Il responsabile ha già terminato: non resta attivo. Per la fase `sviluppo` il ciclo per task (avvio, revisione, giri di correzione, escalation) lo esegui tu nella sessione principale seguendo la skill `wave-execution`.
+6. **Piano di un responsabile.** Se il responsabile restituisce un piano di assegnazione, validalo (skill `lead-planning`) e metti in coda gli agenti del piano. In un piano di fase metti in coda un passo (`step`) alla volta, quando il precedente è concluso. Il responsabile ha già terminato: non resta attivo. Per la fase `sviluppo` il ciclo per task (avvio, revisione, giri di correzione, escalation) lo esegui tu nella sessione principale seguendo la skill `wave-execution`.
 7. **Contratti di stato.** Dopo ogni agente leggi il `summary` (sezione "Leggere il summary"). `DONE`: prosegui. `DONE_WITH_CONCERNS`: leggi i dubbi; se toccano correttezza o ambito, risolvili prima di andare avanti, se sono osservazioni annotale. `NEEDS_CONTEXT` con un blocco di domande per l'utente: chiedi all'utente (un solo messaggio) e rilancia lo stesso agente con le risposte. `NEEDS_CONTEXT` per una fetta di contesto mancante: la prepara `ContextKnowledge` (se non è installato, vedi sotto) e poi rilanci lo stesso task. Ogni rilancio segue la procedura di `team-scheduler` (`enqueue`, poi `start --model <modello precedente>`). `BLOCKED`: segui la gestione in `team-scheduler`.
-8. **Chiusura di fase.** Avvia `DecisionScribe` (se installato) ed esegui il gate:
+8. **Chiusura di fase.** Avvia `DecisionScribe`. Quando l'ultimo lavoro della fase o della wave è concluso avvia `OversightMonitor` (`Wnn-audit` per una wave, altrimenti l'ID della fase; tipo `review`) e riporta i suoi avvisi all'utente parola per parola. Poi esegui il gate:
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/orchestrate-flow/scripts/phase-gate.py" --root "${CLAUDE_PROJECT_DIR}" <fase> [--wave <W>]
 ```
 
-Il gate si esegue sempre dopo `DecisionScribe`. Se non dà `pass` non passare alla fase successiva; mai trattarlo come superato senza `pass`. Per `sviluppo` passa sempre `--wave`; in `fix` e `review` passa `--wave W01` perché i task di sviluppatori e revisori sono `W01-*`.
+Il gate si esegue sempre dopo `DecisionScribe` e dopo l'audit. `AUDIT_MISSING` (avviso) vuol dire che manca l'audit o che un lavoro è finito dopo: ripeti l'audit. Se non dà `pass` non passare alla fase successiva; mai trattarlo come superato senza `pass`. Per `sviluppo` passa sempre `--wave`; in `fix` e `review` passa `--wave W01` perché i task di sviluppatori e revisori sono `W01-*` (senza, il gate cerca l'audit della fase e non quello di W01).
 
 ## Leggere il summary
 
@@ -126,6 +136,8 @@ Dopo ogni agente leggi il `summary` e agisci prima di proseguire:
 
 - **Blocco di domande per l'utente** (stato `NEEDS_CONTEXT`): chiedi all'utente in un solo messaggio, poi rilancia lo stesso agente (`enqueue` e `start`) con le risposte nel prompt.
 - **Richiesta di un'approvazione** (`SCAN_NEEDS_APPROVAL`, `MAJOR_NEEDS_APPROVAL`, un'installazione): avvia `ProjectReporter` con la domanda e le righe da copiare identiche; crea una voce `APR` di tipo `action` e ne restituisce l'ID. Presenta il messaggio, registra la risposta con `approval.py record` e, se è un sì, rilancia l'agente con l'ID nel prompt. Con `reject` rilancialo dicendogli di proseguire senza quell'azione.
+- **Azione in produzione**: vuole l'`APR` `approval` della fase `rilascio`, oppure una `action` con la riga `deploy production: <versione>` da sola. Un sì a un'altra azione non vale, e una `action` copre un solo avvio: un nuovo tentativo dopo un rilascio fallito vuole un'altra `APR`. Un rischio di sicurezza accettato vuole una `action` con la riga `accept risk: M-nn <impronta>` da sola. Per superare il budget serve una `action` con la riga `budget run: <token totali ammessi>` da sola. Una `approval` chiude solo la sua fase: non usarla per altre decisioni. In produzione vale solo la risposta `approve`.
+- **`OversightMonitor` ferma il flusso** (`halt_codes`, `FLOW_HALTED`): non avviare altro e segui il comando `resume`, sezione "Flusso fermo".
 - **L'utente chiede una pull request** in `fix`, `feature` o `new-project`: a fase chiusa avvia `PRGitOps` (`Wnn-consegna`, tipo `summarize`).
 - **Conflitto di merge**: avvia `GitBranchConflict` (`Wnn-merge`, tipo `integration`); chi ha scritto il codice in conflitto lavora di nuovo solo dopo.
 - **Fallimento senza causa chiara** dopo due tentativi di correzione: avvia `DebuggingRCA` (`Wnn-rca`, tipo `debug`) prima del terzo.
@@ -157,7 +169,7 @@ EOF
 | `wave_exit` | Controllo di uscita della wave (skill `wave-exit-gate`). |
 | `none` | Nessun controllo oltre ai passi chiusi. |
 
-Codici di `phase-gate.py`: `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE`, `FLOW_NOT_RECORDED`, `PHASE_UNKNOWN`, `CONDITION_RUNTIME` (avviso: passo la cui condizione va valutata da te). Un gate `not_run` o `error` non vale mai come `pass`: dichiaralo all'utente.
+Codici di `phase-gate.py`: `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE`, `FLOW_NOT_RECORDED`, `PHASE_UNKNOWN`, `CONDITION_RUNTIME` (avviso: passo la cui condizione va valutata da te), `AUDIT_MISSING` (avviso: manca l'audit della wave). Un gate `not_run` o `error` non vale mai come `pass`: dichiaralo all'utente.
 
 **Approvazione positiva dell'architettura**: rilancia `ArchitectureLead` con l'ID dell'`APR` nel prompt; rende `active` gli ADR approvati e scrive i contratti condivisi prima della fase successiva.
 
@@ -169,11 +181,13 @@ Usa il messaggio preparato da `ProjectReporter`, mai un riassunto a memoria. Una
 
 ## Agenti non installati
 
-Un agente è "non installato" quando la pagina del flusso in `references/flows/` lo marca "(non nel nucleo)" (per esempio `ThreatModeling`, `IaCArchitect`, `FeatureResearch`). Quando il flusso lo richiede:
+Un agente è "non installato" quando la pagina del flusso in `references/flows/` lo marca "(non nel nucleo)" (per esempio `TechnicalWriter`, `CIPipelineEngineer`, `SupplyChainSecurity`). Quando il flusso lo richiede:
 
 1. dichiaralo all'utente in una riga;
 2. salta il passo (non metterlo in coda, non sostituirlo con un altro agente);
 3. registra un ruling con `memory.py decision-add --type ruling` il cui `subject` è `salto:<fase>:<agente>` (esempio completo nella skill `rulings`), con il costo se sbagliato.
+
+Lo stesso vale per un passo che non ha materiale su cui lavorare: senza documenti dell'utente, in fase `contesto` registra `salto:contesto:DocumentIngestion` e `salto:contesto:DocumentSynthesis`, con il motivo.
 
 `phase-gate.py` tratta come chiuso un passo che ha quel ruling. Se il gate segnala `STEP_NOT_DONE` proprio per un passo saltato con ruling, presenta il salto all'utente come notifica e prosegui.
 
@@ -200,15 +214,16 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/wave-execution/scripts/ledger.py" --root "$
 python "${CLAUDE_PLUGIN_ROOT}/skills/user-checkpoint/scripts/approval.py" --root "${CLAUDE_PROJECT_DIR}" pending
 ```
 
-Riparti dal primo passo non completato: un task con `complete` nel registro non si riesegue. Se esiste `stato/supervisione/halt.json` il flusso è fermo: mostra il motivo all'utente e non avviare nulla finché non decide lui (nel nucleo nessun agente imposta il fermo). In quel caso `scheduler.py next` restituisce `FLOW_HALTED`.
+Riparti dal primo passo non completato: un task con `complete` nel registro non si riesegue. Se esiste `stato/supervisione/halt.json` il flusso è fermo: mostra il motivo all'utente e non avviare nulla finché non decide lui. In quel caso `scheduler.py next` restituisce `FLOW_HALTED`.
 
 ## Script
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `flow-profile.py <flusso> [--record] [--fact nome=valore]` | fasi risolte del flusso, con le condizioni `when` valutate; con `--record` scrive `stato/flusso.json` | `FLOW_UNKNOWN`, `CONDITION_INVALID`, `CONFIG_MISSING` |
+| `flow-profile.py fact --fact nome=true\|false [--by <Agente>] [--change "<motivo>"]` | registra un fatto scoperto a esecuzione iniziata, senza ripetere `--record`; `--change` serve per cambiarne il valore, ma non può togliere un'approvazione | `FACT_CONFLICT`, `FLOW_NOT_RECORDED` |
 | `flow-profile.py init` | crea `.team-memory/config/` da modelli in un progetto nuovo | n/d |
-| `phase-gate.py <fase> [--wave W]` | esito del gate di fase e motivi | `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE`, `FLOW_NOT_RECORDED`, `PHASE_UNKNOWN`, `CONDITION_RUNTIME` |
+| `phase-gate.py <fase> [--wave W]` | esito del gate di fase e motivi | `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `OPEN_BLOCKER`, `STEP_NOT_DONE`, `FLOW_NOT_RECORDED`, `PHASE_UNKNOWN`, `CONDITION_RUNTIME`, `AUDIT_MISSING` |
 
 Se uno script manca o dà `not_run`, dichiaralo nel report: non è mai un successo.
 

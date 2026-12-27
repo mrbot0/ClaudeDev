@@ -13,6 +13,8 @@ flows:
       - id: requisiti
         lead: ProductLead
         steps:
+          - parallel: [FeatureResearch]
+            optional: true
           - [RequirementsElicitation]
           - [RequirementsQuality]
           - parallel: [UXDesign, Prototyping]
@@ -27,6 +29,8 @@ flows:
           - parallel: [APIDesign, ThreatModeling, TechnologyAdvisor]
           - parallel: [CloudPlatformEngineer]
             when: "stack.cloud != none"
+          - parallel: [IaCArchitect]
+            optional: true
           - [DevilsAdvocate]
           - [ArchitectureModeling]
           - [DecisionScribe]
@@ -85,6 +89,8 @@ flows:
       - id: requisiti
         lead: ProductLead
         steps:
+          - parallel: [FeatureResearch]
+            optional: true
           - [RequirementsElicitation]
           - [RequirementsQuality]
         gate: approval

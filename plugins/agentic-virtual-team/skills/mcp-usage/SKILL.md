@@ -31,7 +31,7 @@ Quando ti serve un dato o una misura che passa da un server MCP, o quando sei la
 | Misura o dato | Server (esempi) | Chi lo chiede | Ripiego senza MCP |
 |---|---|---|---|
 | Traccia di prestazioni, console, rete, Lighthouse | Chrome DevTools MCP | `PerformanceProfiling`, `AccessibilityUX`, `FrontendEngineer`, `PlaywrightTest`, `DebuggingRCA`, `WebPerformanceSEO` | una traccia fornita dall'utente; Lighthouse o axe se il progetto li ha già |
-| Ruoli ed etichette dell'app, flussi da registrare | Playwright MCP | `PlaywrightTest`, `E2EQuality`, `PrototypingAgent` | `npx playwright codegen`, tracce dei test |
+| Ruoli ed etichette dell'app, flussi da registrare | Playwright MCP | `PlaywrightTest`, `E2EQuality`, `Prototyping`, `FeatureResearch` | `npx playwright codegen`, tracce dei test |
 | Piano `EXPLAIN`, schema, dati di prova (solo database di test) | PostgreSQL, Prisma | `DatabaseOptimizer`, `DataEngineer`, `DatabasePorting`, `DomainModeling` | un piano JSON salvato, letto con `explain-read.py` (skill `review-database`) |
 | Chrome reale dell'utente | Claude in Chrome | `BrowserOperator`; altri solo su richiesta dell'utente | nessuno |
 | API aggiornate delle librerie | Context7 | `TechnologyAdvisor`, `KnowledgeCurator`, sviluppatori | documentazione nel progetto o già installata |

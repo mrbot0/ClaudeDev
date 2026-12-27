@@ -5,24 +5,24 @@ Notazione: `→` dopo, `∥` in parallelo, **[A]** approvazione obbligatoria del
 ## Fase 0 - contesto (sempre)
 1. `ContextKnowledge`: prime domande e richiesta di documenti all'utente, a turni.
 2. `DocumentIngestion`: un'istanza per gruppo di documenti, in parallelo entro il limite.
-3. `DocumentSynthesis`.
+3. `DocumentSynthesis`. Senza documenti i passi 2 e 3 si saltano con un ruling (`orchestrate-flow`, "Agenti non installati").
 4. `ContextKnowledge`: domande su lacune e contraddizioni; ricerca online solo se utile.
 5. Pubblica il pacchetto di contesto v1.
 
 Chiusura: pacchetto di contesto pubblicato. Gate: nessuno.
 
 ## Fase 1 - requisiti (responsabile `ProductLead`)
-`FeatureResearch` (non nel nucleo; solo se c'è un sistema da analizzare) → `RequirementsElicitation` (a turni) → `RequirementsQuality` → `UXDesign` (non nel nucleo) ∥ `Prototyping` (non nel nucleo; facoltativi) → `DecisionScribe` **[A]**.
+`FeatureResearch` (solo se c'è un sistema da analizzare) → `RequirementsElicitation` (a turni) → `RequirementsQuality` → `UXDesign` (se il software ha un'interfaccia) → `Prototyping` (facoltativo: flussi incerti o utente che vuole vedere) → `DecisionScribe` **[A]**.
 
 Chiusura: `requirements-gate` dà `pass` e l'utente ha approvato.
 
 ## Fase 2 - architettura (responsabile `ArchitectureLead`)
-`ContextKnowledge` → `ArchitectureModeling` ∥ `DomainModeling` (non nel nucleo) → `APIDesign` ∥ `ThreatModeling` (non nel nucleo) ∥ `TechnologyAdvisor` (non nel nucleo) ∥ `CloudPlatformEngineer` (solo se `stack.cloud` non è `none`) ∥ `IaCArchitect` (non nel nucleo) → `DevilsAdvocate` → `ArchitectureModeling` integra le obiezioni → `DecisionScribe` **[A]**.
+`ContextKnowledge` → `ArchitectureModeling` ∥ `DomainModeling` → `APIDesign` ∥ `ThreatModeling` ∥ `TechnologyAdvisor` ∥ `CloudPlatformEngineer` (solo se `stack.cloud` non è `none`) ∥ `IaCArchitect` (solo se l'infrastruttura è gestita come codice) → `DevilsAdvocate` → `ArchitectureModeling` integra le obiezioni → `DecisionScribe` **[A]**.
 
 Chiusura: matrice requisiti-componenti senza buchi, contratti presenti (`contract-first`), obiezioni chiuse o accettate, approvazione dell'utente. Il `WavePlanner` non parte prima.
 
 ## Fase 3 - piano (responsabile `DevelopmentLead`)
-`WavePlanner` → controllo deterministico del piano → `RiskRegister` (non nel nucleo) → `DecisionScribe` **[N]**.
+`WavePlanner` → controllo deterministico del piano → `RiskRegister` → `DecisionScribe` **[N]**.
 
 Chiusura: piano valido, notifica data.
 
@@ -33,7 +33,8 @@ Chiusura: piano valido, notifica data.
 4. Solo a codice completato: `DependencyManager`, poi sicurezza (`SecuritySAST` ∥ `KnowledgeSecurity` ∥ `SupplyChainSecurity` (non nel nucleo)) ∥ ricerca di bug (`TestingRegression` ∥ `E2EQuality` ∥ `ResourceConcurrency` ∥ `PlaywrightTest` se la wave tocca l'interfaccia web e i test sono richiesti) ∥ revisori dalla tabella.
 5. `RefactoringSynthesizer` → controllo di uscita della wave.
 6. `ContextKnowledge` reindicizza e pubblica il delta.
-7. Priorità bassa: `DecisionScribe` ∥ `LessonsLearned` ∥ `TeamEvaluator`; `OversightMonitor` (non nel nucleo) esegue l'audit della wave.
+7. Priorità bassa: `DecisionScribe` ∥ `LessonsLearned` ∥ `TeamEvaluator` ∥ `RiskRegister` (`Wnn-rischi`, se ci sono rischi aperti o nuovi).
+8. `OversightMonitor` (`Wnn-audit`) esegue l'audit della wave, per ultimo, prima del gate.
 
 Chiusura: gate `wave_exit` (`wave-exit-gate`) con `pass`.
 

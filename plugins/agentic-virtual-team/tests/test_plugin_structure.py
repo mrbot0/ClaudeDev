@@ -67,6 +67,18 @@ NUCLEUS_AGENTS: list[str] = [
     "performance-profiling",
     "pr-git-ops",
     "resource-concurrency",
+    # fase 2C
+    "domain-modeling",
+    "feature-research",
+    "iac-architect",
+    "knowledge-curator",
+    "mail-archive-analyst",
+    "oversight-monitor",
+    "prototyping",
+    "risk-register",
+    "technology-advisor",
+    "threat-modeling",
+    "ux-design",
 ]
 NUCLEUS_SKILLS: list[str] = [
     "deterministic-checks",
@@ -145,9 +157,22 @@ NUCLEUS_SKILLS: list[str] = [
     "review-localization",
     "review-performance",
     "root-cause-analysis",
+    # fase 2C
+    "domain-modeling",
+    "external-knowledge",
+    "feature-research",
+    "frontend-libraries",
+    "iac-architecture",
+    "mail-analysis",
+    "oversight",
+    "prototyping",
+    "risk-register",
+    "technology-advisory",
+    "threat-modeling",
+    "ux-design",
 ]
-FULL = ["new-project", "feature", "fix", "review", "ingest-docs", "status", "resume"]
-STUBS = ["port", "release", "mail", "studio", "business", "browser", "calibrate", "local-mode"]
+FULL = ["new-project", "feature", "fix", "review", "ingest-docs", "mail", "status", "resume"]
+STUBS = ["port", "release", "studio", "business", "browser", "calibrate", "local-mode"]
 COMMANDS = FULL + STUBS
 
 AGENT_FILES = sorted((PLUGIN_ROOT / "agents").glob("*.md"))
@@ -211,7 +236,7 @@ def test_stub_commands(name):
     assert meta.get("disable-model-invocation") is True and "non è ancora disponibile" in body
 
 
-@pytest.mark.parametrize("name", [n for n in FULL if n != "status"])
+@pytest.mark.parametrize("name", [n for n in FULL if n not in ("status", "mail")])
 def test_flow_commands_load_manager_skills(name):
     _, body = pc.parse_frontmatter(PLUGIN_ROOT / "skills" / name / "SKILL.md")
     for s in ("team-protocol", "orchestrate-flow", "team-scheduler"):

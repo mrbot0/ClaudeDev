@@ -57,7 +57,7 @@ Serve quando ci sono più ruoli: `SecurityEngineer` ne ricava i test di autorizz
 - Gli ID hanno il formato `REQ-nnnn` e `NFR-nnnn` e si prendono da `req-id.py next`.
 - Ogni `REQ` ha almeno un criterio di accettazione Dato/Quando/Allora con valori concreti.
 - Ogni `NFR` ha una `Misura` con numero e unità, e `Come si verifica`.
-- I termini di dominio si scrivono in corsivo (`*ordine*`) e stanno nel Glossario.
+- I termini di dominio si scrivono in corsivo (`*ordine*`) e stanno nel Glossario. Ogni voce del Glossario ha il termine in **grassetto**, non in corsivo: `- **Ordine**: richiesta di acquisto confermata dal cliente`.
 - Il campo `Interfaccia` vale `API`, `UI` o `nessuna`. Compilalo sempre: senza, i controlli sui flussi e sui contratti non sanno che cosa aspettarsi.
 - Un requisito rimosso resta nel documento con stato `rimosso` e il motivo.
 - Gli ID compaiono nei test: `test_REQ_0012_export_empty_range` oppure `test('REQ-0012 export with empty range', ...)`. Nel codice, facoltativo, un commento `# REQ-0012` nel punto di ingresso della funzione. Sono riconosciute le forme `REQ-0012` e `REQ_0012`.

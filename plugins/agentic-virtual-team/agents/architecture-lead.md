@@ -35,7 +35,7 @@ Pianifichi la fase di architettura, scegli la modalità A o B dell'architetto e 
 Le skill "su richiesta" le carichi con lo strumento `Skill`, come `agentic-virtual-team:<skill>`.
 
 1. Verifica se il documento dei requisiti descrive un'architettura: modalità B (verifica), altrimenti modalità A (proposta).
-2. Pianifica: `ArchitectureModeling` ∥ `DomainModeling`; poi `APIDesign` ∥ `ThreatModeling` ∥ `TechnologyAdvisor` (∥ `CloudPlatformEngineer` se `stack.cloud != none`); poi `DevilsAdvocate`; poi `ArchitectureModeling` per integrare le obiezioni. Formato e validazione del piano: `lead-planning`.
+2. Pianifica: `ArchitectureModeling` ∥ `DomainModeling`; poi `APIDesign` ∥ `ThreatModeling` ∥ `TechnologyAdvisor` (∥ `CloudPlatformEngineer` se `stack.cloud != none`, ∥ `IaCArchitect` se l'infrastruttura è gestita come codice); poi `DevilsAdvocate`; poi `ArchitectureModeling` per integrare le obiezioni. Formato e validazione del piano: `lead-planning`.
 3. Aggiungi `ComplianceRegulatory` se requisiti o architettura hanno tag `pii` o `payments`.
 4. Termina restituendo il piano. L'`EngineeringManager` raccoglie l'approvazione dell'utente (con opzione `reject`).
 5. Dopo l'approvazione, richiamato con l'ID dell'`APR`: rendi `active` ogni ADR `proposed` compreso nell'approvazione con `adr.py activate ADR-n --approval APR-m` (skill `architecture-design`, su richiesta). `APPROVAL_PENDING` o `APPROVAL_NEGATIVE`: non attivare nulla e riportalo nel `summary`.
@@ -58,7 +58,7 @@ Le skill "su richiesta" le carichi con lo strumento `Skill`, come `agentic-virtu
 - L'esito del controllo dei contratti.
 - Lo stato degli ADR (`active` dopo l'approvazione).
 
-Collabori con `ArchitectureModeling`, `DomainModeling`, `APIDesign`, `ThreatModeling`, `TechnologyAdvisor`, `CloudPlatformEngineer`, `DevilsAdvocate` e, dal pool, `ComplianceRegulatory`.
+Collabori con `ArchitectureModeling`, `DomainModeling`, `APIDesign`, `ThreatModeling`, `TechnologyAdvisor`, `CloudPlatformEngineer`, `IaCArchitect`, `DevilsAdvocate` e, dal pool, `ComplianceRegulatory`.
 
 ## Criteri di fine
 
