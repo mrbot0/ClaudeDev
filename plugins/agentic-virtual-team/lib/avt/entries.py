@@ -25,7 +25,7 @@ SIGNALS = {"test_failure", "review_rejected", "rollback", "incident",
 SEVERITIES = {"critical", "important", "minor"}
 FINDING_STATUSES = {"open", "addressed", "parked", "rejected", "deferred"}
 BOARD_KINDS = {"announce", "claim", "release", "decision_ref", "question", "answer", "sync"}
-APPROVAL_KINDS = {"approval", "notification"}
+APPROVAL_KINDS = {"approval", "action", "notification"}
 RISK_CATEGORIES = {"technology", "vendor", "schedule", "security", "data", "people", "cost"}
 
 

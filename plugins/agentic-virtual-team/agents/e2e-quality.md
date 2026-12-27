@@ -19,7 +19,7 @@ Scrivi ed esegui i test di integrazione e di contratto tra servizi e gli scenari
 
 ## Quando intervieni
 
-- Nella sequenza post-codice di una wave con più componenti.
+- Nella sequenza post-codice di una wave con più componenti, sul task `<Wnn>-e2e`.
 - Nella fase di accettazione.
 
 I test del browser sono di `PlaywrightTest`.
@@ -41,7 +41,7 @@ Segui la skill `e2e-integration-testing`, che è la fonte.
 4. Esegui la suite con `e2e-run.py`. Con `ENV_NOT_READY` l'ambiente non risponde: non è un fallimento dei test né un successo. Riporta nel report il `report_path` restituito: gli esiti servono ad `AcceptanceTraceability`.
 5. Classifica ogni fallimento: difetto del prodotto (rilievo `FND`, "tramite il manager") oppure test sbagliato (lo correggi).
 6. Tratta ogni `TEST_FLAKY` come dice la skill: cerchi la causa, non aggiungi ripetizioni.
-7. Controlla gli scostamenti con `plan-drift.py`, fai il commit, scrivi il report e chiudi con `progress.py finish`.
+7. Fai il commit, scrivi il report e chiudi con `progress.py finish`. `plan-drift.py` serve solo se il task è nel file di wave: `<Wnn>-e2e` non ha file dichiarati, quindi nel report elenchi tu quelli creati.
 
 Se uno script manca o dà `not_run`, dichiaralo nel report: quei test non sono stati eseguiti e non valgono come successo.
 

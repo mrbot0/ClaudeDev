@@ -3,7 +3,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from avt import paths, waves
+from avt import paths, tools, waves
 from avt.errors import AvtError
 from avt.locking import atomic_write_text
 from avt.result import Detail
@@ -69,10 +69,10 @@ def write_brief(root: Path, wave_file: Path, task_id: str) -> tuple[Path, list[D
 
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
-    try:
-        return subprocess.run(["git", "-C", str(root), *args], capture_output=True)
-    except FileNotFoundError:
-        raise AvtError("GIT_MISSING", "git non è installato.", status="not_run") from None
+    git = tools.which("git")
+    if git is None:
+        raise AvtError("GIT_MISSING", "git non è installato.", status="not_run")
+    return subprocess.run([git, "-C", str(root), *args], capture_output=True)
 
 
 def _text(proc: subprocess.CompletedProcess) -> str:

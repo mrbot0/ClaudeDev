@@ -61,6 +61,9 @@ Gli ID dei task di fase sono l'ID della fase; il lavoro di wave usa `Wnn-Tnn`, i
 | sviluppo | `Wnn-Tnn` | sviluppatori del piano di `DevelopmentLead` | `implement_from_plan`, `implement_with_design`, `integration`, `mechanical_edit`, `debug` come dice il piano |
 | sviluppo | `Wnn-review` | `QualityLead` e revisori | `review`, `review_small_diff`, `re_review`, `final_review` |
 | sviluppo | `Wnn-post-code` | `DependencyManager`, sicurezza e ricerca di bug | `review` |
+| sviluppo | `Wnn-e2e` | `E2EQuality`, se la wave collega più componenti | `integration` |
+| sviluppo | `Wnn-accettazione` | `AcceptanceTraceability`, sui requisiti della wave | `review` |
+| dove serve | `Wnn-dati` | `TestData`, su richiesta di un altro agente | `mechanical_edit` |
 | accettazione | `accettazione` | `QualityLead` | `design` |
 | ogni fase | ID della fase | `DecisionScribe`, `ProjectReporter` | `summarize` |
 
@@ -119,6 +122,8 @@ Il gate si esegue sempre dopo `DecisionScribe`. Se non dà `pass` non passare al
 Dopo ogni agente leggi il `summary` e agisci prima di proseguire:
 
 - **Blocco di domande per l'utente** (stato `NEEDS_CONTEXT`): chiedi all'utente in un solo messaggio, poi rilancia lo stesso agente (`enqueue` e `start`) con le risposte nel prompt.
+- **Richiesta di un'approvazione** (`SCAN_NEEDS_APPROVAL`, `MAJOR_NEEDS_APPROVAL`, un'installazione): avvia `ProjectReporter` con la domanda e le righe da copiare identiche; crea una voce `APR` di tipo `action` e ne restituisce l'ID. Presenta il messaggio, registra la risposta con `approval.py record` e, se è un sì, rilancia l'agente con l'ID nel prompt. Con `reject` rilancialo dicendogli di proseguire senza quell'azione.
+- **Lavoro chiesto a un altro agente** (dati di prova a `TestData`, un ambiente a `DevEnvironment`): metti in coda quell'agente, poi rilancia chi lo ha chiesto con `--depends-on` sul nuovo task e il percorso del risultato nel prompt.
 - **Messaggi o annunci per altri agenti** ("tramite il manager"): copiali nei prompt degli agenti interessati. Non esiste ancora un comando per scrivere in bacheca (lacuna G8): non inventarne uno.
 - **Decisioni da registrare** riportate da agenti senza `Bash` (per esempio `DevilsAdvocate`): registrale tu con `memory.py decision-add` leggendo la voce da stdin:
 

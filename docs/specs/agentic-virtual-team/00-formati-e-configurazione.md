@@ -406,7 +406,7 @@ Regola: `evidence` è obbligatoria; senza prova il rilievo non viene accettato d
 
 ```yaml
 type: approval
-kind: approval                       # approval | notification
+kind: approval                       # approval | action | notification
 phase: architettura
 requested_by: EngineeringManager
 prepared_by: ProjectReporter
@@ -428,6 +428,8 @@ notes: null
 ```
 
 Servono almeno 2 opzioni con `id` univoco, `label` e `consequences`; `recommendation` è uno degli `id`. Un messaggio di approvazione contiene sempre l'opzione di rifiuto con `id: reject`.
+
+`action` è il sì a una sola azione chiesta da un agente (scansione completa, aggiornamento major): ha le stesse regole di `approval`, ma il gate di fase non la conta. Gli script che chiedono `--approval` accettano entrambi.
 
 ### 3.11 Rischio (`RSK`)
 
@@ -859,6 +861,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `ARGS_INVALID` | `error` | argomenti mancanti, incompatibili o fuori dai valori ammessi | tutti |
 | `INTERNAL_ERROR` | `error` | eccezione imprevista | tutti |
 | `ROOT_MISSING` | `error` | radice del progetto non indicata o inesistente | tutti |
+| `LIBRARY_MISSING` | `not_run` | PyYAML non installato per il Python in uso | tutti |
 | `CONFIG_MISSING` | `error` per `project.yaml`, `not_run` per `profiles.yaml` e `routing.yaml` | file di configurazione assente | chi legge `config/` |
 | `CONFIG_INVALID` | `error` | file di configurazione illeggibile o con valori non ammessi | chi legge `config/` o i parametri |
 | `CONFIG_EXISTS` | avviso | file già presente, non sovrascritto | `flow-profile.py init` |
@@ -972,6 +975,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `DRIFT_CHECK_FAILED` | rilievo, `error` | confronto con il piano non riuscito | `report-check.py` di `dev-tracking` |
 | `DRIFT_NOT_CHECKED` | avviso | confronto con il piano non eseguito, con il motivo | `report-check.py` di `dev-tracking` |
 | `DRIFT_BASE_MISSING` | motivo di `DRIFT_NOT_CHECKED` | manca `base=` nel registro | `plan-drift.py` |
+| `TASK_UNPLANNED` | motivo di `DRIFT_NOT_CHECKED` | lavoro di livello wave (`Wnn-<nome>`) senza file dichiarati | `report-check.py` |
 | `DRIFT_COMMITS_MISSING` | motivo di `DRIFT_NOT_CHECKED` | manca `commits=` nel registro | `plan-drift.py` |
 | `NO_BUNDLE_FILES` | avviso, `not_run` | nessun file da misurare nella cartella di build | `bundle-size.py` |
 

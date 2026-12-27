@@ -188,7 +188,7 @@ def _ledger_range(root: Path, task: str) -> tuple[str, str]:
     return pair[0], pair[1]
 
 
-_CANNOT_KNOW = {"REPORT_NAME", "TASK_ID_INVALID", "DRIFT_BASE_MISSING", "DRIFT_COMMITS_MISSING",
+_CANNOT_KNOW = {"REPORT_NAME", "TASK_UNPLANNED", "TASK_ID_INVALID", "DRIFT_BASE_MISSING", "DRIFT_COMMITS_MISSING",
                 "TOOL_NOT_INSTALLED"}
 
 
@@ -198,6 +198,10 @@ def _drift_details(root: Path, path: Path, drift_text: str) -> list[Detail]:
         if not match:
             raise AvtError("REPORT_NAME", "il nome del file non e <task>.report.md")
         task = match.group(1)
+        wave_id = ledger.wave_of(task)
+        if (not re.fullmatch(r"T\d+", task.removeprefix(f"{wave_id}-"))
+                and task not in parse_wave(find_wave(root, wave_id)).tasks):
+            raise AvtError("TASK_UNPLANNED", f"{task} è un lavoro di livello wave, senza file dichiarati")
         base, head = _ledger_range(root, task)
         _, _, undeclared = _drift_full(root, task, base, head)
     except AvtError as exc:

@@ -39,7 +39,13 @@ Lo script riconosce i test in Python, JavaScript, TypeScript, Dart, Java, Kotlin
 
 ## 2. Costruire la matrice
 
-Servono i risultati in JUnit XML, prodotti **sul codice attuale, dopo l'ultima modifica ai test** (`pytest --junitxml=...`, `vitest --reporter=junit`, Surefire, `gotestsum --junitfile`). Quelli delle suite end-to-end sono in `.team-memory/stato/e2e/<suite>.xml`, lasciati da `e2e-run.py`.
+Servono i risultati in JUnit XML, prodotti **sul codice attuale, dopo l'ultima modifica ai test** (`pytest --junitxml=...`, `vitest --reporter=junit`, Surefire, `gotestsum --junitfile`). Quelli delle suite end-to-end sono in `.team-memory/stato/e2e/<suite>.xml`, lasciati da `e2e-run.py`. Quelli unitari non li lascia nessuno: lancia tu la suite del progetto, per esempio
+
+```
+python -m pytest --junitxml=.team-memory/stato/e2e/unitari.xml
+```
+
+e passa a `--results` tutti i file. Con i soli esiti end-to-end un requisito provato da un test unitario risulta scoperto. Il file resta in `stato/`: non entra in git.
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/acceptance-traceability/scripts/trace-tests.py" --root "${CLAUDE_PROJECT_DIR}" --requirements .team-memory/progetto/requisiti/requisiti.md --tests tests --results <esiti1.xml> <esiti2.xml>

@@ -13,6 +13,7 @@ from avt.paths import area_path
 PHASES = ("contesto", "requisiti", "architettura", "piano", "sviluppo",
           "accettazione", "rilascio", "rilascio-produzione", "business")
 REJECT = "reject"  # `id` dell'opzione di rifiuto, obbligatoria in ogni approvazione
+DECISIONS = ("approval", "action")  # `action`: il sì a una sola azione, non chiude la fase
 _PLACEHOLDER_ID = "APR-0000"
 
 
@@ -21,7 +22,7 @@ def _fail(code: str, message: str) -> AvtError:
 
 
 def _check_options(meta: dict) -> None:
-    """Opzioni complete e distinte e raccomandazione tra queste; un'`approval` ha anche `reject`."""
+    """Opzioni complete e distinte e raccomandazione tra queste; una decisione ha anche `reject`."""
     options = meta.get("options")
     if not isinstance(options, list) or len(options) < 2:
         raise _fail("SCHEMA_INVALID", "Campo 'options': servono almeno 2 opzioni")
@@ -36,7 +37,7 @@ def _check_options(meta: dict) -> None:
         ids.append(str(opt["id"]))
     if len(set(ids)) != len(ids):
         raise _fail("SCHEMA_INVALID", "Campo 'options': id duplicati")
-    if meta["kind"] == "approval" and REJECT not in ids:
+    if meta["kind"] in DECISIONS and REJECT not in ids:
         raise _fail("SCHEMA_INVALID",
                     f"Campo 'options': manca l'opzione di rifiuto con `id: {REJECT}`")
     rec = meta.get("recommendation")
@@ -71,7 +72,7 @@ def create(root: Path, phase: str, kind: str, message_file: Path,
     problems = validate_entry(meta, root)
     if problems:
         raise _fail("SCHEMA_INVALID", "; ".join(d.message for d in problems))
-    if kind == "approval" or meta["options"] is not None:
+    if kind in DECISIONS or meta["options"] is not None:
         _check_options(meta)
     apr_id = next_id("APR", root)
     meta["id"] = apr_id
@@ -99,7 +100,7 @@ def record(root: Path, approval_id: str, answer: str, notes: str | None = None) 
                         f"{approval_id} ha già la risposta {meta['answer']!r}")
         if not isinstance(answer, str) or not answer.strip():
             raise _fail("OPTION_UNKNOWN", "Risposta vuota")
-        if meta.get("kind") == "approval":
+        if meta.get("kind") in DECISIONS:
             ids = [str(o.get("id")) for o in meta.get("options") or [] if isinstance(o, dict)]
             if answer not in ids:
                 raise _fail("OPTION_UNKNOWN", f"Opzione {answer!r} sconosciuta; attese: {ids}")
@@ -135,11 +136,11 @@ def is_approved(root: Path, phase: str) -> bool:
 
 
 def require_approved(root: Path, approval_id: str, *, answer: str | None = None) -> None:
-    """Solleva se `approval_id` non è un'approvazione dell'utente (kind approval) con risposta
+    """Solleva se `approval_id` non è una decisione dell'utente (kind approval o action) con risposta
     diversa dal rifiuto; con `answer` vale solo quella risposta (operazioni rischiose)."""
     meta, _ = _read(_path(root, approval_id))
-    if meta.get("kind") != "approval":
-        raise _fail("APPROVAL_NOT_FOUND", f"{approval_id} non è un'approvazione (kind approval)")
+    if meta.get("kind") not in DECISIONS:
+        raise _fail("APPROVAL_NOT_FOUND", f"{approval_id} non è un'approvazione")
     if meta.get("answer") is None:
         raise _fail("APPROVAL_PENDING", f"{approval_id} è in attesa di risposta")
     if meta["answer"] == REJECT:

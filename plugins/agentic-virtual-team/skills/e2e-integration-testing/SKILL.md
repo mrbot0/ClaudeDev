@@ -69,6 +69,25 @@ checks:
 | `[pytest, tests/integration, "--junitxml={report}"]` | `"pytest tests/integration && echo ok"` |
 | `os.environ["AVT_TARGET_URL"]` nel test | `"https://app.example.com"` nel test |
 
+Il livello 3 di `run-checks.py` lancia tutta la suite del progetto senza ambiente. Perché non diventi rossa, `tests/integration/conftest.py` salta i test quando l'indirizzo manca:
+
+```python
+import os
+from pathlib import Path
+
+import pytest
+
+
+def pytest_collection_modifyitems(items):
+    if "AVT_TARGET_URL" not in os.environ:
+        here = Path(__file__).parent
+        for item in items:
+            if here in item.path.parents:
+                item.add_marker(pytest.mark.skip(reason="serve e2e-run.py"))
+```
+
+L'indirizzo si legge dentro i test o le fixture, non all'inizio del file: lì fallirebbe prima di essere saltato. Con altri runner escludi la cartella dalla suite predefinita. Un test saltato non copre un requisito: serve comunque `e2e-run.py`.
+
 ## 4. Isolamento
 
 - Ogni test crea i propri dati con identificativi unici e non dipende dall'ordine.

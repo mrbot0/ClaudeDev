@@ -126,7 +126,8 @@ def run_tool(name: str, command: list[str], file: Path, timeout_s: float) -> dic
     argv = [exe] + [a.replace("{file}", str(file)) for a in command[1:]]
     # Output su file temporaneo (non su pipe): un nipote rimasto vivo non blocca la lettura.
     with tempfile.TemporaryFile() as out:
-        popen_kw: dict = {"stdin": subprocess.DEVNULL, "stdout": out, "stderr": subprocess.STDOUT}
+        popen_kw: dict = {"stdin": subprocess.DEVNULL, "stdout": out, "stderr": subprocess.STDOUT,
+                          "env": tools.child_env()}
         if os.name == "nt":
             popen_kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
         else:

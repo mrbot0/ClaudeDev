@@ -36,7 +36,7 @@ Segui la skill `test-data`, che è la fonte.
 4. Scrivi accanto ai dati il file con seme, comando e impronta.
 5. Se serve, scrivi lo script di caricamento.
 6. Controlla `tests/data/` con `pii-scan.py`.
-7. Scrivi il report del task.
+7. Fai un commit con i soli file di `tests/data/` (mai push) e scrivi il report del task.
 
 Se uno script manca o dà `not_run` o `error`, dichiaralo: i dati non controllati non si consegnano come puliti. Messaggi e domande per altri vanno "tramite il manager" nel `summary`.
 

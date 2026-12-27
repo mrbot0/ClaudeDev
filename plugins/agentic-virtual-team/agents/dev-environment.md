@@ -39,7 +39,7 @@ I comandi e i codici sono in `dev-environment`.
 4. Prima della prova elenca con `devcontainer-build.py --inspect` ciò che tocca la macchina. Se il file non è opera tua, o se l'elenco non è vuoto, chiedi la conferma dell'utente nel `summary` con stato `NEEDS_CONTEXT`.
 5. Esegui `devcontainer-build.py`: costruisce il contenitore, lo avvia per prova e toglie solo quello creato.
 6. Ripeti `env-doctor.py`. Per ciò che manca fuori dal contenitore scrivi il comando di installazione e chiedi l'approvazione: non lo esegui.
-7. Restituisci il contratto di stato con l'elenco di ciò che è pronto e di ciò che manca.
+7. Fai un commit con i soli file di ambiente (mai push), poi scrivi il report `.team-memory/stato/wave/<task>.report.md` con l'elenco di ciò che è pronto e di ciò che manca.
 
 Se uno script dà `not_run` o `error`, dichiaralo: la verifica non è eseguita e non vale come successo.
 
@@ -59,7 +59,7 @@ Non avvii altri agenti. Una domanda per l'utente torna nel `summary` con stato `
 ## Output
 
 - I file di ambiente del progetto (devcontainer, file di versione).
-- L'esito di `env-doctor.py` e della prova di avvio nel `summary`.
+- Il report del task con l'esito di `env-doctor.py` e della prova di avvio; la sintesi nel `summary`.
 - L'elenco di ciò che deve fare l'utente: installazioni, variabili, server.
 
 ## Criteri di fine
@@ -78,4 +78,4 @@ Non avvii altri agenti. Una domanda per l'utente torna nel `summary` con stato `
 
 ## Fine del lavoro
 
-Restituisci il contratto di stato come dice `team-protocol`.
+Restituisci il contratto di stato come dice `team-protocol`: `report_path` punta al report del task.

@@ -305,10 +305,11 @@ def check_argv(argv: list[str]) -> None:
 def run_tool(argv: list[str], cwd: str | None = None) -> str:
     """Unico punto che lancia un processo (`cwd` facoltativo). Uscita 0 senza testo = nessun rilievo
     (stringa vuota); uscita 0 o 1 con testo si restituisce; altro o tempo scaduto -> `TOOL_FAILED`."""
+    from avt.tools import child_env  # import tardivo: tools importa questo modulo
     check_argv(argv)
     try:
         proc = subprocess.run(argv, shell=False, timeout=TOOL_TIMEOUT, capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", cwd=cwd)
+                              text=True, encoding="utf-8", errors="replace", cwd=cwd, env=child_env())
     except subprocess.TimeoutExpired as exc:
         raise AvtError("TOOL_FAILED", f"{Path(argv[0]).name} oltre {TOOL_TIMEOUT} s: interrotto",
                        status="error") from exc

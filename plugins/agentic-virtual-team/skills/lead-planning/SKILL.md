@@ -17,7 +17,7 @@ Leggi l'obiettivo di fase e la fetta di contesto (`team-protocol`). Se manca un'
 
 ## 2. Scegli gli agenti
 
-Scegli agenti del tuo gruppo o del pool. L'agente deve esistere ed essere ammesso per il tuo gruppo; il validatore lo controlla (`AGENT_UNKNOWN`, `AGENT_NOT_IN_GROUP`).
+Scegli agenti del tuo gruppo o del pool. L'agente deve esistere ed essere ammesso per il tuo gruppo; il validatore lo controlla (`AGENT_UNKNOWN`, `AGENT_NOT_IN_GROUP`). Per i task di sviluppo parti dall'agente suggerito nel file di wave, scelto con la tabella "Agente suggerito" di `wave-planning`.
 
 ### Chi puoi assegnare
 

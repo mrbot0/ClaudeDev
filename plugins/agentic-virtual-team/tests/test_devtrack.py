@@ -420,3 +420,11 @@ def test_report_path_parsed_once(project_root):
     assert str(project_root) not in problem.message and problem.where in problem.message
     _, problem = devtrack._read_report(project_root, project_root / "no.md")
     assert problem.message == "Report non trovato: no.md"
+
+
+def test_wave_level_work_has_no_declared_files(repo):
+    base = _git(repo, "rev-parse", "HEAD")
+    ledger.start(repo, "W01-e2e", "E2EQuality", "sonnet", [], base=base)
+    path = _write_report(repo, GOOD_REPORT.format(drift="Nessuno"), "W01-e2e.report.md")
+    details = devtrack.check_report(repo, path)
+    assert _codes(details) == ["DRIFT_NOT_CHECKED"] and "TASK_UNPLANNED" in details[0].message

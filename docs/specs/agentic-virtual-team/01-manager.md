@@ -491,7 +491,7 @@ Script `scheduler.py`:
 
 Codici: `UNKNOWN_AGENT`, `TASK_TYPE_NOT_ALLOWED`, `ALREADY_ACTIVE`, `DEPENDENCY_CYCLE`, `NOT_QUEUED`, `DEPENDENCY_PENDING`, `LIMIT_REACHED`, `NOT_ACTIVE`, `CANCEL_ACTIVE`, `DEPENDENTS_BLOCKED` (avviso), `FLOW_HALTED` (avviso in `next`, blocca `start`).
 
-**Task e prompt di lancio.** L'ID del task è l'ID della fase per i passi di fase, `Wnn-Tnn` per i task di wave, `Wnn-post-code` e `Wnn-review` per la sequenza post-codice. L'agente si lancia con `subagent_type: agentic-virtual-team:<nome>` e il modello restituito da `start`. Il prompt contiene ID del task, `model`, `model_selection`, sha base, versione del contesto, brief o obiettivo di fase e percorso della fetta.
+**Task e prompt di lancio.** L'ID del task è l'ID della fase per i passi di fase, `Wnn-Tnn` per i task di wave, `Wnn-post-code` e `Wnn-review` per la sequenza post-codice. `Wnn-e2e` (`E2EQuality`), `Wnn-accettazione` (`AcceptanceTraceability`) e `Wnn-dati` (`TestData`) hanno un ID proprio, perché ogni agente scrive il report con il nome del suo task. L'agente si lancia con `subagent_type: agentic-virtual-team:<nome>` e il modello restituito da `start`. Il prompt contiene ID del task, `model`, `model_selection`, sha base, versione del contesto, brief o obiettivo di fase e percorso della fetta.
 
 **Rilancio.** Dopo `done` la voce non è più in coda: ogni rilancio è un nuovo `enqueue` seguito da `start`. Stesso modello: `start --model <precedente>`. Escalation: `model-select.py select`, poi `start --model M --selection MSEL-n`.
 

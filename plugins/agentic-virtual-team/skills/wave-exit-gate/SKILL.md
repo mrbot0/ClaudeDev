@@ -54,6 +54,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/deterministic-checks/scripts/run-checks.py"
 - `DependencyManager`, `SecuritySAST` e `TestingRegression` sul task `<W>-post-code`;
 - `RefactoringSynthesizer` sul task `<W>-review`.
 
+`E2EQuality` (`<W>-e2e`) e `AcceptanceTraceability` (`<W>-accettazione`) non sono controllate da questo codice: se servivano e non sono intervenute lo deve dire il verdetto di `QualityLead`.
+
 Un ruling attivo `salto:sviluppo:<Agente>` vale come passo eseguito (agente non installato).
 
 ## Leggere i codici

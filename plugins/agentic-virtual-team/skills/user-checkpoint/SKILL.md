@@ -16,6 +16,7 @@ Quando il flusso arriva a un punto in cui l'utente deve decidere (approvazione) 
 | Tipo | Quando | Effetto sul flusso |
 |---|---|---|
 | `approval` | decisione dell'utente richiesta dal profilo (punti [A]), azione irreversibile, questione di sicurezza, effetto fuori dal progetto | la fase resta in `gate` finché non c'è una risposta; senza risposta non parte lavoro della fase successiva |
+| `action` | il sì a una sola azione chiesta da un agente (scansione completa, aggiornamento major, installazione) | autorizza quell'azione, non chiude la fase: il gate di fase non la conta |
 | `notification` | informazione senza decisione (punti [N]) | presenti e prosegui |
 
 Le approvazioni obbligatorie non si deducono e non si registrano al posto dell'utente.
@@ -26,7 +27,7 @@ Il messaggio ha quattro parti, in quest'ordine:
 
 1. **Che cosa è successo**: il risultato della fase, in poche righe.
 2. **Che cosa si chiede**: una sola decisione per messaggio.
-3. **Opzioni con le conseguenze**: almeno 2 per un'approvazione, ognuna con `id`, `label` e `consequences`. Ogni `approval` contiene sempre l'opzione di rifiuto con `id: reject` (per esempio "Non approvo / da rivedere"), con le sue conseguenze. Nelle domande a scelta tra alternative, le opzioni sono le alternative più `reject`. Motivo: il gate considera approvata la fase con qualsiasi risposta diversa da `reject`; senza quell'opzione un rifiuto non si può registrare.
+3. **Opzioni con le conseguenze**: almeno 2 per un'approvazione, ognuna con `id`, `label` e `consequences`. Ogni `approval` e ogni `action` contiene sempre l'opzione di rifiuto con `id: reject` (per esempio "Non approvo / da rivedere"), con le sue conseguenze. Nelle domande a scelta tra alternative, le opzioni sono le alternative più `reject`. Motivo: il gate considera approvata la fase con qualsiasi risposta diversa da `reject`; senza quell'opzione un rifiuto non si può registrare.
 4. **Raccomandazione**: l'`id` dell'opzione che consigli e perché.
 
 Le domande di chiarimento si raggruppano in un solo messaggio; le decisioni no.
@@ -53,7 +54,7 @@ recommendation: B
 Testo del messaggio: che cosa è successo, che cosa si chiede.
 ```
 
-- Per un'approvazione `question` e `options` (almeno 2, tra cui `reject`) sono obbligatori; `recommendation` è l'`id` di una delle opzioni.
+- Per `approval` e `action` `question` e `options` (almeno 2, tra cui `reject`) sono obbligatori; `recommendation` è l'`id` di una delle opzioni.
 - Per una notifica bastano `question` e il testo; le opzioni sono facoltative.
 
 ## Registrare
@@ -61,10 +62,10 @@ Testo del messaggio: che cosa è successo, che cosa si chiede.
 Chi prepara il messaggio (`ProjectReporter`) crea la voce, che restituisce l'ID `APR-nnnn`; l'`EngineeringManager` non esegue `create`:
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/skills/user-checkpoint/scripts/approval.py" --root "${CLAUDE_PROJECT_DIR}" create --phase <fase> --kind <approval|notification> --file <messaggio.md>
+python "${CLAUDE_PLUGIN_ROOT}/skills/user-checkpoint/scripts/approval.py" --root "${CLAUDE_PROJECT_DIR}" create --phase <fase> --kind <approval|action|notification> --file <messaggio.md>
 ```
 
-Le fasi ammesse sono: `contesto`, `requisiti`, `architettura`, `piano`, `sviluppo`, `accettazione`, `rilascio`, `rilascio-produzione`, `business`. L'`EngineeringManager` presenta il messaggio all'utente com'è. Quando l'utente risponde, registra la risposta sull'ID dato da `ProjectReporter`:
+Le fasi ammesse sono: `contesto`, `requisiti`, `architettura`, `piano`, `sviluppo`, `accettazione`, `rilascio`, `rilascio-produzione`, `business`. Per un'`action` la fase è quella in corso e il messaggio segue il modello dell'approvazione; la domanda e le righe da copiare identiche (`zap full: …`, `approval_line`) arrivano dall'agente che la chiede: non cambiarle. L'`EngineeringManager` presenta il messaggio all'utente com'è. Quando l'utente risponde, registra la risposta sull'ID dato da `ProjectReporter`:
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/user-checkpoint/scripts/approval.py" --root "${CLAUDE_PROJECT_DIR}" record --id <APR-n> --answer <id-opzione> [--notes "<note>"]
@@ -86,6 +87,6 @@ La fase resta in `gate`; `status` la mostra come in attesa. Non proseguire e non
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `approval.py create --phase F --kind approval\|notification --file messaggio.md` | crea la voce `APR` | `PHASE_UNKNOWN`, `SCHEMA_INVALID` |
+| `approval.py create --phase F --kind approval\|action\|notification --file messaggio.md` | crea la voce `APR` | `PHASE_UNKNOWN`, `SCHEMA_INVALID` |
 | `approval.py record --id APR-n --answer X [--notes S]` | registra la risposta dell'utente | `APPROVAL_NOT_FOUND`, `OPTION_UNKNOWN` |
 | `approval.py pending` | elenco delle approvazioni senza risposta | n/d |

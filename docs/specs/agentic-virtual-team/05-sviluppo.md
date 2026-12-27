@@ -150,7 +150,7 @@ skills:
 | Voce | Contenuto |
 |---|---|
 | **Scopo** | Costruire le funzioni di sicurezza: autenticazione, autorizzazione, sessioni, cifratura, gestione dei segreti, configurazioni sicure. |
-| **Quando si attiva** | Task con tag `security` o che implementano contromisure del modello delle minacce. |
+| **Quando si attiva** | Task di autenticazione, autorizzazione, segreti o crittografia, o che implementano contromisure del modello delle minacce. |
 | **Skill** | `team-protocol`, `dev-tracking`, `coordination-board`, `security-engineering`. |
 | **Deterministico** | `authz-matrix.py`, `security-headers.py`, adattatore gitleaks, SAST sul proprio codice. |
 | **Modelli** | `sonnet`–`opus`, predefinito `opus` (minimo `sonnet`). |

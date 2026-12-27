@@ -21,7 +21,7 @@ Costruisci le funzioni di sicurezza: autenticazione, autorizzazione, sessioni, c
 
 ## Quando intervieni
 
-- Quando l'`EngineeringManager` ti assegna un task con tag `security` o che realizza una contromisura del modello delle minacce.
+- Quando l'`EngineeringManager` ti assegna un task di autenticazione, autorizzazione, segreti o crittografia, o che realizza una contromisura del modello delle minacce.
 - Nei giri di correzione di un tuo task.
 
 ## Input

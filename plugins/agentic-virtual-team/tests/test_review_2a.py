@@ -1,10 +1,17 @@
 """Rilievi della revisione finale del gruppo 2A: proprieta che attraversano piu moduli."""
 
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
-from avt import acceptance, authz, checks_target, contracttest, e2e, junit, messages, sast
+import avt
+from avt import (acceptance, approvals, authz, checks, checks_target, contracttest, dast, e2e, junit,
+                 messages, openapi, sast)
+from avt.errors import AvtError
 from avt.jsonschema_lite import Schemas
 from reqfactory import make_requirements, write_requirements
 
@@ -81,3 +88,84 @@ def test_unread_authorization_test_is_not_a_pass(project_root):
            "def test_b(:\n    # authz: ospite | ordini | consentito\n    pass\n")
     status, _, details = authz.check(project_root, REQS, "tests")
     assert status == "not_run" and "FILE_SKIPPED" in [d.code for d in details]
+
+
+# ---------------------------------------------------------------- passaggi tra agenti
+
+def _message(tmp_path):
+    path = tmp_path / "m.md"
+    path.write_text('---\nquestion: "Procedo con la scansione?"\noptions:\n'
+                    '  - {id: ok, label: "Sì", consequences: "Parte"}\n'
+                    '  - {id: reject, label: "No", consequences: "Non parte"}\n'
+                    "recommendation: ok\n---\nTesto.\n", encoding="utf-8")
+    return path
+
+
+def test_yes_to_an_action_does_not_approve_the_phase(project_root, tmp_path):
+    apr = approvals.create(project_root, "requisiti", "action", _message(tmp_path))
+    approvals.record(project_root, apr, "ok")
+    approvals.require_approved(project_root, apr)
+    assert approvals.latest(project_root, "requisiti") is None
+    assert not approvals.is_approved(project_root, "requisiti")
+
+
+def test_action_can_be_refused(project_root, tmp_path):
+    apr = approvals.create(project_root, "requisiti", "action", _message(tmp_path))
+    with pytest.raises(AvtError, match="attesa"):
+        approvals.require_approved(project_root, apr)
+    approvals.record(project_root, apr, "reject")
+    with pytest.raises(AvtError, match="respinto"):
+        approvals.require_approved(project_root, apr)
+
+
+def test_declared_tool_is_used_for_e2e_suites():
+    project = {"checks": {"e2e": {"api": ["pytest", "tests/integration"], "x": ["npm", "test"]}},
+               "tools": {"pytest": ["python", "-m", "pytest"]}}
+    assert e2e.suites(project) == {"api": ["python", "-m", "pytest", "tests/integration"],
+                                   "x": ["npm", "test"]}
+
+
+def test_missing_yaml_library_is_not_run(tmp_path):
+    code = ("import sys, importlib.util as u; real = u.find_spec\n"
+            "u.find_spec = lambda n, *a: None if n == 'yaml' else real(n, *a)\n"
+            f"sys.path.insert(0, {str(Path(avt.__file__).parents[1])!r})\nimport avt")
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
+    out = json.loads(run.stdout)
+    assert run.returncode == 3 and out["status"] == "not_run"
+    assert out["details"][0]["code"] == "LIBRARY_MISSING"
+
+
+def test_triage_accepts_the_release_phase(project_root):
+    _write(project_root, "r.json", json.dumps({"site": [{"@name": "https://s.example.com", "alerts": [
+        {"pluginid": "1", "alert": "X", "name": "X", "riskcode": "3", "confidence": "2",
+         "instances": [{"uri": "https://s.example.com/a", "method": "GET"}]}]}]}))
+    _, extra, _ = dast.triage(project_root, "r.json", task="rilascio")
+    assert extra["findings"][0]["task"] == "rilascio"
+    with pytest.raises(AvtError):
+        dast.triage(project_root, "r.json", task="altro")
+
+
+def test_every_skipped_test_file_removes_the_pass(project_root):
+    matrix = ("### Matrice ruoli × risorse\n\n| Risorsa | Cliente |\n|---|---|\n"
+              "| ordini | negato |\n")
+    write_requirements(project_root, make_requirements(bodies={"Utenti e attori": matrix}))
+    _write(project_root, "tests/test_a.py",
+           "def test_a():\n    # authz: cliente | ordini | negato\n    pass\n")
+    (project_root / "tests/test_big.py").write_bytes(b"#" * (6 * 1024 * 1024))
+    status, _, details = authz.check(project_root, REQS, "tests")
+    assert status == "not_run" and "FILE_SKIPPED" in [d.code for d in details]
+
+
+def test_unexpected_property_shows_only_plain_names():
+    schema = {"type": "object", "properties": {}, "additionalProperties": False}
+    found = Schemas(schema).violations({"mario@azienda.it": 1, "tok3n99": 1, "extra": 1}, schema)
+    assert [v.path for v in found] == ["*", "*", "extra"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="regola di cmd.exe")
+def test_every_runner_uses_the_same_environment(tmp_path, monkeypatch):
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+    code = "import os; print(os.environ.get('NoDefaultCurrentDirectoryInExePath')); raise SystemExit({})"
+    out = checks.run_tool("x", [sys.executable, "-c", code.format(1)], tmp_path / "f", 30)
+    assert out["output"].strip() == "1"
+    assert openapi.run_tool([sys.executable, "-c", code.format(0)]).strip() == "1"

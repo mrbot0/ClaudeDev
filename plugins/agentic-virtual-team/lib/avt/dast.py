@@ -238,7 +238,7 @@ def triage(root: Path, report: str, task: str | None = None, wave: str | None = 
     if wave is not None:
         scope["wave"] = fnd.check_wave(wave)
     if task is not None:
-        scope["task"] = fnd.check_task(task)
+        scope["task"] = task if task in approvals.PHASES else fnd.check_task(task)
     path, text = inputs.read_text(root, report, label="Rapporto", missing_code="INPUT_NOT_FOUND",
                                   errors="strict")
     _, alerts, notes = parse_report(text)

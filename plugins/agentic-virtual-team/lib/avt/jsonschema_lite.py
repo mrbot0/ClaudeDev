@@ -28,6 +28,7 @@ from .text import clip
 
 MAX_STEPS = 1_000_000
 MAX_CALLS = 5  # quanti confronti al tetto si accettano da una stessa istanza
+_PLAIN_NAME = re.compile(r"[A-Za-z_-]{1,40}")  # un nome di campo, non un dato (email, token)
 MAX_VIOLATIONS = 100
 MAX_REF_HOPS = 100
 _WHERE_CHARS = 200
@@ -547,7 +548,8 @@ class Schemas:
                          if self._pattern(source).search(name, self._charge)]
             if not children and schema.get("additionalProperties", True) is not True:
                 if schema["additionalProperties"] is False:
-                    out.append(Violation(_join(path, clip(name)), "additionalProperties",
+                    shown = name if _PLAIN_NAME.fullmatch(name) else "*"
+                    out.append(Violation(_join(path, shown), "additionalProperties",
                                          "proprieta non prevista"))
                     continue
                 children = [schema["additionalProperties"]]

@@ -72,7 +72,9 @@ def suites(project: dict) -> dict[str, list[str]]:
     if len({name.lower() for name in raw}) < len(raw):  # avrebbero lo stesso file di risultati
         raise AvtError("CONFIG_INVALID", "checks.e2e: due suite hanno lo stesso nome a parte le "
                                          "maiuscole.")
-    return {name: list(command) for name, command in raw.items()}
+    # il programma puo essere dichiarato in `tools`, come per i livelli di controllo
+    return {name: (tools.declared_command(command[0], project) or command[:1]) + command[1:]
+            for name, command in raw.items()}
 
 
 # ---------------------------------------------------------------- indirizzi nel comando

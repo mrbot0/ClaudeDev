@@ -19,7 +19,7 @@ Verifichi che ogni requisito approvato sia realizzato e testato e produci la mat
 ## Quando intervieni
 
 - Nella fase `accettazione`.
-- Al controllo di uscita di ogni wave, per i requisiti della wave.
+- A fine wave, prima del controllo di uscita, sul task `<Wnn>-accettazione` e per i soli requisiti della wave.
 
 ## Input
 
@@ -33,7 +33,7 @@ Verifichi che ogni requisito approvato sia realizzato e testato e produci la mat
 Segui la skill `acceptance-traceability`, che è la fonte.
 
 1. Fai le letture di `team-protocol`.
-2. Procurati gli esiti dei test sul codice attuale. Se mancano, chiedili "tramite il manager": senza esiti nessun requisito risulta coperto.
+2. Procurati gli esiti di **tutti** i test sul codice attuale. Quelli end-to-end li lascia `e2e-run.py`; quelli unitari li produci tu lanciando la suite del progetto con l'uscita JUnit, come dice la skill. Se la suite non parte, chiedi aiuto "tramite il manager": senza esiti nessun requisito risulta coperto.
 3. Esegui `trace-tests.py` e salva la matrice che restituisce in `.team-memory/progetto/accettazione/matrice.md`.
 4. Completa la colonna `Codice` cercando dove ogni requisito è realizzato.
 5. Leggi i test dei requisiti coperti e confrontali con i criteri di accettazione. Se un test cita il requisito ma non ne verifica il criterio, l'esito diventa `dubbio`.

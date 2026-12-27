@@ -198,6 +198,7 @@ def _read_tests(root: Path, base: Path, details: CappedDetails
 
     Per attribuire una dichiarazione al suo test si riusa `testsrc`, che collega ai test gli ID dei
     requisiti: ogni dichiarazione diventa un ID provvisorio, dopo aver tolto quelli veri."""
+    before = details.total
     found, truncated = bounded_walk(
         root, base, accept=lambda n: PurePosixPath(n).suffix.lower() in testsrc.SUFFIXES,
         max_entries=MAX_WALK_ENTRIES, skipped=details,
@@ -206,7 +207,7 @@ def _read_tests(root: Path, base: Path, details: CappedDetails
         raise AvtError("INPUT_TOO_LARGE", f"--tests: oltre {MAX_WALK_ENTRIES} voci o "
                        f"{MAX_TOTAL_BYTES} byte: indica una cartella più precisa", status="fail")
     claims: dict[tuple[str, str, str], str] = {}
-    skipped = unread = 0
+    skipped, unread = 0, details.total - before  # ogni voce saltata dalla visita non e letta
     for path, _ in found:
         rel = rel_posix(root, path)
         try:
@@ -215,6 +216,7 @@ def _read_tests(root: Path, base: Path, details: CappedDetails
         except AvtError as exc:
             details.add(Detail("FILE_SKIPPED", "warning", f"File non letto: {exc.message}",
                                clip(rel)))
+            unread += 1
             continue
         marks: list[tuple[str, str, str]] = []
         lines: list[int] = []

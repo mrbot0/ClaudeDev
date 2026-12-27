@@ -33,6 +33,22 @@ Una wave è un gruppo di task senza dipendenze reciproche e su file disgiunti, e
 - Il tipo di compito è `implement_from_plan` se il task contiene firme, test e valori esatti, altrimenti `implement_with_design`. Il modello lo sceglie il sistema all'avvio: nel file di wave metti solo una proposta e la complessità stimata. Non assegni modelli.
 - Non scrivi il corpo delle funzioni se firme e test lo determinano già.
 
+## Agente suggerito
+
+| Il task contiene soprattutto | Agente |
+|---|---|
+| logica applicativa, servizi, accesso ai dati del servizio | `BackendEngineer` |
+| rotte, validazione, errori e versioni di un'API descritta da un contratto | `APIEngineer` |
+| interfaccia web | `FrontendEngineer` |
+| app iOS, Android, Flutter o React Native | `MobileEngineer` |
+| schema del database, migrazioni, pipeline di dati | `DataEngineer` |
+| code, webhook, client di servizi esterni, tentativi ripetuti | `IntegrationEngineer` |
+| autenticazione, autorizzazione, segreti, crittografia, contromisure del modello delle minacce | `SecurityEngineer` |
+| risorse cloud, permessi IAM, costi | `CloudPlatformEngineer` |
+| devcontainer, versioni, strumenti di sviluppo | `DevEnvironment` |
+
+Se un task ricade in due righe, prima prova a dividerlo. Se non si divide vince `SecurityEngineer`, poi la riga con più file. In un progetto piccolo un'API semplice può restare a `BackendEngineer`: non creare un task solo per usare un agente in più. `DependencyManager` non prende task del piano: interviene a fine wave.
+
 ## Blocco Interfacce
 
 Ogni task ha due elenchi:

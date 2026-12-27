@@ -126,6 +126,15 @@ def resolve(program: str, cwd: Path | str) -> str | None:
     return shutil.which(program) if os.path.isabs(program) else _on_path(program)
 
 
+def child_env() -> dict[str, str]:
+    """L'ambiente di ogni programma lanciato. Su Windows cmd.exe non deve cercare nella cartella
+    corrente i programmi che un lanciatore `.cmd` nomina (`node`)."""
+    env = dict(os.environ)
+    if os.name == "nt":
+        env["NoDefaultCurrentDirectoryInExePath"] = "1"
+    return env
+
+
 def is_cmd_launcher(program: str) -> bool:
     return str(program).lower().endswith((".cmd", ".bat"))
 
@@ -233,10 +242,7 @@ def run(argv: list[str], cwd: Path, timeout_s: float, env: dict | None = None) -
         return _result(None, missing=True)
     full = [exe] + argv[1:]
     check_argv(full)  # il nome trovato puo essere un lanciatore .cmd/.bat
-    run_env = dict(os.environ)
-    if os.name == "nt":
-        # cmd.exe non cerca nella cartella corrente i programmi che un lanciatore `.cmd` nomina (`node`)
-        run_env["NoDefaultCurrentDirectoryInExePath"] = "1"
+    run_env = child_env()
     if env is not None:
         for key, value in env.items():
             if value is None:

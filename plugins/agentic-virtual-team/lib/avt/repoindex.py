@@ -13,7 +13,7 @@ import subprocess
 import warnings
 from pathlib import Path
 
-from avt import clock, sources
+from avt import clock, sources, tools
 from avt.errors import AvtError
 from avt.links import is_link
 from avt.locking import atomic_write_text, file_lock
@@ -202,8 +202,11 @@ def _label(root: Path, path: Path) -> str:
 
 
 def _git_head(root: Path) -> str | None:
+    git = tools.which("git")
+    if git is None:
+        return None
     try:
-        proc = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True,
+        proc = subprocess.run([git, "-C", str(root), "rev-parse", "HEAD"], capture_output=True,
                               text=True, timeout=15, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
