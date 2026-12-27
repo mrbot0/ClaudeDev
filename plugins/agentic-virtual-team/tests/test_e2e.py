@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from avt import e2e, tools
+from avt import e2e, junit, tools
 from avt.errors import AvtError
 
 SCRIPT = "skills/e2e-integration-testing/scripts/e2e-run.py"
@@ -200,7 +200,9 @@ def test_report_is_kept_and_replaced(project_root, server):
     _project(project_root, server.url, _suite(GREEN))
     _, extra, _ = e2e.run(project_root, "ordini", None)
     assert extra["report_path"] == KEPT
-    assert (project_root / KEPT).read_text(encoding="utf-8") == GREEN
+    kept = (project_root / KEPT).read_text(encoding="utf-8")
+    assert junit.parse(kept, "x") == junit.parse(GREEN, "x")
+    assert (project_root / KEPT).with_name(".gitignore").read_text(encoding="utf-8") == "*\n"
     server.code = 503  # la suite non parte: il report vecchio non deve restare
     _, extra, _ = e2e.run(project_root, "ordini", None)
     assert extra["report_path"] is None and not (project_root / KEPT).exists()
@@ -346,6 +348,16 @@ def test_addresses_in_the_command(project_root, server, monkeypatch, argument, c
     ("http://localhost:9000", ["-L", "8080:127.0.0.1:9000"], True),
     ("http://localhost:9000", ["--host=127.0.0.1:9001"], False),
     ("http://localhost", ["--retries=0"], False),
+    # l'eccezione per le email vale per poche opzioni esatte, mai per chi si collega a un host
+    ("https://example.com", ["--user-host", "u@example.com"], True),
+    ("https://example.com", ["rsync", "--user", "u@example.com"], True),
+    ("https://example.com", ["/usr/bin/ssh.exe", "--user", "u@example.com"], True),
+    # nomi non ASCII: caratteri invisibili e forma punycode
+    ("https://app.example.com", ["--h=app.exam\u00adple.com"], True),
+    ("https://app.example.com", ["--h=app.exam\u200bple.com"], True),
+    ("https://xn--caff-8oa.example", ["--h=caffè.example"], True),
+    ("https://xn--strae-oqa.example", ["--h=straße.example"], True),
+    ("https://app.example.com", ["-k", "caffè.spec.ts", "tests/più"], False),
 ])
 def test_production_host_in_the_command(project_root, production, command, refused):
     (project_root / "cartella").mkdir()
@@ -416,3 +428,28 @@ def test_cli(project_root, server, run_script):
     server.code = 503
     code, out = run_script(SCRIPT, "--suite", "ordini")
     assert code == 3 and out["details"][0]["code"] == "ENV_NOT_READY"
+
+
+def test_staging_that_ends_the_production_name():
+    project = {"environments": {"dev": "http://shop.example.com", "production":
+                                "https://my-shop.example.com"},
+               "dast_allowlist": ["http://shop.example.com"]}
+    e2e._check_command(project, ["--h=shop.example.com"], "http://shop.example.com")
+    for argument in ("--h=my-shop.example.com", "x@my-shop.example.com", "my-shop.example.com:80"):
+        with pytest.raises(AvtError) as exc:
+            e2e._check_command(project, [argument], "http://shop.example.com")
+        assert exc.value.code == "PRODUCTION_TARGET"
+
+
+def test_kept_report_has_no_secrets(project_root, server):
+    xml = ('<testsuite tests="1" hostname="h"><properties><property name="token" '
+           'value="Bearer S3gretissima.aaaa"/></properties><testcase classname="a" '
+           'name="REQ-0001 token: scaduto"><failure message="password=S3gretissima">'
+           'password=S3gretissima</failure><system-out>S3gretissima</system-out></testcase>'
+           '<system-err>S3gretissima</system-err></testsuite>')
+    _project(project_root, server.url, _suite(xml, 1))
+    e2e.run(project_root, "ordini", None)
+    kept = (project_root / KEPT).read_text(encoding="utf-8")
+    assert "S3gret" not in kept
+    case = junit.parse(kept, "x").cases[0]
+    assert case.name == "REQ-0001 token: scaduto" and case.outcome == "failed"

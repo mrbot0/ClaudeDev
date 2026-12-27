@@ -18,10 +18,11 @@ import tempfile
 import threading
 import unicodedata
 from itertools import chain
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote, urlsplit
+from xml.etree import ElementTree
 
-from avt import checks, checks_target, config, inputs, junit, locking, paths, tools
+from avt import checks, checks_target, config, ignored, inputs, junit, locking, paths, tools
 from avt.errors import AvtError
 from avt.links import is_link
 from avt.redact import redact
@@ -42,7 +43,9 @@ _ELEMENT = re.compile(r"[^\s,;=\"']+")
 _NAMES = (re.compile(r"[\w.-]+"),  # un nome o un numero; poi un IPv6
           re.compile(r"(?<![\w.:-])[0-9a-fA-F]*(?::[0-9a-fA-F.]*){2,}(?![\w.-])"))
 _EMAIL = re.compile(r"[\w.+-]+@[\w.-]+")
-_EMAIL_OPTION = re.compile(r"-.*(?:mail|user)", re.IGNORECASE)
+_EMAIL_OPTION = re.compile(r"(?i)--(?:(?:test|login|admin)-)?(?:e?mail|user(?:name)?)")
+_REMOTE = {"ssh", "scp", "sftp", "rsync"}  # qui `utente@host` e un host
+_INVISIBLE = re.compile("[\u034f\ufe00-\ufe0f]")  # ignorati nei nomi host, oltre alla categoria Cf
 _LAUNCHERS = {"uv", "uvx", "poetry", "pipenv", "pdm", "hatch", "rye", "coverage"}
 _SPACES = re.compile(r"\s+")
 _REPORT = "{report}"
@@ -85,9 +88,27 @@ def _decoded(text: str) -> str:
     return "\n".join(forms)
 
 
+def _plain(text: str) -> str:
+    """`text` come lo legge chi risolve un nome: senza caratteri invisibili, larghezze normali."""
+    text = "".join(c for c in _INVISIBLE.sub("", text) if unicodedata.category(c) != "Cf")
+    return unicodedata.normalize("NFKC", text).replace("\u3002", ".")
+
+
+def _ascii_names(name: str) -> list[str]:
+    """Le forme `xn--` di un nome non ASCII: i programmi ne usano due diverse (`ß`, `ς`)."""
+    labels = ["xn--" + part.encode("punycode").decode("ascii") if not part.isascii() else part
+              for part in name.lower().split(".")]
+    try:
+        return [".".join(labels), name.encode("idna").decode("ascii")]
+    except UnicodeError:
+        return [".".join(labels)]
+
+
 def _is_production(name: str, element: str, end: int, production: tuple[str, str, int]) -> bool:
     """Vero se `name`, che finisce in `end` dentro `element`, e l'host della produzione. Sulla
     macchina locale conta anche la porta; un nome che non si legge basta che contenga l'host."""
+    if not name.isascii():
+        return any(_is_production(n, element, end, production) for n in _ascii_names(name))
     host = checks_target._machine(production[1])
     port = re.match(r":[0-9]+", element[end:]) if host == "localhost" else None
     if host == "localhost" and name.isdigit() and not port:  # un numero qualunque, come 0
@@ -116,21 +137,22 @@ def _is_path(element: str, root: Path | None) -> bool:
 
 def _names_production(project: dict, argv: list[str], url: str, root: Path | None) -> bool:
     """Vero se il comando contiene l'host della produzione, comunque sia separato dal resto. Sono
-    ammessi l'indirizzo dato, `utente@host` come valore di un'opzione `mail` o `user` e, se l'host
+    ammessi l'indirizzo dato, `utente@host` come valore di un'opzione come `--email` e, se l'host
     non ha punti (`app`), un percorso come `tests/app`."""
     envs = project.get("environments")
     production = [e for key in checks_target._production_names(envs)
                   if (e := checks_target._read_endpoint(envs[key])[0])]
-    allowed = re.compile(rf"{re.escape(urlsplit(url).netloc)}(?![\w:.-])")
+    allowed = re.compile(rf"(?<![\w.@-]){re.escape(urlsplit(url).netloc)}(?![\w:.-])")
+    remote = PurePosixPath(argv[0].replace("\\", "/")).stem.lower() in _REMOTE
     previous = ""
     for arg in argv:
         option, equals, value = arg.partition("=")
         if not equals:
             option, value = previous, arg
         previous = arg
-        if _EMAIL_OPTION.match(option) and _EMAIL.fullmatch(value):
+        if not remote and _EMAIL_OPTION.fullmatch(option) and _EMAIL.fullmatch(value):
             continue
-        text = unicodedata.normalize("NFKC", allowed.sub("", _decoded(arg))).replace("\u3002", ".")
+        text = allowed.sub(" ", _plain(_decoded(arg)))
         for element in dict.fromkeys(_ELEMENT.findall(text)):
             for match in chain.from_iterable(p.finditer(element) for p in _NAMES):
                 if any(_is_production(match[0], element, match.end(), p)
@@ -259,6 +281,22 @@ def _kept_report(root: Path, suite: str) -> Path:
     return target
 
 
+def _clean(text: str) -> str:
+    """Il report senza l'uscita dei test ne credenziali. I nomi dei test restano: servono a
+    collegarli ai requisiti. `text` e gia passato da `junit.parse` (niente DTD ne entita)."""
+    root = ElementTree.fromstring(text)
+    for parent in list(root.iter()):
+        for child in list(parent):
+            if child.tag.rpartition("}")[2] in ("system-out", "system-err"):
+                parent.remove(child)
+        for key, value in parent.attrib.items():
+            if key not in ("name", "classname", "file"):
+                parent.set(key, redact(value))
+        parent.text = redact(parent.text) if parent.text else parent.text
+        parent.tail = redact(parent.tail) if parent.tail else parent.tail
+    return ElementTree.tostring(root, encoding="unicode") + "\n"
+
+
 def _forget(path: Path) -> None:
     """Toglie il report dell'esecuzione precedente: se la suite non parte non deve restare."""
     try:
@@ -302,7 +340,7 @@ def _judge(command: list[str], run: tools.ToolRun, folder: Path | None, extra: d
         return "error", [Detail("TOOL_ERROR", "error", f"Uscita {code}, report JUnit non "
                                 f"utilizzabile: {exc.message}. {_tail(run)}".strip())]
     if kept is not None:
-        locking.atomic_write_text(kept, text)
+        locking.atomic_write_text(kept, _clean(text))
         extra["report_path"] = ".team-memory/" + "/".join(kept.parts[-3:])
     details = _case_details(report, code, extra)
     if any(d.severity == "error" for d in details):
@@ -334,6 +372,7 @@ def run(root: Path, suite: str, env: str | None) -> tuple[str, dict, list[Detail
         raise AvtError("ARGS_INVALID", f"Suite sconosciuta: {clip(suite)} (checks.e2e: "
                                        f"{clip(', '.join(known))})")
     kept = _kept_report(root, suite)
+    warnings = ignored.ignored_folder(root, kept.parent)
     _forget(kept)
     url, refused = checks_target.target_url(project, env)
     if url is None:
@@ -360,4 +399,4 @@ def run(root: Path, suite: str, env: str | None) -> tuple[str, dict, list[Detail
         result = tools.run(argv, root, RUN_TIMEOUT_S, {"AVT_TARGET": env, "AVT_TARGET_URL": url})
         status, details = _judge(command, result, Path(folder) if wants_report else None, extra,
                                  kept)
-    return status, extra, cap_details(details)
+    return status, extra, cap_details(details + warnings)
