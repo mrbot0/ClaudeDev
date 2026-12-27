@@ -63,7 +63,7 @@ _ELSEWHERE = re.compile(r"\b(?:delegate_to|add_host|local_action)\b")  # compiti
 # ciò che esce dalla cartella: nelle inclusioni si rifiuta, altrove si segnala
 _INCLUSION = re.compile(r"(?:ansible\.(?:builtin|legacy)\.)?(?:(?:import|include)_\w+|include|roles)")
 _FILE_KEY = re.compile(r"role|name|file|dir|\w+_from")  # le altre voci di un ruolo sono parametri
-_GIT = r"(?<![\w.-])\.git(?=[\\/])"
+_GIT = r"(?<![\w.-])\.git(?![\w.-])"  # la cartella, non `.gitignore` né `progetto.git`
 _PARENT = re.compile(r"""(?<![\w.])\.\.(?=[\\/\s"':,;)\]}]|$)|""" + _GIT, re.I)
 _ABSOLUTE = re.compile(r"""(?:^|[\s"'=:,(\[{])(?:~?/[\w.~-]|~\\|[A-Za-z]:[\\/](?![\\/]))""")
 _VARIABLE = re.compile(r"[A-Za-z_][\w.-]{0,79}")

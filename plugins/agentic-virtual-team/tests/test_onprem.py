@@ -404,10 +404,12 @@ def test_an_honest_project_is_not_stopped(infra, monkeypatch, rel, text):
 def test_what_is_in_git_cannot_be_included(infra, monkeypatch):
     """`.git` non entra nell'impronta: ciò che parte da lì potrebbe cambiare dopo il sì."""
     fake = Tools(monkeypatch, ansible_playbook={"stdout": GOOD}, ansible_lint=CLEAN)
-    for path in ("moduli/.git/db.yml", '"{{ playbook_dir }}/.git/db.yml"', "file=.git/db.yml"):
-        _write(infra, "infra/ansible/altro.yml", f"- import_playbook: {path}\n")
+    for task in ("import_playbook: moduli/.git/db.yml", 'import_playbook: "{{ playbook_dir }}/.git/db.yml"',
+                 "import_tasks: file=.git/db.yml", "include_role: {name: .git}", "include_vars: {dir: vars/.git}",
+                 "include_vars: {dir: 'vars\\.GIT'}", "hosts: web\n  roles: [.git]"):
+        _write(infra, "infra/ansible/altro.yml", f"- {task}\n")
         assert _ask(infra)[0] == "fail" and _codes(_ask(infra)) == ["LINT_ERROR"] and fake.calls == []
-    for rel, text in (("ansible.cfg", "[defaults]\nlibrary = .git/moduli\n"), ("altro.yml", "- script: '{{ x }}/.git/a.sh'\n")):
+    for rel, text in (("ansible.cfg", "[defaults]\nlibrary = .git/moduli\n"), ("ansible.cfg", "[defaults]\nlibrary = .git\n"), ("altro.yml", "- script: '{{ x }}/.git/a.sh'\n")):
         (infra / "infra/ansible/altro.yml").unlink(missing_ok=True)
         _write(infra, f"infra/ansible/{rel}", text)
         assert any(d.where == f"infra/ansible/{rel}:{text.count(chr(10))}" and ".git" in d.message for d in _ask(infra)[2])
