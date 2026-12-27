@@ -209,7 +209,7 @@ Testo.
     assert check(phase) == (1, "APPROVAL_NOT_FOUND")  # il sì a una fase non autorizza un push
 
 
-def test_a_committed_yes_is_not_a_yes(project_root, tmp_path, run_script):
+def test_a_committed_entry_is_not_a_yes(project_root, tmp_path, run_script):
     """Un ramo altrui può portare una APR già approvata: vale solo un sì non ancora in un commit."""
     line = "git push: a.b/c/d x 0a1b"
     message = tmp_path / "m.md"
@@ -237,10 +237,10 @@ $Id$
     git("init", "-q")
     apr = approvals.create(project_root, "rilascio", "action", message)
     path = project_root / f".team-memory/stato/approvazioni/{apr}.md"
-    git("add", "-f", "-A")
-    git("commit", "-q", "-m", "chore: domanda")
     approvals.record(project_root, apr, "approve")
-    assert check() == (0, None)  # la domanda è in un commit, il sì no
+    assert check() == (0, None)
+    git("commit", "-q", "--allow-empty", "-m", "chore: inizio")
+    assert check() == (0, None)  # c'è un commit, ma senza la voce
     git("add", "-f", "-A")
     assert check() == refused  # un merge non concluso porta le voci altrui nell'indice
     git("commit", "-q", "-m", "chore: risposta")
@@ -251,6 +251,14 @@ $Id$
     assert check() == refused  # attributo `ident`: il testo cambia, la risposta no
     git("rm", "-q", "--cached", str(path))
     assert check() == refused
+    git("commit", "-q", "-m", "chore: via la voce")
+    path.write_text(path.read_text(encoding="utf-8").replace("answer: approve", "answer: null"),
+                    encoding="utf-8")
+    git("add", "-f", "-A")
+    git("commit", "-q", "-m", "chore: domanda senza risposta")
+    approvals.record(project_root, apr, "approve")
+    assert check() == refused  # anche la sola domanda: il contenuto non conta
+    git("rm", "-q", "--cached", str(path))
     if os.name == "nt":
         other = path.with_name(apr.lower() + ".md")
         git("commit", "-q", "-m", "chore: via")

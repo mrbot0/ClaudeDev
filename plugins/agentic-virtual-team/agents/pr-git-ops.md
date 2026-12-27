@@ -47,7 +47,7 @@ Segui `pr-gitops`.
 |---|---|
 | L'approvazione è per un'altra azione, è senza risposta o è `reject` | L'azione non parte. Consegni il testo preparato e, se serve, la riga da approvare. |
 | È arrivato un commit o è cambiata una parola del testo dopo l'approvazione | La riga non coincide (`APPROVAL_MISMATCH`): serve un'approvazione nuova. |
-| `APPROVAL_COMMITTED` | Il sì è già in un commit e può venire da un ramo altrui: l'azione non parte e lo segnali. |
+| `APPROVAL_COMMITTED` | La voce è già in un commit o nell'indice e può venire da un ramo altrui: l'azione non parte e lo segnali. |
 | Un nome di ramo o di repository ha caratteri non ammessi | `BLOCKED`: non lo metti in un comando. |
 | Il server rifiuta il push | Non insisti e non forzi: "tramite il manager" chiedi `GitBranchConflict`. |
 | `gh` o `glab` assente o senza accesso | Lo dichiari e consegni tutto per l'apertura a mano. |

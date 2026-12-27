@@ -121,7 +121,7 @@ pr merge: github.com/acme/shop #12 squash <SHA> testo <sha256>
 python "${CLAUDE_PLUGIN_ROOT}/skills/user-checkpoint/scripts/approval.py" --root "${CLAUDE_PROJECT_DIR}" check --id APR-0007 --line "$riga" && <azione>
 ```
 
-Se non passa l'azione non parte: `NEEDS_CONTEXT` con la riga nuova. `APPROVAL_COMMITTED` vuol dire che il sì è già in un commit e può venire da un ramo altrui: segnalalo. Un sì vale una volta sola e per una sola azione: un commit in più o una parola cambiata richiedono un altro sì. Con `reject` prosegui senza quell'azione e consegna il testo preparato.
+Se non passa l'azione non parte: `NEEDS_CONTEXT` con la riga nuova. `APPROVAL_COMMITTED` vuol dire che la voce, con o senza risposta, è già in un commit o nell'indice e può venire da un ramo altrui: segnalalo. `.team-memory/` si salva in un commit solo dopo l'azione. Un sì vale una volta sola e per una sola azione: un commit in più o una parola cambiata richiedono un altro sì. Con `reject` prosegui senza quell'azione e consegna il testo preparato.
 
 ### Push
 

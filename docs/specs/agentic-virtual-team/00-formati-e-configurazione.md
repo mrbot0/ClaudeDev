@@ -1142,7 +1142,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 
 | Codice | Severità / stato | Significato | Chi lo emette |
 |---|---|---|---|
-| `APPROVAL_COMMITTED` | `fail` | la risposta all'approvazione è già in un commit o nell'indice di git: serve un'approvazione nuova | `approval.py check` |
+| `APPROVAL_COMMITTED` | `fail` | la voce, con o senza risposta, è già in un commit o nell'indice di git: serve un'approvazione nuova | `approval.py check` |
 | `COMMIT_INVALID` | rilievo | messaggio fuori dal formato Conventional Commits: nessuna versione proposta | `commit-lint.py`, `semver-bump.py` |
 | `NO_COMMITS` | avviso, `not_run` | intervallo vuoto | `commit-lint.py`, `semver-bump.py` |
 | `BUMP_UNCERTAIN` | avviso | un `revert` conta come patch, ma può essere incompatibile; il tag proposto esiste già o ce n'è uno più alto | `semver-bump.py` |

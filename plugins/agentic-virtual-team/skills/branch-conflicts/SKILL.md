@@ -38,7 +38,7 @@ Poi unisci **senza** commit, anche quando il merge è pulito: i controlli della 
 git merge --no-ff --no-commit origin/main
 ```
 
-`git rebase` si rifiuta di partire se `.team-memory/` ha modifiche non salvate, `git merge` solo se le toccherebbe. In quel caso chiedi "tramite il manager" di salvarle in un commit o usa il merge; mai `stash`.
+`git rebase` si rifiuta di partire se `.team-memory/` ha modifiche non salvate, `git merge` solo se le toccherebbe. In quel caso chiedi "tramite il manager" di salvarle in un commit o usa il merge; mai `stash`. Un'approvazione `action` non ancora usata, una volta in un commit, non vale più: va richiesta di nuovo.
 
 Dopo il merge, l'elenco di ciò che resta:
 
