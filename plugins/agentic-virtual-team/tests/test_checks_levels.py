@@ -793,19 +793,31 @@ def test_level4_relative_launcher_resolved_against_root(project_root, monkeypatc
     from avt import tools
     _config(project_root, {"level4": ["zap-baseline"]},
             {"environments": ENVS, "dast_allowlist": ALLOW,
-             "tools": {"zap-baseline": ["bin/zap"]}})
+             "tools": {"zap-baseline": ["bin/zap-baseline.py"]}})
     seen = []
 
     def fake_resolve(program, cwd):
         seen.append((program, Path(cwd)))
         return str(Path(cwd) / program) if Path(cwd) == project_root else None
     monkeypatch.setattr(tools, "resolve", fake_resolve)
-    fake = FakeRunner(monkeypatch).set("zap")
+    fake = FakeRunner(monkeypatch).set("zap-baseline")
     status, _, _ = checks_target.run_level4(project_root, "staging", 600)
     assert status == Status.PASS
     argv, cwd = fake.calls[0]
-    assert Path(argv[0]) == project_root / "bin/zap" and cwd != project_root
-    assert seen[0] == ("bin/zap", project_root)
+    assert Path(argv[0]) == project_root / "bin/zap-baseline.py" and cwd != project_root
+    assert seen[0] == ("bin/zap-baseline.py", project_root)
+
+
+@pytest.mark.parametrize("command", [["python", "zap-full-scan.py"], ["zap-baseline.py", "-t", "https://x.it"],
+                                     ["zap"]])
+def test_level4_zap_command_ends_with_its_script(project_root, monkeypatch, command):
+    """Un'opzione in coda cambierebbe bersaglio, un altro script la modalita."""
+    _config(project_root, {"level4": ["zap-baseline"]},
+            {"environments": ENVS, "dast_allowlist": ALLOW, "tools": {"zap-baseline": command}})
+    fake = FakeRunner(monkeypatch)
+    with pytest.raises(AvtError) as exc:
+        checks_target.run_level4(project_root, "staging", 600)
+    assert exc.value.code == "CONFIG_INVALID" and not fake.calls
 
 
 def test_cli_target_clipped(project_root, run_script):

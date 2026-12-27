@@ -248,15 +248,28 @@ def _project_file(root: Path, raw, key: str) -> str:
     return rel
 
 
+def zap_command(project: dict, command: list[str], name: str) -> list[str]:
+    """`command` con il programma dichiarato in `tools.<name>`, che deve finire con lo script di
+    `command`: un altro script cambierebbe modalita (da passiva ad attiva), un'opzione in coda il
+    bersaglio. Altrimenti `CONFIG_INVALID`."""
+    argv = _known_argv(project, command, name)
+    last = argv[-len(command)]
+    if re.split(r"[/\\]", last)[-1] != command[0]:
+        raise AvtError("CONFIG_INVALID", f"tools.{name}: l'ultimo elemento deve essere {command[0]}, "
+                                         f"senza opzioni dopo, non {clip(last)}")
+    return argv
+
+
 def _level4_commands(root: Path, project: dict, name: str, command: list[str] | None,
                      url: str, out_dir: str) -> list[tuple[list[str], Path | None, dict | None]]:
     """Comandi `(argv, cwd, env)` di una voce del livello 4; `[]` se manca la configurazione."""
     checks_cfg = _checks_section(project)
     if command is not None:
         return [([url if a == "{url}" else a for a in command], None, None)]
-    argv = _known_argv(project, LEVEL4_TOOLS[name], name)
     if name == "zap-baseline":  # report.json nella cartella temporanea, non nel progetto
+        argv = zap_command(project, LEVEL4_TOOLS[name], name)
         return [([url if a == "{url}" else a for a in argv], Path(out_dir), None)]
+    argv = _known_argv(project, LEVEL4_TOOLS[name], name)
     if name == "syft":
         return [(argv, None, None)]
     if name == "k6":

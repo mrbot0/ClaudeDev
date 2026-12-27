@@ -1,0 +1,544 @@
+# Regole Semgrep di resilience-lint.py. Il messaggio comincia sempre con il codice del rilievo.
+# Esempi giusti (`ok:`) e sbagliati (`ruleid:`) in resilience.py, resilience.js e resilience.ts.
+rules:
+  - id: no-timeout-python-requests
+    languages: [python]
+    severity: ERROR
+    message: "NO_TIMEOUT: chiamata con requests senza timeout: può restare in attesa per sempre. Aggiungi timeout=(connessione, lettura)."
+    patterns:
+      - pattern-either:
+          - pattern: requests.$CALL(...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $S = requests.Session(...)
+                      ...
+                  - pattern-inside: |
+                      with requests.Session(...) as $S:
+                          ...
+              - pattern: $S.$CALL(...)
+      - metavariable-regex:
+          metavariable: $CALL
+          regex: ^(get|post|put|patch|delete|head|options|request)$
+      - pattern-either:
+          - pattern: $X.$CALL(..., timeout=None, ...)
+          - patterns:
+              - pattern: $X.$CALL(...)
+              - pattern-not: $X.$CALL(..., timeout=$T, ...)
+              - pattern-not: $X.$CALL(..., **$KWARGS)
+
+  - id: no-timeout-python-urlopen
+    languages: [python]
+    severity: ERROR
+    message: "NO_TIMEOUT: urlopen senza timeout. Aggiungi timeout=<secondi>."
+    patterns:
+      - pattern: urllib.request.urlopen(...)
+      - pattern-not: urllib.request.urlopen(..., timeout=$T, ...)
+      - pattern-not: urllib.request.urlopen($URL, $DATA, $T, ...)
+      - pattern-not: urllib.request.urlopen(..., **$KWARGS)
+
+  - id: no-timeout-python-httpx
+    languages: [python]
+    severity: ERROR
+    message: "NO_TIMEOUT: timeout=None toglie a httpx il tempo massimo predefinito. Indica un valore."
+    pattern: httpx.$CALL(..., timeout=None, ...)
+
+  - id: no-timeout-python-aiohttp
+    languages: [python]
+    severity: ERROR
+    message: "NO_TIMEOUT: ClientSession senza timeout: il valore predefinito di aiohttp è 5 minuti. Passa timeout=aiohttp.ClientTimeout(total=<secondi>)."
+    pattern-either:
+      - pattern: aiohttp.ClientSession(..., timeout=None, ...)
+      - patterns:
+          - pattern: aiohttp.ClientSession(...)
+          - pattern-not: aiohttp.ClientSession(..., timeout=$T, ...)
+          - pattern-not: aiohttp.ClientSession(..., **$KWARGS)
+
+  - id: unbounded-retry-python-loop
+    languages: [python]
+    severity: ERROR
+    message: "UNBOUNDED_RETRY: ciclo che ripete fino al successo senza un numero massimo di tentativi. Usa un limite, con attesa crescente e casuale."
+    patterns:
+      - pattern-either:
+          - pattern: |
+              while True:
+                  ...
+                  try:
+                      ...
+                      return $R
+                  except $E:
+                      ...
+                  ...
+          - pattern: |
+              while True:
+                  ...
+                  try:
+                      ...
+                      break
+                  except $E:
+                      ...
+                  ...
+          - pattern: |
+              while True:
+                  ...
+                  try:
+                      ...
+                      return $R
+                  except $E as $N:
+                      ...
+                  ...
+          - pattern: |
+              while True:
+                  ...
+                  try:
+                      ...
+                      break
+                  except $E as $N:
+                      ...
+                  ...
+      # un limite: il ciclo può finire anche con un errore
+      - pattern-not: |
+          while True:
+              ...
+              raise
+              ...
+      - pattern-not: |
+          while True:
+              ...
+              raise $X
+              ...
+      - pattern-not: |
+          while True:
+              ...
+              raise $X from $Y
+              ...
+      - pattern-not: |
+          while True:
+              ...
+              try:
+                  ...
+              except $E:
+                  ...
+                  raise
+              ...
+      - pattern-not: |
+          while True:
+              ...
+              try:
+                  ...
+              except $E:
+                  ...
+                  raise $X
+              ...
+      - pattern-not: |
+          while True:
+              ...
+              try:
+                  ...
+              except $E:
+                  ...
+                  raise $X from $Y
+              ...
+      - pattern-not: |
+          while True:
+              ...
+              try:
+                  ...
+              except $E:
+                  ...
+                  break
+              ...
+      - pattern-not: |
+          while True:
+              ...
+              try:
+                  ...
+              except $E:
+                  ...
+                  return $V
+              ...
+      - pattern-not: |
+          while True:
+              ...
+              try:
+                  ...
+              except $E as $N:
+                  ...
+                  raise
+              ...
+      - pattern-not: |
+          while True:
+              ...
+              try:
+                  ...
+              except $E as $N:
+                  ...
+                  raise $X
+              ...
+      - pattern-not: |
+          while True:
+              ...
+              try:
+                  ...
+              except $E as $N:
+                  ...
+                  raise $X from $Y
+              ...
+      - pattern-not: |
+          while True:
+              ...
+              try:
+                  ...
+              except $E as $N:
+                  ...
+                  break
+              ...
+      - pattern-not: |
+          while True:
+              ...
+              try:
+                  ...
+              except $E as $N:
+                  ...
+                  return $V
+              ...
+      # non ritenta una chiamata: esce a condizione (consumo di una coda) o rilegge l'utente
+      - pattern-not: |
+          while True:
+              ...
+              try:
+                  ...
+                  if $C:
+                      ...
+                      break
+                  ...
+              except $E:
+                  ...
+              ...
+      - pattern-not: |
+          while True:
+              ...
+              try:
+                  ...
+                  if $C:
+                      ...
+                      break
+                  ...
+              except $E as $N:
+                  ...
+              ...
+      - pattern-not: |
+          while True:
+              ...
+              <... input(...) ...>
+              ...
+
+  - id: unbounded-retry-python-tenacity
+    languages: [python]
+    severity: ERROR
+    message: "UNBOUNDED_RETRY: tenacity.retry senza stop ripete per sempre. Aggiungi stop=stop_after_attempt(<n>)."
+    patterns:
+      - pattern-either:
+          - pattern: |
+              @tenacity.retry
+              def $F(...):
+                  ...
+          - pattern: |
+              @tenacity.retry(...)
+              def $F(...):
+                  ...
+      - pattern-not: |
+          @tenacity.retry(..., stop=$STOP, ...)
+          def $F(...):
+              ...
+
+  - id: unhandled-error-python-swallowed
+    languages: [python]
+    severity: ERROR
+    message: "UNHANDLED_ERROR: errore ignorato. Gestiscilo, registralo senza dati sensibili o lascialo salire."
+    pattern-either:
+      - pattern: |
+          try:
+              ...
+          except:
+              pass
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  try:
+                      ...
+                  except $E:
+                      pass
+              - pattern: |
+                  try:
+                      ...
+                  except $E as $N:
+                      pass
+          # $E può essere una tupla: basta uno di questi nomi
+          - metavariable-regex:
+              metavariable: $E
+              regex: .*\b(Exception|BaseException|ConnectionError|TimeoutError|RequestException|HTTPError|URLError|(requests|httpx|aiohttp|urllib\.error)\.\w+)\b
+
+  - id: unhandled-error-python-status
+    languages: [python]
+    severity: ERROR
+    message: "UNHANDLED_ERROR: risposta letta senza controllare lo stato: requests e httpx non danno errore per 4xx e 5xx. Chiama prima raise_for_status()."
+    pattern-either:
+      - pattern: requests.$CALL(...).json()
+      - pattern: httpx.$CALL(...).json()
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $R = requests.$CALL(...)
+                  ...
+              - pattern-inside: |
+                  $R = httpx.$CALL(...)
+                  ...
+          - pattern: $R.json()
+          - pattern-not-inside: |
+              $R.raise_for_status()
+              ...
+          # qualunque controllo dello stato: quale sia giusto lo dice chi rilegge
+          - pattern-not-inside: |
+              if <... $R.status_code ...>:
+                  ...
+              ...
+          - pattern-not-inside: |
+              if <... $R.ok ...>:
+                  ...
+              ...
+          - pattern-not-inside: |
+              if <... $R.is_success ...>:
+                  ...
+              ...
+
+  - id: no-timeout-js-fetch
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "NO_TIMEOUT: fetch senza signal. Aggiungi signal: AbortSignal.timeout(<ms>)."
+    patterns:
+      - pattern-either:
+          - pattern: fetch($URL)
+          - pattern: fetch($URL, {...})
+      - pattern-not: "fetch($URL, {..., signal: $S, ...})"
+
+  - id: no-timeout-js-axios
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "NO_TIMEOUT: axios senza timeout: il valore predefinito 0 vuol dire nessun limite. Aggiungi timeout: <ms>."
+    patterns:
+      - pattern-either:
+          - pattern: axios($URL)
+          - pattern: axios($URL, {...})
+          - pattern: axios.get($URL)
+          - pattern: axios.get($URL, {...})
+          - pattern: axios.delete($URL)
+          - pattern: axios.delete($URL, {...})
+          - pattern: axios.post($URL, $DATA)
+          - pattern: axios.post($URL, $DATA, {...})
+          - pattern: axios.put($URL, $DATA)
+          - pattern: axios.put($URL, $DATA, {...})
+          - pattern: axios.patch($URL, $DATA)
+          - pattern: axios.patch($URL, $DATA, {...})
+          - pattern: axios.request({...})
+          - pattern: axios.create({...})
+          - pattern: axios.create()
+      - pattern-not: "axios(..., {..., timeout: $T, ...})"
+      - pattern-not: "axios(..., {..., signal: $S, ...})"
+      - pattern-not: "axios.$CALL(..., {..., timeout: $T, ...})"
+      - pattern-not: "axios.$CALL(..., {..., signal: $S, ...})"
+
+  - id: unbounded-retry-js-loop
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "UNBOUNDED_RETRY: ciclo che ripete fino al successo senza un numero massimo di tentativi. Usa un limite, con attesa crescente e casuale."
+    patterns:
+      - pattern-either:
+          - pattern: |
+              while (true) {
+                ...
+                try {
+                  ...
+                  return $R;
+                } catch ($E) {
+                  ...
+                }
+                ...
+              }
+          - pattern: |
+              while (true) {
+                ...
+                try {
+                  ...
+                  break;
+                } catch ($E) {
+                  ...
+                }
+                ...
+              }
+          - pattern: |
+              for (;;) {
+                ...
+                try {
+                  ...
+                  return $R;
+                } catch ($E) {
+                  ...
+                }
+                ...
+              }
+          - pattern: |
+              for (;;) {
+                ...
+                try {
+                  ...
+                  break;
+                } catch ($E) {
+                  ...
+                }
+                ...
+              }
+      # un limite: il ciclo può finire anche con un errore
+      - pattern-not: |
+          while (true) {
+            ...
+            throw $X;
+            ...
+          }
+      - pattern-not: |
+          while (true) {
+            ...
+            try {
+              ...
+            } catch ($E) {
+              ...
+              throw $X;
+            }
+            ...
+          }
+      - pattern-not: |
+          while (true) {
+            ...
+            try {
+              ...
+            } catch ($E) {
+              ...
+              break;
+            }
+            ...
+          }
+      - pattern-not: |
+          while (true) {
+            ...
+            try {
+              ...
+            } catch ($E) {
+              ...
+              return $V;
+            }
+            ...
+          }
+      - pattern-not: |
+          for (;;) {
+            ...
+            throw $X;
+            ...
+          }
+      - pattern-not: |
+          for (;;) {
+            ...
+            try {
+              ...
+            } catch ($E) {
+              ...
+              throw $X;
+            }
+            ...
+          }
+      - pattern-not: |
+          for (;;) {
+            ...
+            try {
+              ...
+            } catch ($E) {
+              ...
+              break;
+            }
+            ...
+          }
+      - pattern-not: |
+          for (;;) {
+            ...
+            try {
+              ...
+            } catch ($E) {
+              ...
+              return $V;
+            }
+            ...
+          }
+      # esce a condizione: consumo di una coda, non un ritentativo
+      - pattern-not: |
+          while (true) {
+            ...
+            try {
+              ...
+              if ($C) {
+                ...
+                break;
+              }
+              ...
+            } catch ($E) {
+              ...
+            }
+            ...
+          }
+      - pattern-not: |
+          for (;;) {
+            ...
+            try {
+              ...
+              if ($C) {
+                ...
+                break;
+              }
+              ...
+            } catch ($E) {
+              ...
+            }
+            ...
+          }
+
+  - id: unhandled-error-js-catch
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "UNHANDLED_ERROR: errore ignorato da un catch vuoto. Gestiscilo, registralo senza dati sensibili o lascialo salire."
+    pattern-either:
+      - pattern: |
+          try { ... } catch ($E) { }
+      - pattern: |
+          try { ... } catch { }
+      - pattern: "$P.catch(() => {})"
+      - pattern: "$P.catch(($E) => {})"
+
+  - id: unhandled-error-js-status
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "UNHANDLED_ERROR: risposta letta senza controllare response.ok: fetch non dà errore per 4xx e 5xx."
+    pattern-either:
+      - pattern: (await fetch(...)).json()
+      - pattern: fetch(...).then($R => $R.json())
+      - patterns:
+          - pattern-inside: |
+              $R = await fetch(...);
+              ...
+          - pattern: $R.json()
+          - pattern-not-inside: |
+              if (<... $R.ok ...>) $THEN
+              ...
+          - pattern-not-inside: |
+              if (<... $R.status ...>) $THEN
+              ...
+          - pattern-not-inside: |
+              if (<... $R.ok ...>) $THEN else $ELSE
+              ...

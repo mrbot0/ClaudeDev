@@ -424,7 +424,7 @@ def _semgrep_result(run: tools.ToolRun, work: Path, timeout_s: float, counts: di
     found = _Findings()
     for item in results:
         if not isinstance(item, dict):
-            continue
+            return _tool_error("uscita di semgrep con un risultato malformato")
         extra = item.get("extra") if isinstance(item.get("extra"), dict) else {}
         start = item.get("start") if isinstance(item.get("start"), dict) else {}
         severity = SEMGREP_SEVERITY.get(str(extra.get("severity", "")).upper(), "minor")
@@ -438,6 +438,11 @@ def _semgrep_result(run: tools.ToolRun, work: Path, timeout_s: float, counts: di
             continue
         serious += 1
         first = error if first is None else first
+    if run.returncode == 1 and not found.total and not serious:
+        return _tool_error(f"semgrep uscito con 1 senza risultati: {detail}")
+    scanned = data["paths"].get("scanned") if isinstance(data.get("paths"), dict) else None
+    # per chi confronta i file letti con quelli copiati (`resilience`)
+    counts["paths"] = {_rel_of(p, work) for p in scanned} if isinstance(scanned, list) else set()
     details = found.result()
     if serious:
         text = first.get("message") if isinstance(first, dict) else first
