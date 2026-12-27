@@ -459,6 +459,18 @@ def test_plain_javascript_imports_are_errors(project_root, code):
     assert depcheck.check(project_root)[0] == Status.FAIL
 
 
+@pytest.mark.parametrize("code", [
+    "module.exports = {\n  ...require('alfa'),\n  ...require('estree'),\n}",
+    "const X = () => <p>src/*.js</p>\nconst L = [import('alfa'), import('estree')]",
+    "const s = `${require('alfa')} ${require('estree')}`",
+    "const s = `aperto\nrequire('alfa')\nrequire('estree')"], ids=["spread", "jsx", "modello", "aperto"])
+def test_hidden_javascript_imports_are_still_seen(project_root, code):
+    _npm(project_root, code=code)
+    status, details, _ = depcheck.check(project_root)
+    assert status == Status.PASS and _codes(details, "warning") == ["MISSING_DEPENDENCY"]
+    assert "estree" in details[0].message
+
+
 def test_javascript_configuration_and_project_folders(project_root):
     _npm(project_root, code="import 'alfa'; import x from 'src/b'\nimport y from 'components/c'",
          **{"src/b.ts": "", "src/components/c.ts": "", "vite.config.ts": "import v from 'vite'"})

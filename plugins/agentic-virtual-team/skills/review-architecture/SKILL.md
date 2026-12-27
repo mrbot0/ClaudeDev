@@ -141,7 +141,8 @@ Un ciclo i cui import non sono nelle righe aggiunte dal diff esisteva già: va n
 - Alias dichiarati solo nel bundler (Vite, webpack, Jest). Quelli di `tsconfig.json` e i pacchetti dello stesso monorepo non si seguono, ma danno `IMPORTS_NOT_CHECKED`.
 - Il passaggio da `__init__.py` quando si importa un sottomodulo.
 - Un file Python con il nome di un modulo standard (`types.py`) fuori dalla radice: `import types` conta come libreria standard.
-- Voci dell'indice alterate: gli archi si ricalcolano e l'impronta dei file si verifica, ma l'elenco degli import si prende da `.team-memory/contesto/indice-codice.json`, scritto dai nostri script. Se il diff tocca quel file, ricostruiscilo senza `--incremental`.
+- JavaScript e TypeScript si leggono senza un parser: il testo di JSX e certe espressioni regolari possono far sembrare commento o stringa del codice vero. Un `import` o `require` che si vede solo nel testo grezzo non diventa un arco, ma rende il file incerto: `FILE_SKIPPED` (`not_run`), e apri il file per controllarlo. Non rendono incerto il file gli import commentati a inizio riga, dopo `{/*` o dopo ` //` a fine riga, né quelli in stringhe e modelli usati come valore. Lo rendono incerto anche se innocui: `f(); /* import('./b') */`, un modello con `${…}` che contiene un import, un import citato in un modello con etichetta. Resta possibile perdere un import se il testo di JSX imita proprio una di quelle forme (una riga di testo che comincia con `/*` o ` //`).
+- `require.resolve`, `import.meta.glob` e `oggetto.require` non sono contati.
 
 ## 4. Non è un rilievo
 

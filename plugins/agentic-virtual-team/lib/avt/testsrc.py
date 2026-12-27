@@ -163,13 +163,14 @@ class _Marks:
 class _Source:
     """Il testo diviso: `code` con stringhe, espressioni regolari e commenti in bianco (della
     stringa resta il segno di apertura), ID dei commenti e delle stringhe, stringhe per
-    posizione."""
+    posizione. `notes` ha tutti i commenti per posizione, anche quelli con un test tolto."""
 
     def __init__(self, text: str, tokens: re.Pattern) -> None:
         self.text = text
         self.starts = [0, *(m.end() for m in re.finditer("\n", text))]
         self.comments, self.strings = _Marks(), _Marks()
         self.literals: dict[int, str] = {}
+        self.notes: dict[int, str] = {}
         code: list[str] = []
         block: list[tuple[int, str]] = []  # commenti su righe consecutive
         pos = retry = block_end = 0
@@ -193,6 +194,7 @@ class _Source:
                     self._close(block)
                 block_end = pos
                 block.append((start, token))
+                self.notes[start] = token
                 code.append(_VISIBLE.sub(" ", token))
             else:
                 self.strings.add(start, token)

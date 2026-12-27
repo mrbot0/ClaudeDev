@@ -1,6 +1,7 @@
-"""Cicli di importazione e strati dell'architettura, dall'indice del codice (decisione N2).
+"""Cicli di importazione e strati dell'architettura, sui file dell'indice del codice (decisione N2).
 
-Gli archi si ricalcolano dalle voci dell'indice con `repoindex.link`: Python, JavaScript e TypeScript.
+L'indice deve descrivere i file di oggi; gli import si rileggono dai file e gli archi si calcolano con
+`repoindex.link`: Python, JavaScript e TypeScript.
 Un ciclo che si chiude solo con import di tipi e un avviso; un import dentro una funzione conta come
 gli altri, e il messaggio lo ricorda. Cio che non ha archi (altri linguaggi, file non analizzabili,
 alias, import locali non risolti) si dichiara e l'esito non e mai `pass`. Tutto e iterativo e lineare
@@ -165,12 +166,9 @@ def _stale(reason: str) -> AvtError:
                     "--incremental (skill context-pack)", status="not_run")
 
 
-def _texts(value) -> bool:
-    return isinstance(value, list) and all(isinstance(x, str) for x in value)
-
-
-def _load(root: Path) -> tuple[dict, list[Detail]]:
-    """L'indice, se descrive proprio i file di oggi; altrimenti `INDEX_STALE`."""
+def _load(root: Path) -> tuple[dict[str, dict], list[Detail]]:
+    """Le voci dei file, se l'indice descrive proprio quelli di oggi; altrimenti `INDEX_STALE`.
+    Dall'indice si prende solo l'impronta: simboli e import si rileggono dai file."""
     try:
         index = repoindex.load(root)
     except RecursionError:
@@ -179,11 +177,10 @@ def _load(root: Path) -> tuple[dict, list[Detail]]:
         raise _stale("assente o illeggibile")
     files = index["files"]
     if (index.get("schema_version") != repoindex.SCHEMA_VERSION
-            or not all(isinstance(e, dict) and isinstance(e.get("language"), str)
-                       and _texts(e.get("imports")) and _texts(e.get("type_imports", []))
-                       for e in files.values())):
+            or not all(isinstance(e, dict) for e in files.values())):
         raise _stale("con un formato non riconosciuto")
     unseen: list[Detail] = []
+    entries: dict[str, dict] = {}
     present = repoindex.walk(root, None, unseen)
     for label in sorted(present.keys() | files.keys()):
         if label not in present:
@@ -198,7 +195,9 @@ def _load(root: Path) -> tuple[dict, list[Detail]]:
             unseen.append(Detail("FILE_SKIPPED", "warning", "File non leggibile", clip(label)))
         elif files[label].get("sha256") != digest:
             raise _stale(f"vecchio ({clip(label)} e cambiato)")
-    return index, unseen
+        else:
+            entries[label] = repoindex.read_entry(present[label], label, digest)
+    return entries, unseen
 
 
 def _is_asset(root: Path, origin: str, spec: str) -> bool:
@@ -214,7 +213,7 @@ def _is_asset(root: Path, origin: str, spec: str) -> bool:
 
 
 def _unseen(root: Path, files: dict[str, dict], links: repoindex.Links) -> list[Detail]:
-    """Codice presente nell'indice i cui import non si conoscono."""
+    """Codice i cui import non si conoscono."""
     details = []
     others = Counter(e["language"] for e in files.values()
                      if e["language"] not in repoindex.PARSED_LANGUAGES)
@@ -241,8 +240,7 @@ def check(root: Path) -> tuple[str, dict, list[Detail]]:
         if exc.code != "CONFIG_MISSING":
             raise
         layers = []
-    index, unseen = _load(root)
-    files = index["files"]
+    files, unseen = _load(root)
     links = repoindex.link(files, repoindex.js_aliases(root, files, unseen))
     edges = links.graph
     unseen += _unseen(root, files, links)

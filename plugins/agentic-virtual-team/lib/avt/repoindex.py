@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -49,9 +49,17 @@ _JS_SYMBOL = re.compile(
     r"(?:async[ \t]+)?(?:function\*?|class|const|let|var|interface|type|enum)[ \t]+"
     r"([A-Za-z_$][\w$]*)", re.MULTILINE)
 # `import type x from` riguarda solo i tipi; `import type from` importa un nome qualsiasi
-_JS_WORD = re.compile(r"(?<![\w.$])(?:(import|export)\b(\s+type\b(?!\s*(?:from\b|,|=)))?|from\b|require\b)")
+_JS_START = r"(?:(?<=\.\.\.)|(?<![\w.$]))"  # non `x.require`, ma `...require` si
+_JS_WORD = re.compile(_JS_START + r"(?:(import|export)\b(\s+type\b(?!\s*(?:from\b|,|=)))?|from\b|require\b)")
 _JS_OPEN = re.compile(r"\s*(\(?)\s*")
 _MAX_SPEC_CHARS = 300
+# le stesse forme cercate nel testo grezzo, per trovare quelle che l'analisi non vede
+_JS_RAW = re.compile(
+    _JS_START + r"(?:(?:import|require)\s*\(|import\b|from\b)\s*(?:/\*[^\n]{0,300}?\*/\s*)?"
+    r"(?:'([^'\n]{1,300})'|\"([^\"\n]{1,300})\"|`([^`\n]{1,300})`)")
+_JS_DEAD_LINE = re.compile(r"^[^\S\n]*//", re.MULTILINE)
+_PROSE = re.compile(r"[\s(),]")  # `'preso from ' + a + ', '`: testo, non un modulo
+_NEAR = 200  # caratteri guardati prima di una stringa o di un commento
 _JS_CONFIG = re.compile(r"(?:package|[tj]sconfig[\w.-]*)\.json")
 
 
@@ -108,22 +116,14 @@ def build(root: Path, paths: list[str] | None, incremental: bool) -> tuple[dict,
             details.append(Detail("FILE_TOO_LARGE", "warning",
                                   f"File oltre {MAX_ANALYSED_BYTES // (1024 * 1024)} MB: solo elencato, "
                                   "senza analisi", label))
-        language = LANGUAGES[os.path.splitext(label)[1].lower()]
         old_entry = previous.get(label)
         if old_entry and old_entry.get("sha256") == digest:
             files[label] = old_entry
-        elif size > MAX_ANALYSED_BYTES:
-            files[label] = {"sha256": digest, "language": language, "symbols": [], "imports": [],
-                            "problem": "File troppo grande, non analizzato"}
         else:
-            symbols, imports, type_imports, problem = analyse(path, label, language)
-            files[label] = {"sha256": digest, "language": language, "symbols": symbols,
-                            "imports": imports}
-            if type_imports:
-                files[label]["type_imports"] = type_imports
-            if problem:
+            files[label] = read_entry(path, label, digest)
+            problem = files[label].get("problem")
+            if problem and size <= MAX_ANALYSED_BYTES:
                 details.append(Detail("PARSE_ERROR", "warning", problem, label))
-                files[label]["problem"] = problem
     files = {k: files[k] for k in sorted(files)}
     missing = sorted({e["language"] for e in files.values()} - PARSED_LANGUAGES)
     if missing:
@@ -234,8 +234,27 @@ def _git_head(root: Path) -> str | None:
 Analysis = tuple[list[str], list[str], list[str], str | None]
 
 
+def read_entry(path: Path, label: str, digest: str) -> dict:
+    """La voce dell'indice di un file, letta dal file stesso."""
+    language = LANGUAGES[os.path.splitext(label)[1].lower()]
+    try:
+        too_large = path.stat().st_size > MAX_ANALYSED_BYTES
+    except OSError:
+        too_large = False  # lo dice `analyse`
+    symbols, imports, type_imports, problem = (
+        ([], [], [], "File troppo grande, non analizzato") if too_large
+        else analyse(path, label, language))
+    out = {"sha256": digest, "language": language, "symbols": symbols, "imports": imports}
+    if type_imports:
+        out["type_imports"] = type_imports
+    if problem:
+        out["problem"] = problem
+    return out
+
+
 def analyse(path: Path, label: str, language: str) -> Analysis:
-    """(simboli, import, import di soli tipi, problema); con un problema gli elenchi sono vuoti."""
+    """(simboli, import, import di soli tipi, problema). Con un problema gli elenchi sono parziali:
+    vuoti, o con i soli import certi."""
     try:
         text = path.read_bytes().decode("utf-8", errors="replace")
     except OSError as e:
@@ -243,7 +262,8 @@ def analyse(path: Path, label: str, language: str) -> Analysis:
     if language == "python":
         return _analyse_python(text)
     if language in JS_LANGUAGES:
-        return analyse_js(text)
+        symbols, imports, _, problem = _read_js(text)
+        return symbols, list(imports), _only_types(imports), problem
     return [], [], [], None
 
 
@@ -281,13 +301,19 @@ def _analyse_python(text: str) -> Analysis:
 
 
 def analyse_js(text: str) -> Analysis:
-    """Conta solo ciò che è codice: il testo di commenti, stringhe e modelli non è un import."""
+    """Come `analyse`, ma fra gli import ci sono anche quelli incerti: con un problema l'elenco
+    dice che cosa il file puo importare, non che cosa importa."""
+    symbols, imports, doubtful, problem = _read_js(text)
+    imports.update(dict.fromkeys(doubtful, False))
+    return symbols, list(imports), _only_types(imports), problem
+
+
+def _read_js(text: str) -> tuple[list[str], dict[str, bool], list[str], str | None]:
+    """(simboli, {import certo: e di soli tipi}, import incerti, problema). Conta solo ciò che è
+    codice: il testo di commenti, stringhe e modelli non è un import. JSX ed espressioni regolari
+    possono pero ingannare la divisione del testo: vedi `_doubtful`."""
     source = testsrc._Source(text, testsrc._C_TOKENS)
-    last = next(reversed(source.literals.items()), (0, ""))
-    if last[1][:1] == "`" and last[0] + len(last[1]) == len(text) and (
-            len(last[1]) < 2 or last[1][-1] != "`"):
-        return [], [], [], "Un modello di testo non chiuso nasconde il resto del file"
-    imports: dict[str, bool] = {}
+    found: list[tuple[int, str, bool]] = []
     typed = False
     for match in _JS_WORD.finditer(source.code):
         if match[1]:
@@ -302,10 +328,70 @@ def analyse_js(text: str) -> Analysis:
         if (not valid or literal[-1:] != literal[:1] or not 0 < len(spec) <= _MAX_SPEC_CHARS
                 or "\n" in spec or "${" in spec):
             continue
-        only_types = typed and match[0] == "from"
-        imports[spec] = imports.get(spec, True) and only_types
+        found.append((match.start(), spec, typed and match[0] == "from"))
     symbols = list(dict.fromkeys(_JS_SYMBOL.findall(source.code)))
-    return symbols, list(imports), _only_types(imports), None
+    doubtful, limit = _doubtful(source, {spec for _, spec, only_types in found if not only_types})
+    imports: dict[str, bool] = {}
+    for start, spec, only_types in found:
+        if doubtful and start > limit:
+            doubtful.append(spec)
+        else:
+            imports[spec] = imports.get(spec, True) and only_types
+    if not doubtful:
+        return symbols, imports, [], None
+    doubtful = list(dict.fromkeys(doubtful))
+    return symbols, imports, doubtful, (
+        "Import non letti con certezza (dentro un modello, o nascosti da testo JSX, da "
+        f"un'espressione regolare o da un commento a meta riga): {clip(', '.join(doubtful))}")
+
+
+def _doubtful(source: testsrc._Source, known: set[str]) -> tuple[list[str], int]:
+    """Gli import che il testo grezzo mostra e l'analisi no, e la posizione del primo modello fuori
+    posto (dopo, codice e modelli possono essere scambiati). Non e in dubbio cio che sta per intero:
+    in una riga che comincia con `//`; in un commento `/*` a inizio riga o dopo `{`, o `//` dopo uno
+    spazio e senza `</`; in una stringa o in un modello senza `${`, chiusi e aperti dove il codice
+    vuole un valore."""
+    text, code = source.text, source.code
+    dead = {source.number(match.start()) for match in _JS_DEAD_LINE.finditer(text)}
+    hidden = []
+    for match in _JS_RAW.finditer(text):
+        spec = match[1] or match[2] or match[3]
+        if match[0].startswith("from") and _PROSE.search(spec):
+            continue
+        if (code[match.start()] != text[match.start()] and spec not in known and "${" not in spec
+                and source.number(match.start()) not in dead):
+            hidden.append((match.start(), match.end(), spec))
+    if not hidden:
+        return [], len(text)
+    out: list[str] = []
+    limit = len(text)
+    line_end = at = 0  # fino a `line_end` una stringa fuori posto rende incerta la riga
+    for start, token in sorted({**source.literals, **source.notes}.items()):
+        while at < len(hidden) and hidden[at][0] < start:  # in un'espressione regolare
+            out.append(hidden[at][2])
+            at += 1
+        if at == len(hidden):
+            break
+        end = start + len(token)
+        if start in source.notes:
+            lead = text[max(0, start - _NEAR):start].rpartition("\n")[2]
+            if token.startswith("//"):
+                sure = lead[-1:].isspace() and "</" not in token and line_end <= start < limit
+            else:
+                sure = lead.rstrip()[-1:] in ("", "{") and token.endswith("*/") and start < limit
+        else:
+            value = testsrc._BEFORE_REGEX.search(code[max(0, start - _NEAR):start].rstrip()[-20:])
+            sure = (value is not None and line_end <= start < limit and len(token) > 1
+                    and token[-1] == token[0] and not (token[0] == "`" and "${" in token))
+            if value is None and token[0] == "`":
+                limit = min(limit, start)
+            elif value is None and start >= line_end:
+                line_end = text.find("\n", start) + 1 or len(text)
+        while at < len(hidden) and hidden[at][0] < end:
+            if not sure or hidden[at][1] > end:
+                out.append(hidden[at][2])
+            at += 1
+    return out + [spec for _, _, spec in hidden[at:]], limit
 
 
 @dataclass
@@ -395,7 +481,13 @@ def _config_names(label: str, data, labels: list[str]) -> set[str]:
     return names
 
 
-Modules = dict[str, tuple[str, ...]]
+class Modules(dict[str, frozenset[str]]):
+    """Nome di primo livello -> cartelle da cui si importa. `far` ricorda le ricerche fatte in tutte
+    le cartelle, che non dipendono da chi importa."""
+
+    def __init__(self, places: dict[str, frozenset[str]]) -> None:
+        super().__init__(places)
+        self.far: dict[str, str | None] = {}
 
 
 def python_modules(files: dict[str, dict], roots: tuple[str, ...] = ()) -> Modules:
@@ -412,7 +504,7 @@ def python_modules(files: dict[str, dict], roots: tuple[str, ...] = ()) -> Modul
             if place not in packages:
                 found.setdefault(part, set()).add(place)
             place = posixpath.join(place, part)
-    return {name: tuple(sorted(places)) for name, places in found.items()}
+    return Modules({name: frozenset(places) for name, places in found.items()})
 
 
 def _python_local(spec: str, modules: Modules) -> bool:
@@ -430,16 +522,28 @@ def resolve_python(spec: str, origin: str, modules: Modules, files: dict) -> str
         base = posixpath.dirname(origin)
         for _ in range(dots - 1):
             base = posixpath.dirname(base)
-        places: tuple[str, ...] = (base,)
-        standard = False
-    else:
-        parts = spec.split(".")
-        places = modules.get(parts[0], ())
-        places = tuple(p for p in places if not p or origin.startswith(p + "/")) or places
-        standard = parts[0] in sys.stdlib_module_names
-    for chunk in (parts, parts[:-1]) if parts else (parts,):
-        if not chunk and not spec.startswith("."):
-            break
+        return _in_places((base,), (parts, parts[:-1]) if parts else (parts,), files, False)
+    parts = spec.split(".")
+    places = modules.get(parts[0], frozenset())
+    standard = parts[0] in sys.stdlib_module_names
+    chunks = (parts, parts[:-1]) if len(parts) > 1 else (parts,)
+    near = []
+    folder = origin
+    while folder:
+        folder = posixpath.dirname(folder)
+        if folder in places:
+            near.append(folder)
+    if near:
+        return _in_places(near, chunks, files, standard)
+    if spec not in modules.far:
+        modules.far[spec] = _in_places(places, chunks, files, standard)
+    return modules.far[spec]
+
+
+def _in_places(places: Iterable[str], chunks: tuple[list[str], ...], files: dict,
+               standard: bool) -> str | None:
+    """Il file del primo di `chunks` che si trova nelle cartelle date, `None` se sono piu di uno."""
+    for chunk in chunks:
         hits = set()
         for place in places:
             if standard and place and len(chunk) < 2:
@@ -450,8 +554,10 @@ def resolve_python(spec: str, origin: str, modules: Modules, files: dict) -> str
                 if candidate and candidate in files:
                     hits.add(candidate)
                     break
+            if len(hits) > 1:
+                return None
         if hits:
-            return hits.pop() if len(hits) == 1 else None
+            return hits.pop()
     return None
 
 

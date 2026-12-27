@@ -307,6 +307,34 @@ def test_graph_of_the_index_is_not_trusted(project_root):
     assert importrules.check(project_root)[0] == "fail"
 
 
+def test_imports_of_the_index_are_not_trusted(project_root):
+    _write(project_root, "a.py", "import b\n")
+    _write(project_root, "b.py", "import a\n")
+    _write(project_root, "rotto.py", "def (:\n")
+    index, _ = _index(project_root)
+    for entry in index["files"].values():
+        entry.update(imports=[], language="go")
+        entry.pop("problem", None)
+    path = team_memory(project_root) / repoindex.INDEX_PATH
+    path.write_text(json.dumps(index), encoding="utf-8")
+    status, extra, details = importrules.check(project_root)
+    assert status == "fail" and {"IMPORT_CYCLE", "FILE_SKIPPED"} <= set(_codes(details))
+    assert (extra["checked"], extra["unchecked"]) == ({"python": 2}, {"python": 1})
+
+
+@pytest.mark.parametrize("line,status", [
+    ("module.exports = {...require('./b')};", "fail"),
+    ("const X = () => <p>src/*.js</p>;\nconst B = lazy(() => import('./b'));", "not_run"),
+    ("const s = `${require('./b')}`;", "not_run"),
+    ("// const b = require('./b');", "pass")], ids=["spread", "jsx", "modello", "commento"])
+def test_javascript_cycle_is_never_lost(project_root, line, status):
+    _write(project_root, "a.jsx", line + "\n")
+    _write(project_root, "b.jsx", "import a from './a';\n")
+    _index(project_root)
+    found, _, details = importrules.check(project_root)
+    assert found == status and ("FILE_SKIPPED" in _codes(details)) == (status == "not_run")
+
+
 def test_summary_counts_read_files_and_unjudged_imports(project_root, run_script):
     _write(project_root, "src/api/r.py", "from src.servizi import s\n")
     _write(project_root, "src/servizi/s.py", "import lib\n")

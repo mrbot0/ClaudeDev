@@ -419,3 +419,85 @@ def test_old_schema_is_not_reused(project_root):
     index["files"]["a.py"]["imports"] = []
     (team_memory(project_root) / repoindex.INDEX_PATH).write_text(json.dumps(index), encoding="utf-8")
     assert repoindex.build(project_root, None, True)[0]["files"]["a.py"]["imports"] == ["os"]
+
+
+@pytest.mark.parametrize("text", [
+    "module.exports = {\n  ...require('./b'),\n}\n", "const x = {...require('./b')}\n",
+    "const x = [...require('./b')]\n"], ids=range(3))
+def test_spread_require_is_an_import(text):
+    assert repoindex.analyse_js(text)[1::2] == (["./b"], None)
+
+
+CONFUSED = {
+    "testo jsx con /*": "const X = () => <p>src/*.js</p>;\nconst L = lazy(() => import('./b'));\n",
+    "testo jsx con //": "const X = () => <a>http://x</a>; import('./b');\n",
+    "testo jsx con // staccato": "const X = () => <p>a // b</p>; import('./b');\n",
+    "testo jsx con backtick": "const X = () => <p>usa ` qui</p>;\nconst b = require('./b');\n"
+                              "const Y = () => <p>altro ` qui</p>;\n",
+    "backtick, poi modelli veri": "const X = () => <p>usa ` qui</p>;\nconst s = `x: `;\nimport('./b');\n"
+                                  "const t = `y`;\n",
+    "testo jsx con apostrofo": "const X = () => <p>Don't</p>; const b = require('./b');\n",
+    "apostrofo e altre stringhe": "const X = () => <p>Don't</p>; f('', require(\"./b\"), '');\n",
+    "apostrofo e virgolette": "const X = () => <p>Don't</p>; const b = require(\"./b\");\n",
+    "regex dopo )": "if (x) /`/.test(y);\nconst b = require('./b');\nconst c = /`/;\n",
+    "regex dopo ), apice": "if (x) /'/.test(y); require(\"./b\"); f('');\n",
+    "regex dopo }": "function f() {}\n/[/*]/.test(x);\nrequire('./b');\n",
+    "dentro ${}": "const s = `a ${require('./b')} c`;\n",
+    "commento webpack nascosto": "const X = <p>src/*.js</p>;\nimport(/* webpackChunkName: \"b\" */ './b');\n",
+    "modello non chiuso": "const s = `aperto\nrequire('./b');\n",
+    "import di tipi piu uno nascosto": "import type { B } from './b';\nconst X = <p>/*.js</p>;\n"
+                                       "require('./b');\n",
+}
+
+
+@pytest.mark.parametrize("text", CONFUSED.values(), ids=CONFUSED)
+def test_hidden_javascript_import_is_declared(text):
+    imports, types, problem = repoindex.analyse_js(text)[1:]
+    assert problem and "./b" in imports and "./b" not in types  # gli incerti servono a deps-check
+
+
+def test_uncertain_import_is_never_an_edge(project_root):
+    text = "import './c';\nf(); /* import('./b') */\nimport './d';\n"
+    graph = _graph(project_root, {"a.js": text, "b.js": "", "c.js": "", "d.js": ""})
+    assert graph == {"a.js": ["c.js", "d.js"]}
+    assert repoindex.load(project_root)["files"]["a.js"]["problem"]
+    # dopo un backtick fuori posto il testo di un modello puo sembrare codice
+    text = "import './c';\nconst X = <p>un ` solo</p>;\nconst s = `\nimport './d';\n`;\nrequire('./b');\n"
+    graph = _graph(project_root, {"a.js": text})
+    assert graph == {"a.js": ["c.js"]}
+
+
+@pytest.mark.parametrize("text", [
+    "// import('./b')\n", "  // const b = require('./b')\n", "f(); // import('./b')\n",
+    "/* import('./b')\n import x from './b' */\n", "/**\n * import x from './b'\n */\nf();\n",
+    "const X = () => <div>{/* <B a={import('./b')} /> */}</div>;\n",
+    "const s = \"import b from './b'\", t = 'require(\"./b\")';\n", "f(`require('./b')`);\n",
+    "const s = `\nimport x from './b'\n`;\n", "const X = <p title=\"import b from './b'\">Don't</p>;\n",
+    "foo?.require('./b');\n", "Array.from('./b');\n",
+    "const X = () => <p>usa ` qui</p>;\n// import('./b')\n",
+    "const s = 'letto from ' + a + ', ' + b;\n",
+], ids=range(14))
+def test_plain_comments_and_strings_do_not_make_a_file_uncertain(text):
+    assert repoindex.analyse_js(text)[1:] == ([], [], None)
+
+
+def test_same_module_name_in_many_folders_is_linear():
+    python = {"language": "python"}
+    files = {f"m{i}/utils.py": {**python, "imports": []} for i in range(4000)}
+    files |= {f"m{i}/main.py": {**python, "imports": ["utils", "utils.a"]} for i in range(4000)}
+    files |= {f"t/{i}/__init__.py": {**python, "imports": ["utils", "utils.a"]} for i in range(4000)}
+    start = time.perf_counter()
+    links = repoindex.link(files)
+    assert time.perf_counter() - start < 2
+    assert links.graph == {f"m{i}/main.py": [f"m{i}/utils.py"] for i in range(4000)}
+    assert len(links.lost) == 8000  # da `t` i candidati sono tutti
+
+
+@pytest.mark.parametrize("text", [
+    "import('./b') " * 40_000, "f(''); " * 80_000 + "/*import('./b')", "import" + " " * 400_000,
+    "`${import('./b')}`" * 30_000, "import(/*" * 60_000,
+    "'' " * 300_000 + "\n`${import('./b')}`"], ids=range(6))
+def test_uncertain_imports_have_linear_cost(text):
+    start = time.perf_counter()
+    repoindex.analyse_js(text)
+    assert time.perf_counter() - start < 3
