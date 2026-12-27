@@ -68,7 +68,8 @@ def test_a_secret_behind_a_json_escape_never_passes(project_root, raw):
     assert result[0] != "pass" and "q7Zk2LmP9" not in str(result) and "s3gretissima9" not in str(result)
 
 
-@pytest.mark.parametrize("name", ["password", "nuovaPassword", "access_token", "apiKey", "client_secret"])
+@pytest.mark.parametrize("name", ["password", "nuovaPassword", "access_token", "apiKey", "client_secret", "apikey",
+                                  "accesstoken", "userpassword", "token", "id_token", "resetToken", "jwt", "APIKey"])
 @pytest.mark.parametrize("more", [{"personal": False, "not_personal_because": "serve a capire gli errori"},
                                   {"personal": True, "purpose": "capire gli errori", "consent": "statistiche"}])
 def test_a_secret_is_never_an_event_property(project_root, name, more):
@@ -81,7 +82,9 @@ def test_a_secret_is_never_an_event_property(project_root, name, more):
 
 def test_a_property_about_a_secret_is_not_the_secret(project_root):
     honest = [{"name": "password_dimenticata", "type": "boolean"}, {"name": "token_usati", "type": "integer"},
-              {"name": "esito_password", "type": "string", "values": ["errata", "scaduta"]}, {"name": "tipo_token", "type": "string"}]
+              {"name": "esito_password", "type": "string", "values": ["errata", "scaduta"]}, {"name": "tipo_token", "type": "string"},
+              {"name": "validtoken", "type": "string"}, {"name": "nome_segretario", "type": "string", "values": ["A", "B"]},
+              {"name": "chiave_ricerca", "type": "string"}, {"name": "key", "type": "string"}]
     plan = _plan(lambda p: p["events"][0]["properties"].extend({"required": False, "personal": False, **item} for item in honest))
     assert _check(project_root, plan)[0] == "pass"
 

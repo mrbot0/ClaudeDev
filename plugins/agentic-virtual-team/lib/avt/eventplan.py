@@ -65,9 +65,10 @@ _PAIRS = [set(pair.split()) for pair in ("codice fiscale", "tax code", "tax id",
 _WHO = set("user utente customer cliente client visitor visitatore anonymous anonimo distinct device dispositivo session sessione account "
            "member persona person paziente patient dipendente employee".split())
 _WHICH = set("id uid uuid guid hash codice numero nome name".split())
-_SECRET = set("password passwd pwd passphrase secret segreto credenziali credentials".split())
-_SECRET_PAIRS = [set(pair.split()) for pair in ("access token", "refresh token", "auth token", "session token", "api key", "private key",
-                                                "chiave privata", "chiave api")]
+_SECRET = set("password passwd pwd passphrase passcode secret segreto credenziali credentials jwt".split())
+_SECRET_PAIRS = [pair.split() for pair in (
+    "access token", "refresh token", "auth token", "session token", "bearer token", "reset token", "api key", "private key",
+    "secret key", "chiave privata", "chiave api")]
 
 
 def _timestamp(value) -> bool:
@@ -110,9 +111,11 @@ def _words(name: str) -> set[str]:
 
 
 def _hides(name: str) -> bool:
-    """Vero se il nome di un testo libero dice un segreto: password, chiave o token di accesso."""
-    words = _words(name)
-    return bool(words & _SECRET) or any(pair <= words for pair in _SECRET_PAIRS)
+    """Vero se il nome di un testo libero dice un segreto, anche scritto attaccato (`apikey`). È un elenco chiuso: un nome che
+    non c'è si riconosce solo dal valore. `token` da solo lo è, `tipo_token` no."""
+    words, whole = _words(name), _same(name)
+    return (whole == "token" or "password" in whole or {"id", "token"} == words - {whole} or bool(words & _SECRET)
+            or any(set(pair) <= words or "".join(pair) in whole for pair in _SECRET_PAIRS))
 
 
 def _tells(name: str, kind: str) -> bool:
