@@ -8,6 +8,7 @@ titolo ripulito con la posizione, non il dettaglio, che può citare valori.
 non si può escludere, serve prima un'`action` approvata con la riga esatta."""
 
 import hashlib
+import inspect
 import itertools
 import json
 import os
@@ -20,7 +21,7 @@ from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from avt import approvals, checks, config, ignored, inputs, mailbox, tools
-from avt.checks_target import looks_like_production, read_endpoint
+from avt.checks_target import looks_like_production, production_names, read_endpoint
 from avt.errors import AvtError
 from avt.migrations import check_target
 from avt.paths import area_path, rel_posix
@@ -52,6 +53,10 @@ _IDENTITY = {"s3": ("bucket", "key"), "gcs": ("bucket", "prefix"), "http": ("add
              "azurerm": ("storage_account_name", "container_name", "key")}
 # Titoli di errore che citano indirizzo, contenitore o chiave dello stato.
 _STATE_ERROR = re.compile(r"\b(?:state|backend)\b.*[:\"']|\b(?:load|refresh|read|get)\w*\s+(?:the\s+)?state\b", re.I)
+# I caratteri ammessi da Terraform (quelli che un URL non codifica). `..` uscirebbe dalla cartella dei workspace.
+_WORKSPACE = re.compile(r"(?!\.{1,2}\Z)[A-Za-z0-9._~$&+=:@-]+")
+_NO_WORKSPACE = "(illeggibile)"  # non può essere il nome di un workspace
+_MAX_WORKSPACE = 1024
 _STATE_UNREAD = "stato non letto: backend irraggiungibile o inesistente, oppure credenziali o permessi mancanti"
 _URL = re.compile(r"[a-z][a-z0-9+.-]*://\S+", re.I)
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -76,6 +81,7 @@ class _Target:
     def __init__(self, root: Path, env: str):
         self.env, self.folder = env, None
         project = config.load_project(root)
+        self.notes: list[Detail] = []
         self.reasons: list[str] = []  # perché può essere la produzione; vuoto se si può escludere
         if _maybe_production(project, env):
             self.reasons.append("l'ambiente è di produzione, ne ha l'indirizzo o non se ne distingue")
@@ -96,33 +102,46 @@ class _Target:
             if _same_folder(self.folder, folder):
                 raise _shared(env, name, "la stessa cartella, quindi lo stesso stato")
         self.path = rel_posix(self.root, self.folder)
-        self.workspace = os.environ.get("TF_WORKSPACE") or _workspace(self.folder)
+        self.workspace = _checked_name(os.environ.get("TF_WORKSPACE") or "") or _workspace(self.folder)
         if any(map(looks_like_production, self.path.split("/"))):
             self.reasons.append("la cartella ha un nome da produzione")
         # ogni workspace ha il suo stato: solo quello predefinito o dell'ambiente si dà per buono
-        if self.workspace not in ("default", env):
+        if self.workspace == _NO_WORKSPACE:
+            self.reasons.append("il workspace non è leggibile, va scelto di nuovo con `terraform workspace select`")
+        elif self.workspace not in ("default", env):
             self.reasons.append("il workspace non è quello predefinito né quello dell'ambiente")
+        self.unknown = {name: True for name in production_names(project.get("environments")) if name not in others}
         self.reasons += self._backend_reasons(others)
+        if self.workspace != _NO_WORKSPACE and not any(map(looks_like_production, (env, *self.path.split("/")))):
+            self.notes = [Detail("BACKEND_NOT_COMPARED", "warning", f"Lo stato di {clip(name)} non è confrontabile: "
+                                 "verifica a mano che non sia lo stesso prima di applicare") for name in self.unknown]
         self.command = tools.plain_command("terraform", project, root)
         self.timeout = checks.timeout_from_env(os.environ, TIMEOUT_S)
 
     def _backend_reasons(self, others: dict[str, Path]) -> list[str]:
         """Perché lo stato può essere della produzione o di un altro ambiente, senza citare valori. Lo stesso
-        stato di un altro ambiente è `CONFIG_INVALID`."""
+        stato di un altro ambiente è `CONFIG_INVALID`. In `unknown` restano le produzioni non confrontate."""
+        production = {name for name, folder in others.items() if looks_like_production(name)
+                      or any(map(looks_like_production, folder.relative_to(self.root).parts))}
         try:
             own = _saved_state(self.root, self.folder, self.workspace)
         except ValueError:
-            return ["il backend non è identificabile"]
+            self.unknown.update(dict.fromkeys(sorted(production), True))
+            return [] if self.workspace == _NO_WORKSPACE else ["il backend non è identificabile"]
         for name, folder in others.items():
-            if not os.path.lexists(folder / _BACKEND_FILE):  # mai inizializzato: il suo backend non si sa
-                continue
             try:
+                if not os.path.lexists(folder / _BACKEND_FILE):  # mai inizializzato: il suo backend non si sa
+                    raise ValueError("backend")
                 same = _saved_state(self.root, folder, _workspace(folder)).identity == own.identity
             except ValueError:  # non identificabile: mai uguale
                 same = False
+                if name in production:
+                    self.unknown[name] = True
             if same:
                 raise _shared(self.env, name, "lo stesso backend, quindi lo stesso stato")
-        if not own.places:
+        if own.places:  # la cartella basta a distinguerlo
+            self.unknown.clear()
+        else:
             named = any(looks_like_production(part) for text in own.names for part in text.split("/"))
             return ["il nome nel backend è da produzione"] if named else []
         # stato locale: deve stare nella cartella dell'ambiente, collegamenti risolti, e non in quella di un altro
@@ -163,13 +182,20 @@ class _Target:
         if approval is not None and not approvals.missing_lines(self.root, approval, [line]):
             return
         raise AvtError("PLAN_NEEDS_APPROVAL", "È la produzione, o non si può escludere. Motivo: "
-                       f"{'; '.join(self.reasons)}. `plan` esegue il codice dei provider e legge lo stato: serve un'`action` approvata con, da sola su una riga: "
+                       f"{'; '.join(self.reasons)}. `plan` esegue il codice dei provider e legge lo stato: serve un'"
+                       "`action` approvata con, da sola su una riga: "
                        f"`{redact(line)}`", status="fail")
 
-    def run(self, args: list[str], env: dict | None = None) -> tools.ToolRun:
+    def run(self, args: list[str], env: dict | None = None, state: bool = True) -> tools.ToolRun:
+        """Con `state` il comando legge lo stato del workspace controllato, anche se il file che lo sceglie
+        cambia nel frattempo; `init -backend=false` e `validate` non leggono lo stato e non lo ricevono."""
+        if state and self.workspace == _NO_WORKSPACE:
+            raise _Unavailable("error", [_tool_error("workspace non leggibile, comando non avviato: sceglilo di nuovo "
+                                                     "con `terraform workspace select`")])
         # opzioni nascoste (`-destroy`, `-target`) e tracce con i valori non passano dall'ambiente
         hidden = {k: None for k in os.environ if k.upper().startswith(("TF_CLI_ARGS", "TF_LOG", "TF_DATA_DIR"))}
-        full = {**hidden, "CHECKPOINT_DISABLE": "1", "TF_IN_AUTOMATION": "1", "TF_INPUT": "0", **(env or {})}
+        full = {**hidden, "CHECKPOINT_DISABLE": "1", "TF_IN_AUTOMATION": "1", "TF_INPUT": "0",
+                "TF_WORKSPACE": self.workspace if state else None, **(env or {})}
         run = tools.run([*self.command, *args], self.folder, self.timeout, full)
         if run.missing:
             raise _Unavailable("not_run", [Detail(
@@ -198,15 +224,23 @@ def _same_folder(one: Path, two: Path) -> bool:
         return True
 
 
+def _checked_name(name: str) -> str:
+    """Il nome se Terraform lo accetta, altrimenti `_NO_WORKSPACE`; vuoto se è vuoto."""
+    return name if not name or _WORKSPACE.fullmatch(name) else _NO_WORKSPACE
+
+
 def _workspace(folder: Path) -> str:
-    """Il workspace scelto in una cartella."""
+    """Il workspace scelto in una cartella, letto come fa Terraform: tutto il file, senza gli spazi ai lati."""
     try:
-        with open(folder / ".terraform" / "environment", encoding="utf-8", errors="replace") as handle:
-            return handle.read(200).strip() or "default"
+        with open(folder / ".terraform" / "environment", "rb") as handle:
+            raw = handle.read(_MAX_WORKSPACE + 1)
     except FileNotFoundError:
         return "default"
     except OSError:
-        return "illeggibile"
+        return _NO_WORKSPACE
+    if len(raw) > _MAX_WORKSPACE:
+        return _NO_WORKSPACE
+    return _checked_name(raw.decode("latin-1").strip(" \t\n\v\f\r")) or "default"
 
 
 class _State(NamedTuple):
@@ -219,6 +253,8 @@ class _State(NamedTuple):
 def _saved_state(root: Path, folder: Path, workspace: str) -> _State:
     """Lo stato indicato dal backend che `init` ha salvato, o da quello locale predefinito se non ce n'è.
     `ValueError` se non è identificabile con certezza."""
+    if workspace == _NO_WORKSPACE:
+        raise ValueError("workspace")
     data: object = {}
     if os.path.lexists(folder / _BACKEND_FILE):
         try:
@@ -404,7 +440,9 @@ class _Plan:
 # ---------------------------------------------------------------- comandi
 
 def _guarded(work):
-    """(stato, extra, rilievi) di un comando; `work` riceve l'extra da riempire."""
+    """(stato, extra, rilievi) di un comando; `work` riceve l'extra da riempire. Gli avvisi sullo stato
+    valgono per i comandi che lo leggono, cioè quelli con `approval`."""
+    reads_state = "approval" in inspect.signature(work).parameters
     def call(root: Path, env: str, **options) -> tuple[str, dict, list[Detail]]:
         target = _Target(Path(root), env)
         extra, missing = target.extra(), target.missing()
@@ -414,7 +452,7 @@ def _guarded(work):
             status, details = work(target, extra, **options)
         except _Unavailable as stop:
             status, details = stop.status, stop.details
-        return status, extra, cap_details(details)
+        return status, extra, cap_details([*(target.notes if reads_state else []), *details])
     call.__doc__ = work.__doc__
     return call
 
@@ -462,8 +500,8 @@ def plan(target: _Target, extra: dict, approval: str | None = None, save: bool =
             read.unread.append("modifiche elencate con uscita 0")
         details = [Detail("PLAN_DESTROYS_RESOURCES", "warning", f"Risorsa {_DESTRUCTIVE[action]}{reason}", address)
                    for address, action, reason in read.changes if action in _DESTRUCTIVE]
-        if len(details) > MAX_DETAILS:
-            read.unread.append(f"{len(details)} risorse distrutte, l'elenco ne mostra {MAX_DETAILS}")
+        if len(details) > MAX_DETAILS - len(target.notes):
+            read.unread.append(f"{len(details)} risorse distrutte, più di quante l'elenco ne mostri")
         extra["changes"] = dict(sorted(read.count.items()))
         if save and run.returncode == 2 and not read.unread:
             extra["plan"] = _keep(target, out)
@@ -512,11 +550,12 @@ def validate(target: _Target, extra: dict, allow_download: bool = False):
             empty = Path(folder) / "vuota"
             empty.mkdir()
             options = [f"-plugin-dir={local if local.is_dir() else empty}"]
-        init = target.run(["init", "-backend=false", "-input=false", "-no-color", "-lockfile=readonly", *options], env)
+        init = target.run(["init", "-backend=false", "-input=false", "-no-color", "-lockfile=readonly", *options],
+                          env, state=False)
         title = _human_error(init)
         if init.returncode != 0 and _UNAVAILABLE.search(title):
             raise _unavailable(_title(title))
-        run = target.run(["validate", "-json"], env)
+        run = target.run(["validate", "-json"], env, state=False)
     try:
         data = json.loads(run.stdout)
     except (ValueError, RecursionError):

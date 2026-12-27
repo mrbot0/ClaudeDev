@@ -498,6 +498,83 @@ def test_workspaces_have_their_own_state(infra, monkeypatch):
         assert _refused(_plan, infra, env) == "CONFIG_INVALID"
 
 
+def _select(root, folder, raw):
+    path = root / folder / ".terraform/environment"
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(raw)
+
+
+@pytest.mark.parametrize("raw", [
+    b"staging" + b" " * 300 + b"x", b"staging\x1f", b"a b", b"staging\nprod", b"a/b", b"..", b".", b"\xff\xfe",
+    b"\xef\xbb\xbfstaging", b"(x)", b"staging" + b" " * 5000, b"x" * 5000, "è".encode()], ids=lambda raw: repr(raw[:12]))
+def test_unreadable_workspace(infra, monkeypatch, raw):
+    tf = Terraform(monkeypatch, plan=(0, [_summary()]), state=(0, "a.b"))
+    _select(infra, STAGING, raw)
+    with pytest.raises(AvtError) as exc:
+        _plan(infra)
+    assert exc.value.code == "PLAN_NEEDS_APPROVAL" and "il workspace non è leggibile" in exc.value.message
+    # nemmeno il sì basta: non si saprebbe quale stato si legge
+    line = exc.value.message.rpartition("`terraform plan: ")[2].rstrip("`")
+    approval = _approval(infra, f"terraform plan: {line}")
+    for call in (terraform.plan, terraform.drift):
+        status, _, details = call(infra, "staging", approval=approval)
+        assert (status, _codes(details)) == ("error", ["TOOL_ERROR"])
+    assert tf.calls == []
+
+
+@pytest.mark.parametrize("raw, name", [(None, "default"), (b"", "default"), (b"staging", "staging"),
+                                       (b" \tstaging\r\n", "staging")])
+def test_checked_workspace_is_the_one_used(infra, monkeypatch, raw, name):
+    tf = Terraform(monkeypatch, plan=(0, [_summary()]), state=(0, "a.b"),
+                   validate=(0, json.dumps({"valid": True, "diagnostics": []})))
+    if raw is not None:
+        _select(infra, STAGING, raw)
+    assert terraform.drift(infra, "staging")[0] == _plan(infra)[0] == "pass"
+    assert [env["TF_WORKSPACE"] for _, _, env in tf.calls] == [name] * 3
+    tf.calls.clear()
+    monkeypatch.setenv("TF_WORKSPACE", "a b")  # `init` e `validate` non leggono lo stato: non lo ricevono
+    assert terraform.validate(infra, "staging")[0] == "pass"
+    assert [env["TF_WORKSPACE"] for _, _, env in tf.calls] == [None, None]
+
+
+def test_state_that_cannot_be_compared_with_production(infra, monkeypatch):
+    changes = [_change("a.b", "delete"), _summary(0, 0, 1)]
+    Terraform(monkeypatch, plan=(2, changes), state=(0, "a.b"))
+    codes = lambda *a, **kw: _codes(_plan(infra, *a, **kw)[2])
+    warned = ["BACKEND_NOT_COMPARED", "PLAN_DESTROYS_RESOURCES"]
+    assert codes() == warned[1:]  # backend locale: la cartella è già controllata
+    _backend(infra, STAGING, _remote(**IDENTITIES["s3"]))
+    status, _, details = _plan(infra)
+    assert (status, _codes(details)) == ("pass", warned) and "production" in details[0].message
+    assert details[0].severity == "warning"
+    for unknown in ("{", _remote("consul", path=SECRET), _remote(bucket=SECRET)):
+        _backend(infra, PRODUCTION, unknown)
+        assert codes() == warned and SECRET not in str(_plan(infra)[2])
+    _backend(infra, PRODUCTION, _remote(bucket="altro", key="a"))
+    assert codes() == warned[1:]
+    _select(infra, PRODUCTION, b"a b")
+    assert codes() == warned
+    _config(infra, {"staging": STAGING})  # produzione senza cartella dichiarata
+    assert codes() == warned
+    _config(infra, {"staging": STAGING, "dev": PRODUCTION})  # riconosciuta dalla cartella
+    assert "BACKEND_NOT_COMPARED" in codes()
+    _config(infra)
+    _backend(infra, STAGING, _remote("consul", path="x"))  # non identificabile: approvazione, poi avviso
+    assert codes(approval=_approval(infra, f"terraform plan: staging {STAGING}")) == warned
+    _backend(infra, PRODUCTION, _remote(**IDENTITIES["s3"]))
+    (infra / PRODUCTION / ".terraform/environment").unlink()
+    assert codes("production", approval=_approval(infra, LINE)) == warned[1:]
+
+
+def test_warning_does_not_hide_a_destroyed_resource(infra, monkeypatch):
+    _backend(infra, STAGING, _remote(**IDENTITIES["s3"]))
+    for count, expected in ((999, "pass"), (1000, "not_run")):
+        Terraform(monkeypatch, plan=(2, [*(_change(f"a.b[{n}]", "delete") for n in range(count)),
+                                         _summary(0, 0, count)]))
+        status, _, details = _plan(infra)
+        assert status == expected and "BACKEND_NOT_COMPARED" in _codes(details)
+
+
 def test_environment_variables_do_not_identify_the_state(infra, monkeypatch):
     Terraform(monkeypatch)
     monkeypatch.setenv("TF_HTTP_ADDRESS", "https://stato.example.test/a")
@@ -801,9 +878,9 @@ def test_live_http_backend(infra, run_script, monkeypatch):
             seen.clear()
             out = run_script(*script)[1]
             if saved:  # la variabile non scavalca il valore salvato
-                assert out["details"][0]["code"] == "STATE_EMPTY" and set(seen) == {"/" + SECRET}
+                assert out["details"][-1]["code"] == "STATE_EMPTY" and set(seen) == {"/" + SECRET}
             else:  # il valore viene solo dalla variabile: nel file salvato non c'è
-                assert out["details"][0]["code"] == "PLAN_NEEDS_APPROVAL" and seen == []
+                assert out["details"][-1]["code"] == "PLAN_NEEDS_APPROVAL" and seen == []
         (infra / STAGING / "main.tf").write_text(
             f'terraform {{\n  backend "http" {{\n    address = "{address}/{SECRET}"\n    retry_max = 0\n  }}\n}}\n',
             encoding="utf-8")
@@ -813,6 +890,23 @@ def test_live_http_backend(infra, run_script, monkeypatch):
         server.shutdown()
         server.server_close()
     code, out = run_script(*script)  # ora irraggiungibile
-    assert code == 2 and "stato non letto" in out["details"][0]["message"] and SECRET not in json.dumps(out)
+    assert code == 2 and "stato non letto" in out["details"][-1]["message"] and SECRET not in json.dumps(out)
     code, out = run_script(SKILL + "terraform-run.py", "--root", str(infra), "plan", "--env", "staging")
-    assert code == 2 and "stato non letto" in out["details"][0]["message"] and SECRET not in json.dumps(out)
+    assert code == 2 and "stato non letto" in out["details"][-1]["message"] and SECRET not in json.dumps(out)
+
+
+@live
+def test_live_workspace(infra, run_script):
+    folder, root = infra / STAGING, ("--root", str(infra))
+    (folder / "main.tf").write_text('resource "terraform_data" "same" {}\n', encoding="utf-8")
+    (folder / "terraform.tfstate.d/staging").mkdir(parents=True)
+    (folder / "terraform.tfstate.d/staging/terraform.tfstate").write_text(_state("same", "gone"), encoding="utf-8")
+    code, out = run_script(SKILL + "drift.py", *root, "--env", "staging")
+    assert code == 3 and out["workspace"] == "default"
+    _select(infra, STAGING, b"staging\n")
+    code, out = run_script(SKILL + "drift.py", *root, "--env", "staging")
+    assert (code, out["resources"], out["workspace"]) == (0, 2, "staging"), out
+    code, out = run_script(SKILL + "terraform-run.py", *root, "plan", "--env", "staging")
+    assert code == 0 and [d["where"] for d in out["details"]] == ["terraform_data.gone"], out
+    code, out = run_script(SKILL + "terraform-run.py", *root, "validate", "--env", "staging")
+    assert code == 0, out

@@ -80,7 +80,7 @@ Il sì vale per **quel** piano: l'impronta del file è nella riga da approvare.
 1. Lettura della produzione: serve un'`action` con la riga `terraform plan: <ambiente> <cartella>`, che lo script stampa in `PLAN_NEEDS_APPROVAL`. La stessa approvazione vale per piano e deriva di quell'ambiente finché non finisce in un commit.
 2. `terraform-run.py plan --env <ambiente> --approval <APR> --save` conserva il piano e restituisce `plan.path`, `plan.sha256` e, se l'ambiente è la produzione, `plan.apply_line`.
 3. Consegna al manager riepilogo, distruzioni spiegate, costo e `apply_line`, da copiare identica in una **seconda** `action`.
-4. Prima di ogni `apply`, anche in staging, controlla a mano che backend, chiave dello stato e account siano quelli dell'ambiente: gli script riconoscono solo i casi evidenti. Non copiare i valori del backend nel report.
+4. Prima di ogni `apply`, anche in staging, controlla a mano che backend, chiave dello stato e account siano quelli dell'ambiente: gli script riconoscono solo i casi evidenti. Con l'avviso `BACKEND_NOT_COMPARED` questo controllo è **obbligatorio** e il suo esito va scritto nel report: lo stato della produzione non è stato confrontato, e potrebbe essere lo stesso. Non copiare i valori del backend nel report.
 5. Dopo la risposta, controlla la riga e l'impronta (`sha256sum "<piano>"`), poi applica. Se uno dei due non torna, non applicare.
 
 ```
@@ -129,6 +129,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/infrastructure-as-code/scripts/drift.py" --
 | `terraform-run.py validate` | `init -backend=false` in una cartella dati temporanea, poi `validate`; non legge lo stato | `VALIDATE_ERROR` (`fail`); `TOOL_WARNINGS` (avviso) |
 | `terraform-run.py plan` | piano in sola lettura, senza blocco; `changes` conta le azioni | `PLAN_DESTROYS_RESOURCES` (avviso forte, uno per risorsa: l'esito resta `pass`); `PLAN_NOT_READ` (`not_run`: evento o conteggio non riconosciuto, o troppe distruzioni); `FOLDER_NOT_IGNORED` (`fail`, con `--save`) |
 | `drift.py` | `plan -refresh-only`: uscita 0 nessuna deriva, 2 deriva, 1 errore | `DRIFT_DETECTED` (`fail`); `STATE_EMPTY` (`not_run`) |
+| `plan` e `drift.py` | backend remoto, con una produzione mai inizializzata qui o non identificabile | `BACKEND_NOT_COMPARED` (avviso, non blocca) |
 | `plan` e `drift.py` | produzione, o ambiente in cui non si può escludere | `PLAN_NEEDS_APPROVAL`, `APPROVAL_NOT_FOUND`, `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `APPROVAL_COMMITTED` (`fail`) |
 | tutti | | `PROVIDER_UNAVAILABLE`, `TOOL_NOT_INSTALLED`, `NO_CHECKS_CONFIGURED`, `NO_FILES` (`not_run`); `TOOL_ERROR`, `TOOL_TIMEOUT`, `CONFIG_INVALID`, `ARGS_INVALID` (`error`); `PATH_NOT_FOUND`, `INPUT_OUTSIDE_ROOT`, `INPUT_UNREADABLE` (`fail`) |
 
@@ -140,8 +141,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/infrastructure-as-code/scripts/drift.py" --
 - **Backend che chiedono sempre l'approvazione.** Tutti gli altri tipi (`remote`, HCP Terraform, `consul`, `pg`...) e quelli con un campo non salvato, per esempio `address` preso da `TF_HTTP_ADDRESS` o `prefix` assente: scrivi il campo nella configurazione. Non rinominare nulla per evitare la richiesta.
 - **Che cosa non si vede.** `terraform_remote_state` che legge lo stato di un altro ambiente non viene segnalato: cercalo nel codice. Nemmeno un nome che non dice "produzione" o l'account delle credenziali: resta il controllo a mano del §5.
 - **Errori.** Riporta titolo e posizione, non il dettaglio, che può contenere valori. Gli indirizzi nei titoli diventano `<indirizzo>`; se non si legge lo stato il messaggio è fisso. Per leggerlo esegui il comando a mano e non copiarlo nel report.
-- `TF_CLI_ARGS*`, `TF_LOG*` e `TF_DATA_DIR` dell'ambiente si ignorano: `init` va fatto nella cartella `.terraform/` predefinita. `TF_VAR_*` e `TF_WORKSPACE` valgono.
-- **Limiti.** Oltre 2 MiB di uscita di Terraform l'esito è `error`; oltre 1000 distruzioni l'elenco non le contiene tutte, quindi `PLAN_NOT_READ` e nessun piano salvato. In entrambi i casi dividi l'ambiente in strati. Ogni comando ha al massimo 900 secondi (`AVT_CHECK_TIMEOUT_S`).
+- `TF_CLI_ARGS*`, `TF_LOG*` e `TF_DATA_DIR` dell'ambiente si ignorano: `init` va fatto nella cartella `.terraform/` predefinita. `TF_VAR_*` e `TF_WORKSPACE` valgono. Il workspace controllato è quello passato a Terraform; se non è leggibile o ha un nome non valido il comando non parte nemmeno con l'approvazione: sceglilo di nuovo con `terraform workspace select`.
+- **Limiti.** Oltre 2 MiB di uscita di Terraform l'esito è `error`; oltre 1000 rilievi, avvisi compresi, l'elenco non contiene tutte le distruzioni, quindi `PLAN_NOT_READ` e nessun piano salvato. In entrambi i casi dividi l'ambiente in strati. Ogni comando ha al massimo 900 secondi (`AVT_CHECK_TIMEOUT_S`).
 - **OpenTofu**: `tools.terraform: [tofu]`. Pulumi, Bicep e CloudFormation non sono coperti: usa l'anteprima dello strumento e dichiara il controllo `not_run`.
 
 **Politiche nel piano.** `iam-lint.py` legge il piano in JSON, che contiene ogni valore in chiaro. Scrivilo solo nella cartella ignorata ed eliminalo subito dopo:
