@@ -660,6 +660,23 @@ def test_safety_details_are_capped(project_root, run_script):
     ("postgres", "COPY (SELECT 1) TO PROGRAM 'sh';", "DYNAMIC_SQL"),
     ("postgres", "DO $$ BEGIN COPY t FROM PROGRAM 'sh'; END $$;", "DYNAMIC_SQL"),
     ("postgres", "COPY t TO '/etc/x';", "SQL_UNCHECKED"),
+    # versioni diverse nello stesso file: un server ne esegue solo alcune
+    ("mysql", "/*!80000 DELETE FROM t */ /*!99999 WHERE id = 1 */;", "DESTRUCTIVE_OPERATION"),
+    ("mysql", "/*!50000 ' */ /*!99999 ' */ DROP TABLE t; -- '", "DESTRUCTIVE_OPERATION"),
+    ("mysql", "/*M!100500 DELETE FROM t */ /*M!110000 WHERE id = 1 */;", "DESTRUCTIVE_OPERATION"),
+    # chi salta il commento salta anche quello che contiene
+    ("mysql", "/*!99999 /* */ ' */ DROP TABLE t; -- '", "DESTRUCTIVE_OPERATION"),
+    ("mysql", "".join(f"/*!8{i:04d} SELECT 1 */;" for i in range(40)), "SQL_UNREADABLE"),
+    # argomenti di psql: virgolette con escape, righe intere, testo mai chiuso
+    ("postgres", "\\echo 'it\\'s' \\\\ DROP TABLE t; -- '", "DESTRUCTIVE_OPERATION"),
+    ("postgres", "\\echo \"'\" \\\\ DROP TABLE t; -- '", "DESTRUCTIVE_OPERATION"),
+    ("postgres", "\\echo ' \\\\ DROP TABLE t;\nSELECT 1;", "SQL_UNREADABLE"),
+    ("postgres", "\\! echo \\ '\nDROP TABLE t; -- '", "DESTRUCTIVE_OPERATION"),
+    ("postgres", "SELECT 1 \\g | cat \\ '\nDROP TABLE t; -- '", "DESTRUCTIVE_OPERATION"),
+    # una variabile di psql diventa SQL ovunque sia definita
+    ("postgres", "\\set QUIET true\nDELETE FROM t WHERE :QUIET;", "DYNAMIC_SQL"),
+    ("postgres", "ALTER TABLE :\"nome\" ADD c int;", "DYNAMIC_SQL"),
+    ("postgres", "SELECT :'valore';", "DYNAMIC_SQL"), ("postgres", "SELECT a:::b;", "DYNAMIC_SQL"),
 ])
 def test_hidden_sql_is_reported(dialect, sql, code):
     assert code in {f.code for f in migrations.scan_sql(sql, dialect).findings}
@@ -669,6 +686,9 @@ def test_hidden_sql_is_reported(dialect, sql, code):
     ("postgres", "\\set ON_ERROR_STOP on\n\\echo 'creo la tabella'\n\\timing on\nSELECT 1;"),
     ("mysql", "/*!40101 SET character_set_client = utf8 */;\nSELECT 'a';"),
     ("postgres", "COPY t FROM stdin;\n1\n\\.\nSELECT copy FROM t;"),
+    ("postgres", "SELECT a::text, b[1:2], ':x' FROM t; -- :y"),
+    ("postgres", "DO $$ DECLARE n int := 1; BEGIN PERFORM a[n:m]; END $$;"),
+    ("mysql", "/*!40101 SET NAMES utf8 */;\n/*!80016 SET x = 1 */;"),
 ])
 def test_common_dump_lines_are_quiet(dialect, sql):
     assert migrations.scan_sql(sql, dialect).findings == []
@@ -682,3 +702,11 @@ def test_lone_carriage_return_is_refused(project_root):
     assert err.value.code == "INPUT_UNREADABLE"
     path.write_bytes(b"-- x\r\nSELECT 1;\r\n")
     assert migrations.check_files(project_root, ["a.sql"], "mysql")[1] == []
+
+
+def test_conditional_comments_and_psql_lines_are_linear():
+    start = time.perf_counter()
+    for text in ("/*!99999 /* */ " * 20000, "/*!80000 ' */ " * 20000, "\\echo '" * 20000,
+                 "\\echo " + "'a'" * 40000 + "'", ":" * 60000 + "a", "\\echo \"" * 20000):
+        migrations.scan_sql(text, None)
+    assert time.perf_counter() - start < 30

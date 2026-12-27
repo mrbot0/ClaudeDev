@@ -174,30 +174,46 @@ _LEX = re.compile(r"(?P<space>\s+)|(?P<word>[^\W\d][\w$]*)|(?P<number>\d+(?:\.\d
                   r"|(?P<variable>@+[\w$#]*)")
 _DOLLAR = re.compile(r"\$(?:[^\W\d]\w*)?\$")
 _COMMENT_EDGE = re.compile(r"/\*|\*/")
-_EXEC_COMMENT = re.compile(r"/\*M?!\d*")  # MySQL e MariaDB eseguono il contenuto
+# commenti che MySQL e MariaDB eseguono secondo la propria versione
+_EXEC_COMMENT = re.compile(r"/\*(M?)!(\d{5,6})?")
+_OLDEST = 50699  # i server precedenti a 5.7 non si considerano: fin qui si esegue sempre
+_MAX_SERVERS = 12
 _LINE_END, _NEWLINE = re.compile(r"[\r\n]|\Z"), re.compile(r"\n|\Z")
 _GO_REST = re.compile(r"[ \t]*\d*[ \t]*(?:--[^\n]*)?(?:\n|\Z)")
 # comandi del programma che legge il file: leggono o eseguono altro, tranne quelli innocui
 _PSQL = re.compile(r"\\(?:[a-z]\w*|!)")
-_PSQL_HARMLESS = {"\\unset", "\\echo", "\\timing", "\\pset", "\\restrict", "\\unrestrict",
+_PSQL_HARMLESS = {"\\set", "\\unset", "\\echo", "\\timing", "\\pset", "\\restrict", "\\unrestrict",
                   "\\encoding"}
-# `\set` crea testo che `:nome` rimette nell'SQL: innocuo solo per le impostazioni di psql
-_PSQL_SETTING = re.compile(
-    r"\s+(?:ON_ERROR_STOP|ON_ERROR_ROLLBACK|AUTOCOMMIT|QUIET|ECHO|ECHO_HIDDEN|VERBOSITY)"
-    r"(?:\s+(?:on|off|true|false|0|1|interactive|all|errors|queries|none|default|verbose|terse"
-    r"|sqlstate))?\s*")
-_PSQL_END = re.compile(r"[\\\n]|\Z")  # sulla stessa riga puo cominciare un altro comando
+# argomenti di un comando di psql: finiscono a fine riga o alla barra di un altro comando
+_PSQL_ARGS = re.compile(r"""(?:'(?:\\.|[^'\\\n])*'|"[^"\n]*"|`[^`\n]*`|[^\\\n'"`])*""")
+_PSQL_LINE = re.compile(r"\\(?:!|(?:copy|[es][fv]|h|help)\b|(?:g|gx|o|w)[ \t]*\|)")  # riga intera
+_PSQL_USE = re.compile(r""":(?=[^\W\d]|['"])""")  # `:nome`: psql ci mette il testo della variabile
 _SQLCMD = re.compile(r"(?i):(?:r|connect)\b|:?!!")
 _MYSQL_SOURCE = re.compile(r"\\\.[ \t]+\S")
 _CLIENT = {"postgres": _PSQL, "sqlserver": _SQLCMD, "mysql": _MYSQL_SOURCE}
 _ESCAPED = {q: re.compile(rf"[\\{q}]") for q in "'\"`"}
 _END = "<fine>"
 _WORD, _NAME, _TEXT, _ESCAPED_TEXT, _BODY, _VARIABLE, _OTHER = range(7)
+_CLIENT_SQL = ("DYNAMIC_SQL",
+               "comando del client che legge o esegue altro SQL, contenuto non analizzato")
 _LITERALS = (_TEXT, _ESCAPED_TEXT, _BODY)
 
 # Un elemento: (chiave, tipo, testo, posizione). La chiave e la parola in maiuscolo o il simbolo;
 # e vuota per nomi tra virgolette e stringhe, che cosi non sono mai scambiati per parole chiave.
 _Token = tuple[str, int, str, int]
+
+
+def _servers(text: str) -> list[tuple[str, int]]:
+    """I server (nome, versione) che leggono `text` in modo diverso tra loro: uno per ogni soglia
+    dei commenti condizionali. MariaDB salta le soglie di MySQL da 5.7 in poi."""
+    plain, maria = set(), set()
+    for m in _EXEC_COMMENT.finditer(text):
+        (maria if m.group(1) else plain).add(max(int(m.group(2) or 0), _OLDEST))
+    servers = [("mysql", v) for v in sorted({_OLDEST} | plain)]
+    if maria or len(servers) > 1:
+        servers += [("mariadb", v) for v in sorted({_OLDEST} | maria
+                                                   | {v for v in plain if v >= 100000})]
+    return servers
 
 
 def _closing(text: str, start: int, quote: str, backslash: bool) -> int:
@@ -225,12 +241,33 @@ class _Lexer:
     """Istruzioni di `text` in un dialetto, una lista di elementi alla volta. `broken` e la
     posizione di un commento o di un testo mai chiuso: da li in poi non si legge."""
 
-    def __init__(self, text: str, dialect: str, conditional: bool = True) -> None:
+    def __init__(self, text: str, dialect: str, server: tuple[str, int]) -> None:
         self.text, self.dialect = text, dialect
-        self.conditional = conditional  # i commenti `/*!` si leggono come codice
+        self.server = server  # chi esegue i commenti condizionali di MySQL
         self.broken: int | None = None
-        self.client: list[int] = []  # comandi del client che portano altro SQL
+        self.notes: list[tuple[int, str, str]] = []  # rilievi (posizione, codice, messaggio)
         self.copy_ends = True  # c'e ancora un `\.` che chiude i dati di COPY
+
+    def _conditional_end(self, comment: re.Match) -> int:
+        """Dopo l'apertura se il server esegue il commento, altrimenti dopo la sua fine: chi lo
+        salta salta anche i commenti che contiene."""
+        name, version = self.server
+        needed = int(comment.group(2) or 0)
+        if comment.group(1):
+            runs = name == "mariadb"
+        else:
+            runs = name == "mysql" or not _OLDEST < needed < 100000
+        if runs and needed <= version:
+            return comment.end()
+        inside = False
+        for edge in _COMMENT_EDGE.finditer(self.text, comment.end()):
+            if edge.group() == "/*":
+                inside = True
+            elif not inside:
+                return edge.end()
+            else:
+                inside = False
+        return -1
 
     def _comment_end(self, pos: int) -> int:
         if self.dialect == "mysql":
@@ -273,9 +310,8 @@ class _Lexer:
             end = text.find("\n", pos)
             return (end if end >= 0 else len(text)), None
         if c == "/" and text.startswith("/*", pos):
-            run = (_EXEC_COMMENT.match(text, pos) if dialect == "mysql" and self.conditional
-                   else None)
-            return (run.end() if run else self._comment_end(pos)), None
+            run = _EXEC_COMMENT.match(text, pos) if dialect == "mysql" else None
+            return (self._conditional_end(run) if run else self._comment_end(pos)), None
         if c == "*" and dialect == "mysql" and text.startswith("*/", pos):
             return pos + 2, None  # fine di un commento eseguito
         if c == "'" or (c == '"' and dialect == "mysql"):
@@ -295,20 +331,28 @@ class _Lexer:
                 end = text.find(tag.group(), tag.end())
                 return (end + len(tag.group()) if end >= 0 else -1,
                         ("", _BODY, text[tag.end():end], tag.end()))
+        if c == ":" and dialect == "postgres":
+            if text.startswith("::", pos):
+                return pos + 2, ("::", _OTHER, "::", pos)
+            if _PSQL_USE.match(text, pos):
+                self.notes.append((pos, "DYNAMIC_SQL", "variabile (`:nome`) sostituita prima "
+                                   "dell'esecuzione, valore non analizzato"))
         return pos + 1, (c, _OTHER, c, pos)
 
     def _after_psql(self, command: re.Match) -> int:
-        """Fine degli argomenti di un comando di psql; quelli che portano altro SQL, o che non si
-        leggono con certezza, finiscono in `client`."""
-        text = self.text
-        end = _PSQL_END.search(text, command.end()).start()
-        args = text[command.end():end]
-        balanced = args.count("'") % 2 == 0 and args.count('"') % 2 == 0
-        harmless = (command.group() in _PSQL_HARMLESS if command.group() != "\\set"
-                    else _PSQL_SETTING.fullmatch(args) is not None)
-        if not harmless or not balanced or "`" in args:
-            self.client.append(command.start())
-        return end if balanced else _NEWLINE.search(text, end).start()
+        """Fine di un comando di psql; cio che porta o nasconde altro SQL finisce in `notes`."""
+        text, start = self.text, command.start()
+        if _PSQL_LINE.match(text, start):
+            self.notes.append((start, *_CLIENT_SQL))
+            return _NEWLINE.search(text, start).start()
+        end = _PSQL_ARGS.match(text, command.end()).end()
+        if end < len(text) and text[end] not in "\\\n":
+            self.notes.append((start, "SQL_UNREADABLE",
+                               "virgolette mai chiuse in un comando di psql, riga non analizzata"))
+            return _NEWLINE.search(text, end).start()
+        if command.group() not in _PSQL_HARMLESS or text.find("`", command.end(), end) >= 0:
+            self.notes.append((start, *_CLIENT_SQL))
+        return end
 
     def statements(self):
         text, size = self.text, len(self.text)
@@ -322,8 +366,8 @@ class _Lexer:
                     if self.dialect == "postgres":
                         pos = self._after_psql(command)
                     else:
-                        self.client.append(pos)
-                        pos = _PSQL_END.search(text, command.end()).start()
+                        self.notes.append((pos, *_CLIENT_SQL))
+                        pos = _NEWLINE.search(text, command.end()).start()
                     continue
                 end, token = self._special(pos)
                 if end < 0:
@@ -811,8 +855,9 @@ class _Statement:
             key = self.keys[j]
             if key in _DEFAULT_ENDS or key == ",":
                 return False
+            cast = self.keys[j - 1] in (":", "::")  # `::varchar(9)`
             if (self.keys[j + 1] == "(" and self.tokens[j][1] in (_WORD, _NAME)
-                    and key not in _STABLE and self.keys[j - 1] != ":"):  # `::varchar(9)`
+                    and key not in _STABLE and not cast):
                 return True
         return False
 
@@ -969,8 +1014,8 @@ _HANDLERS = {
 class _Scan:
     """Lettura di un testo in un dialetto; `found`: (posizione, codice) -> messaggio."""
 
-    def __init__(self, dialect: str, conditional: bool = True) -> None:
-        self.dialect, self.conditional = dialect, conditional
+    def __init__(self, dialect: str, server: tuple[str, int]) -> None:
+        self.dialect, self.server = dialect, server
         self.found: dict[tuple[int, str], str] = {}
         self.created: set[str] = set()  # tabelle create di sicuro in questo file: vuote
         self.certain = True
@@ -983,14 +1028,14 @@ class _Scan:
 
     def read(self, text: str) -> tuple[int, int | None]:
         """(istruzioni lette, posizione del testo mai chiuso o `None`)."""
-        lexer = _Lexer(text, self.dialect, self.conditional)
+        lexer = _Lexer(text, self.dialect, self.server)
         count = 0
         for tokens in lexer.statements():
             count += 1
             _Statement(tokens, self).run()
-        for pos in lexer.client:
-            self.report(pos, "DYNAMIC_SQL", "comando del client che legge o esegue altro SQL, "
-                        "contenuto non analizzato")
+        if not self.level:  # dentro un corpo o una stringa il client non tocca nulla
+            for note in lexer.notes:
+                self.report(*note)
         return count, lexer.broken
 
     def nested(self, text: str, offset: int, exact: bool) -> bool:
@@ -1026,7 +1071,7 @@ class SqlScan:
 def scan_sql(text: str, dialect: str | tuple[str, ...] | None) -> SqlScan:
     """Rilievi di un file SQL, in ordine di posizione. `dialect`: uno, piu d'uno o `None` (tutti):
     i rilievi delle letture si sommano, e chi viene solo da alcune lo dice. In MySQL un commento
-    `/*!` si esegue o si salta secondo la versione del server: si legge in tutti e due i modi. Il
+    `/*!` si esegue o si salta secondo la versione del server: si legge come ognuno di loro. Il
     testo e `SQL_UNREADABLE` se nessun dialetto arriva in fondo."""
     dialects = DIALECTS if dialect is None else (dialect,) if isinstance(dialect, str) else dialect
     merged: dict[tuple[int, str], tuple[str, list[str]]] = {}
@@ -1034,9 +1079,13 @@ def scan_sql(text: str, dialect: str | tuple[str, ...] | None) -> SqlScan:
     broken: list[int] = []
     for name in dialects:
         stops = []
-        for conditional in ((True, False) if name == "mysql" and _EXEC_COMMENT.search(text)
-                            else (True,)):
-            scan = _Scan(name, conditional)
+        servers = _servers(text) if name == "mysql" else [(name, 0)]
+        if len(servers) > _MAX_SERVERS:
+            merged[(0, "SQL_UNREADABLE")] = (
+                f"commenti condizionali per {len(servers)} versioni diverse di MySQL: ne sono "
+                f"state lette {_MAX_SERVERS}, dividi il file", [name])
+        for server in servers[:_MAX_SERVERS]:
+            scan = _Scan(name, server)
             count, stopped = scan.read(text)
             statements = max(statements, count)
             if stopped is not None:
