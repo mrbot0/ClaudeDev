@@ -32,7 +32,12 @@ _BARE = re.compile(r"\$([A-Za-z_]\w{0,199})")
 # nomi assegnati nel file: `x: 1`, `x=1`, `$x = 1`, `for x in`, `read x`
 _DECLARED = re.compile(r"(?<![\w$])([A-Za-z_]\w{0,199})[\"']?[ \t]{0,3}[:=]|\$([A-Za-z_]\w{0,199})[ \t]{1,3}=[ \t]"
                        r"|\b(?:for|read)[ \t]{1,3}([A-Za-z_]\w{0,199})")
-_STORE = re.compile(r"(?:op|vault|awssm|gcpsm|azkv|keyvault)[:+]|arn:[\w-]+:|projects/[^/\s]+/secrets/", re.I)
+# riferimenti a un deposito di segreti: valgono solo se sono interi, il solo inizio lascia il dubbio
+_STORE_START = re.compile(r"(?:op|vault|awssm|gcpsm|azkv|keyvault)[:+]|arn:[\w-]+:|projects/[^/\s]+/secrets/", re.I)
+_STORE = re.compile(r"op://[^/\s]{1,200}/[^/\s]{1,200}/[^\s]{1,300}"
+                    r"|(?:vault|awssm|gcpsm|azkv|keyvault)(?::|\+\w{1,20}:)(?://)?[\w.-]{1,200}(?:/[\w.-]{1,200}){0,20}[/#][\w.-]{1,200}"
+                    r"|arn:[\w-]{1,20}:[\w-]{1,40}:[\w-]{0,40}:\d{0,12}:[\w+=,.@:/-]{1,500}"
+                    r"|projects/[\w.:-]{1,100}/secrets/[\w-]{1,255}(?:/versions/\w{1,20})?", re.I)
 _SCHEME = re.compile(r"(?:bearer|basic|token)\s+(?=\S)", re.I)
 _FALLBACK = re.compile(r"\$\{\{[^}\n]{0,300}?\|\|\s{0,3}'([^'\n]{1,200})'")
 
@@ -100,8 +105,10 @@ def literal(value: str, known: frozenset[str] = frozenset()) -> bool | None:
     default = _DEFAULT.fullmatch(value)
     if default:
         return literal(default.group(2), known)
-    if _STORE.match(value) or _SOPS.fullmatch(value):
+    if _STORE.fullmatch(value) or _SOPS.fullmatch(value):
         return False
+    if _STORE_START.match(value):
+        return None
     rest = _REFERENCES.sub("", _SCHEME.sub("", value, count=1))
     rest = _BARE.sub(lambda m: "" if m.group(1).isupper() or m.group(1) in known else m.group(), rest)
     if not any(c.isalnum() for c in rest):

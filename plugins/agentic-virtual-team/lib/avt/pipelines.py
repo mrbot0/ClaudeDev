@@ -382,7 +382,7 @@ def _classified(project: dict) -> dict[str, dict]:
 
 # ---------------------------------------------------------------- nomi dei segreti
 _GH_SECRET = re.compile(r"\bsecrets\s{0,3}(?:\.\s{0,3}([A-Za-z_]\w{0,199})|\[\s{0,3}'([A-Za-z_]\w{0,199})'\s{0,3}\])")
-_GH_ALL = re.compile(r"\btoJSON\s{0,3}\(\s{0,3}secrets\s{0,3}\)|^\s{0,20}secrets:\s{0,5}inherit\b", re.I | re.M)
+_GH_CONTEXT = re.compile(r"(?<![\w.-])secrets(?![\w-])", re.I)
 _SHELL = re.compile(r"\$(?:env:)?\{?([A-Za-z_]\w{0,199})")
 _MACRO = re.compile(r"\$\(([A-Za-z_][\w.-]{0,199})\)")
 _EXPRESSION = re.compile(r"\$\{\{(.{0,500}?)\}\}", re.S)
@@ -406,6 +406,19 @@ def _names(platform: str, text: str, values: list) -> set[str]:
             for key in ("variables", "id_tokens", "secrets"):
                 own |= set(map(str, _dict(_dict(block).get(key))))
     return {n for n in _SHELL.findall(text) if plainsecrets.names_secret(n) and not n.startswith(_OWN)} - own
+
+
+def _all_secrets(text: str, values: list) -> bool:
+    """Vero se un flusso GitHub passa segreti senza dirne il nome: `secrets: inherit`, `toJSON(secrets)`,
+    `secrets[...]` con un indice calcolato."""
+    if any(str(_dict(job).get("secrets")).strip().casefold() == "inherit"
+           for data in values if isinstance(data, dict) for job in _dict(data.get("jobs")).values()):
+        return True
+    for part in text.split("${{")[1:]:
+        inner = _GH_SECRET.sub("", part.partition("}}")[0])
+        if _GH_CONTEXT.search(re.sub(r"'[^'\n]*'", "''", inner)):
+            return True
+    return False
 
 
 def _documented(root: Path, docs: str) -> set[str] | None:
@@ -468,8 +481,8 @@ def secret_refs(root: Path, arg: str, platform: str | None = None, docs: str = D
                 else:
                     file.unknown(f"«{clip(redact(item.name), 80)}» può contenere un segreto: verifica che sia solo "
                                  "un nome o un riferimento", f":{item.line}")
-            if kind == "github" and _GH_ALL.search(text):
-                file.unknown("Passa tutti i segreti insieme: non si sa quali servono")
+            if kind == "github" and _all_secrets(text, values):
+                file.unknown("Usa segreti senza dirne il nome (tutti insieme, o con un indice calcolato): non si sa quali servono")
             used = _names(kind, text, values)
             names |= used
             if used and documented is None:

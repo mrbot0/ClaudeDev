@@ -139,7 +139,7 @@ class _File:
         self.privileges(own, shared, where)
         if any(_dict(p).get("hostPort") not in (None, 0) for p in _list(box.get("ports"))):
             self.add("PRIVILEGED", "`hostPort`: apre una porta del nodo", where)
-        user, non_root = own.get("runAsUser", shared.get("runAsUser")), own.get("runAsNonRoot", shared.get("runAsNonRoot"))
+        user, non_root = _inherited(own, shared, "runAsUser"), _inherited(own, shared, "runAsNonRoot")
         numeric = isinstance(user, int) and not isinstance(user, bool)
         if numeric and user == 0:
             self.add("RUNS_AS_ROOT", "`runAsUser: 0`", where)
@@ -162,7 +162,7 @@ class _File:
                 self.add("PRIVILEGED", f"`{key}` attivo", where)
         if own.get("procMount") not in (None, "Default"):
             self.add("PRIVILEGED", "`procMount` diverso da `Default`", where)
-        if _dict(own.get("seccompProfile", shared.get("seccompProfile"))).get("type") == "Unconfined":
+        if _dict(_inherited(own, shared, "seccompProfile")).get("type") == "Unconfined":
             self.add("PRIVILEGED", "`seccompProfile: Unconfined`", where)
         if any(_dict(c.get("windowsOptions")).get("hostProcess") not in (None, False) for c in (own, shared)):
             self.add("PRIVILEGED", "`hostProcess` attivo", where)
@@ -180,7 +180,7 @@ class _File:
         name, at, _ = image.strip().partition("@")
         if at:
             if not _DIGEST.fullmatch(image.strip()[len(name):]):
-                self.add("LATEST_TAG", f"Impronta non valida: {clip(image)}", where)
+                self.add("LATEST_TAG", f"Impronta non valida: {clip(redact(image))}", where)
             return None
         tag = name.rpartition("/")[2].partition(":")[2]
         if not tag or tag.casefold().startswith("latest"):
@@ -202,19 +202,41 @@ def _is_kustomization(rel: str) -> bool:
     return PurePosixPath(rel).name.lower() in ("kustomization.yaml", "kustomization.yml")
 
 
+def _inherited(own: dict, shared: dict, key: str):
+    """Il valore del contenitore o, se manca o è nullo, quello del pod: per Kubernetes `null` è assente."""
+    return shared.get(key) if own.get(key) is None else own[key]
+
+
 def _is_manifest_name(rel: str) -> bool:
-    return PurePosixPath(rel).suffix.lower() in (".yaml", ".yml")
+    return PurePosixPath(rel).suffix.lower() in (".yaml", ".yml", ".json")
+
+
+def _manifests_only(root: Path, files: dict[str, Path], named: bool) -> dict[str, Path]:
+    """I file di una cartella senza i `.json` che non sono di Kubernetes (`package.json`, schemi). Uno che
+    non si legge resta, così viene dichiarato."""
+    def foreign(rel: str) -> bool:
+        if named or PurePosixPath(rel).suffix.lower() != ".json":
+            return False
+        try:
+            data = json.loads(yamldocs.read(root, rel))
+        except (AvtError, ValueError, RecursionError):
+            return False
+        return not (isinstance(data, dict) and {"apiVersion", "kind"} & set(data))
+    return {rel: path for rel, path in files.items() if not foreign(rel)}
 
 
 def policy(root: Path, arg: str) -> tuple[str, list[Detail], dict]:
     details = CappedDetails()
-    root, files, _ = yamldocs.collect(Path(root), arg, _is_manifest_name, details, "--manifests")
+    root, files, named = yamldocs.collect(Path(root), arg, _is_manifest_name, details, "--manifests")
+    files = _manifests_only(root, files, named)
     containers = 0
     for rel in files:
         file = _File(rel, details)
         template = False
         try:
             text = yamldocs.read(root, rel)
+            if PurePosixPath(rel).suffix.lower() == ".json":
+                text = text.replace("\t", " ")  # in JSON sono solo rientri, ma il lettore YAML li rifiuta
             template = "{{" in text
             values, found = yamldocs.load(text, lambda nodes, text=text: plainsecrets.scan(text, nodes, True))
         except AvtError as exc:
@@ -238,7 +260,7 @@ def policy(root: Path, arg: str) -> tuple[str, list[Detail], dict]:
         if template and details.total == before:
             file.unknown("Contiene `{{`: forse un modello non espanso")
     if not files:
-        details.add(Detail("NO_FILES", "warning", "Nessun manifest YAML", clip(arg)))
+        details.add(Detail("NO_FILES", "warning", "Nessun manifest", clip(arg)))
     status = "fail" if details.error_total else "not_run" if details.total else "pass"
     return status, details.result(), {"files": len(files), "containers": containers}
 
@@ -376,8 +398,9 @@ class _Tools:
 
 def lint(root: Path, arg: str, values: list[str] | None = None) -> tuple[str, list[Detail], dict]:
     details = CappedDetails()
-    root, files, _ = yamldocs.collect(
+    root, files, named = yamldocs.collect(
         Path(root), arg, lambda rel: _is_manifest_name(rel) or cicd.kind_of(rel, "") == "dockerfile", details)
+    files = _manifests_only(root, files, named)
     skipped = bool(details.total)
     values = [_argument(root, name) for name in values or []]
     charts = [str(PurePosixPath(rel).parent) for rel in files if PurePosixPath(rel).name == "Chart.yaml"]

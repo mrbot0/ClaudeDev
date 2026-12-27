@@ -810,3 +810,28 @@ def test_cli(project_root, run_script):
     assert code == 3 and data["status"] == "not_run"
     assert run_script(DRYRUN, *root)[1]["details"][0]["code"] == "DRYRUN_UNAVAILABLE"
     assert run_script(LINT, *root, "--platform", "x")[1]["details"][0]["code"] == "ARGS_INVALID"
+
+
+@pytest.mark.parametrize("job,doubt", [
+    ("{uses: ./a.yml, secrets: inherit}", True), ("{uses: ./a.yml, 'secrets': 'inherit'}", True),
+    ("{uses: ./a.yml, env: {A: '${{ toJSON(secrets) }}'}}", True), ("{uses: ./a.yml, env: {A: '${{ secrets[matrix.n] }}'}}", True),
+    ("{uses: ./a.yml, env: {A: \"${{ secrets[format('{0}_K', github.ref)] }}\"}}", True),
+    ("{uses: ./a.yml, env: {A: '${{ secrets.* }}'}}", True), ("{uses: ./a.yml, env: {A: '${{ secrets.DB }}'}}", False),
+    ("{uses: ./a.yml, env: {A: \"${{ secrets['DB'] }}\"}}", False),
+    ("{uses: ./a.yml, env: {A: '${{ steps.secrets.outputs.x }}'}}", False),
+    ("{uses: ./a.yml, env: {A: \"${{ format('secrets {0}', github.ref) }}\"}}", False)])
+def test_secrets_passed_without_a_name(project_root, job, doubt):
+    put(project_root, "docs/segreti.md", "`DB`\n")
+    details = refs(project_root, GH, "on: push\njobs:\n  a: " + job + "\n", docs="docs/segreti.md")[2]
+    assert any("senza dirne il nome" in d.message for d in details) is doubt
+
+
+@pytest.mark.parametrize("value,verdict", [
+    ("op://vault/item/field", False), ("vault:secret/data/app#password", False), ("ref+vault://x", True),
+    ("arn:aws:secretsmanager:eu-west-1:123456789012:secret:db-AbCdEf", False),
+    ("projects/p/secrets/db/versions/latest", False), ("projects/p/secrets/db", False),
+    ("vault:Zx81hunter2", None), ("op:Zx81hunter2", None), ("op://vault/item Zx81hunter2", None),
+    ("arn:aws:Zx81hunter2", None), ("projects/p/secrets/db Zx81hunter2", None)])
+def test_only_a_whole_reference_to_a_store_is_not_a_secret(value, verdict):
+    from avt import plainsecrets
+    assert plainsecrets.literal(value) is verdict

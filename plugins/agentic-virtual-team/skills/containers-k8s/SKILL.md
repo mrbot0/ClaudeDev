@@ -112,7 +112,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/containers-k8s/scripts/manifest-lint.py" --
 Comuni: `INPUT_NOT_FOUND`, `INPUT_OUTSIDE_ROOT`, `INPUT_UNREADABLE`, `INPUT_TOO_LARGE` (`fail`); `NO_FILES`, `FILE_SKIPPED` (avviso, `not_run`).
 
 **`k8s-policy.py`**
-- Legge i `.yaml` e `.yml` di una cartella, anche con più documenti, alias e `kind: List`. Un manifest JSON si passa per nome.
+- Legge i `.yaml`, `.yml` e `.json` di una cartella, anche con più documenti, alias e `kind: List`. Un `.json` senza `apiVersion` né `kind` (`package.json`) si salta.
 - Guarda contenitori normali, di inizializzazione ed effimeri. Le sonde si chiedono solo ai contenitori normali dei carichi che restano accesi; agli effimeri non si chiedono risorse, che l'API non ammette.
 - Non conosce l'utente scritto nell'immagine: senza `runAsNonRoot: true` o un `runAsUser` diverso da zero è `RUNS_AS_ROOT`.
 - `MANIFEST_NOT_EVALUATED`: tipi che non conosce (risorse di un operatore, `Rollout` di Argo, `Service` di Knative), modelli con `{{`, immagini calcolate (`${IMMAGINE}`), file che non sono manifest. Un modello Helm va espanso; per il resto fai la tabella qui sopra a mano e scrivilo.

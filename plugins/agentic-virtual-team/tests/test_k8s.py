@@ -345,3 +345,33 @@ def test_cli(project_root, run_script):
     assert run_script(POLICY, "--root", str(project_root), "--manifests", "k8s")[0] == 0
     code, data = run_script(LINT, "--root", str(project_root), "--path", "k8s")
     assert code == 3 and data["details"][0]["code"] == "TOOL_NOT_CONFIGURED"
+
+
+@pytest.mark.parametrize("own,pod,code", [
+    ("seccompProfile: null", "seccompProfile: {type: Unconfined}", "PRIVILEGED"),
+    ("runAsUser: null", "runAsUser: 0", "RUNS_AS_ROOT")])
+def test_null_in_a_container_inherits_from_the_pod(project_root, own, pod, code):
+    text = ("apiVersion: v1\nkind: Pod\nmetadata: {name: a}\nspec:\n  securityContext: {runAsNonRoot: true, %s}\n"
+            "  containers: [{name: a, image: 'a:1', securityContext: {%s}}]\n")
+    assert code in codes(project_root, text % (pod, own))[1]
+    assert code not in codes(project_root, text % ("fsGroup: 1", own))[1]
+
+
+@pytest.mark.parametrize("indent", [None, 2, "\t"])
+def test_json_manifests_of_a_folder_are_read(project_root, indent):
+    put(project_root, "k8s/web.yaml", GOOD)
+    put(project_root, "k8s/package.json", '{"name": "x", "token": "Zx81hunter2"}')
+    assert k8s.policy(project_root, "k8s")[0] == "pass"
+    put(project_root, "k8s/pod.json", json.dumps({"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "a"}, "spec": {
+        "hostNetwork": True, "containers": [{"name": "a", "image": "a:1"}]}}, indent=indent))
+    status, details, extra = k8s.policy(project_root, "k8s")
+    assert status == "fail" and extra["files"] == 2 and "PRIVILEGED" in [d.code for d in details]
+    put(project_root, "k8s/pod.json", "{non è json")
+    assert k8s.policy(project_root, "k8s")[0] != "pass"
+
+
+def test_an_invalid_digest_does_not_show_credentials(project_root):
+    image = "https://me:Zx81hunter2@r.example.com/a@sha256:abc"
+    put(project_root, "k8s/web.yaml", f"apiVersion: v1\nkind: Pod\nmetadata: {{name: a}}\nspec: {{containers: [{{name: a, image: '{image}'}}]}}\n")
+    details = k8s.policy(project_root, "k8s/web.yaml")[1]
+    assert "LATEST_TAG" in [d.code for d in details] and "Zx81hunter2" not in str(details)
