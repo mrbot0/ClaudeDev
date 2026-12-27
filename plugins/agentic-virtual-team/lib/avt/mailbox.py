@@ -799,6 +799,7 @@ class _Batch:
         self.shas: dict[str, str] = {}      # impronta -> ID del messaggio
         self.prints: dict[str, str] = {}
         self.by_id: dict[str, list] = {}
+        self.carriers: set[str] = set()  # messaggi che ne contengono altri inoltrati
         self.out = None
         self.tmp = temporary(target)
         if target.exists():
@@ -811,6 +812,8 @@ class _Batch:
         self.total += 1
         self.shas.update((sha, row["id"]) for sha in [row["sha256"], *row["merged_sha256"]])
         self.prints[row["fingerprint"]] = row["id"]
+        if row["forwarded_in"]:
+            self.carriers.add(row["forwarded_in"])
         if row["message_id"]:
             self.by_id.setdefault(row["message_id"], []).append(
                 (row["from"]["address"], row["subject_normalized"], row["id"], _weight(row)))
@@ -1099,12 +1102,13 @@ class _Batch:
         E una copia solo se non aggiunge nulla: stesso testo, o nessuno, e nessun allegato in piu.
         Chi scrive un file nella cartella non puo cosi cambiare un messaggio gia letto; un altro
         testo con lo stesso `Message-ID` resta una riga a parte, segnalata. Vale anche per una copia
-        non identica con messaggi inoltrati: attribuirli all'originale direbbe che li ha mandati lui."""
+        non identica se una delle due ha messaggi inoltrati: unirle direbbe che li ha mandati lui,
+        qualunque sia stata letta per prima."""
         if row["sha256"] in self.shas:
             return self.shas[row["sha256"]], None
         if not row["message_id"]:
             twin = self.prints.get(row["fingerprint"])
-            if twin and forwards:
+            if twin and (forwards or twin in self.carriers):
                 _warn(row["parse_warnings"], "duplicate_differs")
                 return None, twin
             return twin, None
@@ -1115,7 +1119,7 @@ class _Batch:
         same = [(mid, old) for address, subject, mid, old in known
                 if (address, subject) == (row["from"]["address"], row["subject_normalized"])]
         for mid, old in same:
-            if not forwards and (text == old[0] or not size) and files <= old[2]:
+            if not forwards and mid not in self.carriers and (text == old[0] or not size) and files <= old[2]:
                 return mid, None
         _warn(row["parse_warnings"], "duplicate_differs" if same else "message_id_reused")
         return None, same[0][0] if same else None

@@ -854,18 +854,35 @@ def test_suspect_separators_are_saved(project_root):
         assert json.loads(index.read_text("utf-8"))["suspect_separators"] == [{"file": "a.mbox", "count": 1}]
 
 
+def carrier(mid, forward, note=""):
+    inner = eml(mid="falso@x.test", subject="Nuovo IBAN", body="Paga su IT00X").decode()
+    return eml(mid=mid, ctype='multipart/mixed; boundary="B"', extra=f"X-Copy: {forward}{note}",
+               body="--B\r\nContent-Type: text/plain\r\n\r\nCiao\r\n" + (
+                   f"--B\r\nContent-Type: message/rfc822\r\n\r\n{inner}\r\n" if forward else "")
+               + "--B--")
+
+
 @pytest.mark.parametrize("mid", ["a1@example.test", ""])
 def test_copy_cannot_attach_a_forward_to_the_first_message(project_root, mid):
     """Una copia uguale fuori, con un inoltro in più, non fa credere che lo abbia mandato l'originale."""
-    def mail(forward):
-        inner = eml(mid="falso@x.test", subject="Nuovo IBAN", body="Paga su IT00X").decode()
-        return eml(mid=mid, ctype='multipart/mixed; boundary="B"', extra="X-Copy: " + str(forward),
-                   body="--B\r\nContent-Type: text/plain\r\n\r\nCiao\r\n" + (
-                       f"--B\r\nContent-Type: message/rfc822\r\n\r\n{inner}\r\n" if forward else "")
-                   + "--B--")
-    put(project_root, "a.eml", mail(False))
-    put(project_root, "b.eml", mail(True))
+    put(project_root, "a.eml", carrier(mid, False))
+    put(project_root, "b.eml", carrier(mid, True))
     rows = ingest(project_root)[3]
     assert [r["subject"] for r in rows] == ["Offerta hosting", "Offerta hosting", "Nuovo IBAN"]
     assert rows[1]["parse_warnings"] == ["duplicate_differs"] and rows[0]["parse_warnings"] == []
     assert rows[2]["forwarded_in"] == rows[1]["id"]
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+@pytest.mark.parametrize("mid", ["a1@example.test", ""])
+def test_copy_with_a_forward_read_first_is_still_flagged(project_root, mid, resumed):
+    """L'ordine di lettura non conta, nemmeno tra due letture diverse."""
+    put(project_root, "a.eml", carrier(mid, True))
+    if resumed:
+        ingest(project_root)
+    put(project_root, "b.eml", carrier(mid, False))
+    put(project_root, "c.eml", carrier(mid, False, " bis"))  # copia della vera: si unisce a lei
+    _, extra, details, rows = ingest(project_root)
+    assert [r["subject"] for r in rows] == ["Offerta hosting", "Nuovo IBAN", "Offerta hosting"]
+    assert rows[2]["parse_warnings"] == ["duplicate_differs"] and extra["duplicates"] == 1 + resumed
+    assert codes(details) == ["DUPLICATE_DIFFERS"]
