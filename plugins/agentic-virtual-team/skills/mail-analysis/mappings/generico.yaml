@@ -1,0 +1,17 @@
+# Esempio da copiare e adattare: un elemento <Message> per email, con questi tag dentro.
+# Percorsi: nomi di tag separati da "/", senza namespace; "@nome" alla fine legge un attributo.
+message: Message
+from: From/Email
+from_name: From/Name
+to: To/Email
+cc: Cc/Email
+date: Date
+date_format: iso            # iso, rfc2822 oppure un formato come "%d/%m/%Y %H:%M"
+timezone: "+00:00"          # vale solo per le date senza fuso
+subject: Subject
+message_id: MessageID
+in_reply_to: InReplyTo
+references: References
+body: Body
+body_html: BodyHtml
+attachments: Attachments/Attachment/Name

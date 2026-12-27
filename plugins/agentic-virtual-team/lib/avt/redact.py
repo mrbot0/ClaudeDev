@@ -19,6 +19,22 @@ _SQL_PASSWORD = re.compile(rf"(?i)((?:{_PASSWORD}|identified\s{{1,3}}by)\s{{1,3}
 _OPTION = re.compile(rf"(?i)(--?(?:{_PASSWORD}|{_SECRET})\s{{1,3}})\S+")
 _BEARER = re.compile(r"(?i)((?:bearer|basic)\s{1,3})[\w.~+/=-]{8,}")
 _PASSWORD_IS = re.compile(rf"(?i)({_PASSWORD}\s{{1,3}}is\s{{1,3}})\S+")
+# italiano: "la password (per il portale) è X", "password X". Dopo queste forme viene spesso una
+# parola comune ("è scaduta"): si copre solo cio che ha l'aspetto di una credenziale.
+_ITALIAN = rf"(?:\b{_PASSWORD}|\bparola d['’]ordine)"
+_IS = r"(?:è|é|\be(?:['’`]|\b)|\bsarà|\bdiventa)"
+_VALUE_CHARS = r"[^\s,;:=()\[\]{}<>\"']"
+_STRONG = (rf"(?:{_QUOTED}|(?={_VALUE_CHARS}{{0,99}}\d)(?={_VALUE_CHARS}{{0,99}}[^\W\d_]){_VALUE_CHARS}{{6,}}"
+           r"|\d{4,}(?![\w/.-]))")
+_PASSWORD_E = re.compile(
+    rf"(?i)({_ITALIAN}(?:[ \t]{{1,3}}(?!{_IS}\s)[\w'’-]{{1,20}}){{0,5}}[ \t]{{0,3}}"
+    rf"(?:{_IS}[ \t]{{0,3}}:?|:)[ \t]{{0,3}}){_STRONG}")
+_PASSWORD_E_COLON = re.compile(rf"(?i)({_ITALIAN}[ \t]{{0,3}}(?:{_IS}[ \t]{{0,3}})?:[ \t]{{0,3}})\S+")
+_PASSWORD_SPACE = re.compile(
+    rf"((?i:{_ITALIAN})[ \t]{{1,3}})(?:(?=[^\s/(]{{0,99}}[a-z])(?=[^\s/(]{{0,99}}[A-Z])(?=[^\s/(]{{0,99}}\d)"
+    r"[^\s/().,;:]{8,}(?![/(.]\w)|(?=[^\s/(]{0,99}[A-Za-z])(?=[^\s/(]{0,99}\d)(?=[^\s/(]{0,99}[!$%&*#@])"
+    r"[^\s/(),;:]{6,})")
+_PIN = re.compile(r"(?i)(\bpin[ \t]{0,3}(?:[:=]|è|e['’`])[ \t]{0,3})\d{4,8}(?!\w)")
 _XML = re.compile(rf"(?i)(<(?:{_PASSWORD}|{_SECRET})\b[^<>\n]{{0,100}}>)[^<]*")
 _PRIVATE_KEY = re.compile(r"(-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----).*?(?=-----END|\Z)", re.S)
 _AWS_KEY = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
@@ -68,7 +84,8 @@ def redact(text: str) -> str:
     text = _PRIVATE_KEY.sub(r"\1***", text)
     text = _CLIENT_LINE.sub(lambda m: _SHORT_OPTION.sub(r"\1***", m.group()), text)
     text = _TOKEN.sub(_hide_userinfo, text)
-    for pattern in (_PASSWORD_VALUE, _SECRET_VALUE, _SQL_PASSWORD, _OPTION, _BEARER,
-                    _PASSWORD_IS, _XML, _AWS_SECRET, _NPM_AUTH):
+    for pattern in (_PASSWORD_E, _PASSWORD_E_COLON, _PASSWORD_SPACE, _PIN,
+                    _PASSWORD_VALUE, _SECRET_VALUE, _SQL_PASSWORD, _OPTION, _BEARER, _PASSWORD_IS,
+                     _XML, _AWS_SECRET, _NPM_AUTH):
         text = pattern.sub(r"\1***", text)
     return _AWS_KEY.sub("***", text)

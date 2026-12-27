@@ -23,6 +23,39 @@ def test_secrets(text):
     assert redact(f"prima {text}\ndopo").startswith("prima ") and "dopo" in redact(f"{text}\ndopo")
 
 
+@pytest.mark.parametrize("text", [
+    "La password è S3gretissima!", "la password e' S3gretissima", "la password e’ S3gretissima",
+    "la password è: S3gretissima", "La password per il portale nuovo è S3gretissima, a domani",
+    "la password del wifi: S3gretissima", "Utente admin / password S3gretissima9",
+    "password S3gret!ss", "parola d'ordine: S3gretissima", "la parola d'ordine è S3gretissima",
+    'la password è "S3gret lunga"',
+])
+def test_italian_passwords(text):
+    assert "S3gret" not in redact(f"prima {text}\ndopo")
+    assert redact(f"prima {text}\ndopo").startswith("prima ") and redact(text + "\ndopo").endswith("dopo")
+
+
+@pytest.mark.parametrize("text", ["PIN: 4455", "il pin è 4455", "la password è 4455"])
+def test_numeric_codes(text):
+    assert "4455" not in redact(text)
+
+
+def test_only_the_value_is_hidden():
+    assert redact("Utente admin / password Estate2026!") == "Utente admin / password ***"
+    assert redact("La password è Estate2026!, mandami conferma.") == "La password è ***, mandami conferma."
+
+
+@pytest.mark.parametrize("text", [
+    "la password è scaduta", "La password è stata cambiata il 12/10/2026", "password e utente",
+    "la password è di 8 caratteri", "password dimenticata, puoi aiutarmi?", "password SHA256 o utf8",
+    "cambia la password entro 30 giorni", "la password è obbligatoria dal 2026",
+    "username, password e 3 altri campi", "il pin è 13 sulla scheda", "password tests/test_Login22.py",
+    "spin: 4455",
+])
+def test_italian_sentences_are_untouched(text):
+    assert redact(text) == text
+
+
 def test_environment_values(monkeypatch):
     monkeypatch.setenv("ORDINI_DB_PASSWORD", "valore-env-9")
     assert redact("errore valore-env-9 qui") == "errore *** qui"
@@ -55,7 +88,7 @@ def test_plain_text_is_untouched(text):
 
 def test_linear():
     start = time.monotonic()
-    for piece in ("://", "password", "password=", 'password="', "token ", "'\\", "a:b@", "bearer ", "<password", "mysql -p", "jdbc:oracle:",
+    for piece in ("://", "password", "password=", 'password="', "password è ", "passwordè", "password a ", "pin è ", "password è " + "a" * 5000, "token ", "'\\", "a:b@", "bearer ", "<password", "mysql -p", "jdbc:oracle:",
                   "-----BEGIN PRIVATE KEY-----", "AKIA"):
         redact(piece * (1_000_000 // len(piece)))
     assert time.monotonic() - start < 15
