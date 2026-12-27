@@ -1095,6 +1095,7 @@ Agenti costruiti: **67 su 99**. "Costruito" vuol dire presente nel plugin con le
 - **Comandi completi:** `new-project`, `feature`, `fix`, `review`, `ingest-docs`, `mail`, `status`, `resume`. **Segnaposto**, che rispondono solo che la funzione non c'è ancora: `port`, `release`, `studio`, `business`, `browser`, `calibrate`, `local-mode`.
 - **Script:** ci sono tutti quelli citati dalle skill del nucleo. Quelli degli agenti mancanti si costruiscono con il loro agente.
 - **Mai provati con lo strumento vero**, solo con programmi finti: `uv`, `poetry`, `cargo`, `go`, `osv-scanner`, `devcontainer`, `semgrep`, ZAP, `infracost`, `actionlint`, `hadolint`, `tflint` e `checkov`. `explain-read.py` non è mai stato provato su un piano di un PostgreSQL vero, né `ddl-compile.py --engine postgres` con un contenitore vero. Non provati nemmeno `.msg` e `.pst` reali, `conftest` e `terraform validate` con i provider. `registry-check.py` ed `eol-check.py` sono provati sui servizi veri.
+- **Consegna (`pr-gitops`)**: i comandi del capitolo 4 sono provati come scritti in un repository temporaneo, con un server git locale e un `gh` finto che registra argomenti e testo; le opzioni sono confrontate con `gh` 2.90. Mai provati contro GitHub vero, `glab` e `az`.
 - **Lavori rimandati sul nucleo:** costo di lettura degli scalari YAML molto lunghi; un solo lettore YAML protetto per tutti i moduli; prova di FIFO e collegamenti simbolici su Linux e macOS prima di una pubblicazione.
 
 ### 15.5 Registro delle lacune
