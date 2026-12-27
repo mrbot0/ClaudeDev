@@ -152,6 +152,16 @@ def require_approved(root: Path, approval_id: str, *, answer: str | None = None,
                     f"ha scelto {meta['answer']!r}")
 
 
+def missing_lines(root: Path, approval_id: str, lines: list[str],
+                  kinds: tuple[str, ...] = DECISIONS) -> list[str]:
+    """Le `lines` che la domanda di `approval_id` non contiene, ognuna da sola e identica: un sì vale
+    solo per l'azione scritta nella domanda. Solleva se la risposta non è `approve`."""
+    require_approved(root, approval_id, answer="approve", kinds=kinds)
+    question = str(_read(_path(root, approval_id))[0].get("question") or "")
+    approved = {row.strip() for row in question.splitlines()}
+    return [line for line in lines if line not in approved]
+
+
 def latest(root: Path, phase: str, kind: str = "approval",
            since: datetime | None = None) -> dict | None:
     """L'`APR` della fase e del tipo con ID più alto (frontmatter), oppure None.

@@ -277,11 +277,8 @@ def _require_full_approval(root: Path, approval: str | None, origin: str) -> Non
     """La scansione attiva vuole la risposta `approve` a una domanda che ha la riga di questa modalita
     e di questo host: un'approvazione non vale mai per un'altra scansione."""
     line = approval_line("full", origin)
-    if approval is not None:
-        approvals.require_approved(root, approval, answer="approve", kinds=approvals.DECISIONS)
-        question = approvals._read(approvals._path(root, approval))[0].get("question")
-        if line in (row.strip() for row in str(question or "").splitlines()):
-            return
+    if approval is not None and not approvals.missing_lines(root, approval, [line]):
+        return
     raise AvtError("SCAN_NEEDS_APPROVAL", "La modalità full attacca tutto l'host, non solo una pagina: "
                    "serve --approval APR-n con risposta `approve`. La domanda deve contenere, su una riga "
                    f"propria: `{line}`", status="fail")

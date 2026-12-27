@@ -571,9 +571,10 @@ Sezioni: quando è un'approvazione e quando una notifica; struttura del messaggi
 Script `approval.py`:
 | Comando | Argomenti | Codici |
 |---|---|---|
-| `create` | `--phase F --kind approval/notification --file messaggio.md` | `PHASE_UNKNOWN`, `SCHEMA_INVALID` |
+| `create` | `--phase F --kind approval/action/notification --file messaggio.md` | `PHASE_UNKNOWN`, `SCHEMA_INVALID` |
 | `record` | `--id APR-n --answer X [--notes S]` | `APPROVAL_NOT_FOUND`, `OPTION_UNKNOWN`, `ALREADY_ANSWERED` |
 | `pending` | — | elenco delle approvazioni senza risposta |
+| `check` | `--id APR-n --line "<riga>"` | `APPROVAL_NOT_FOUND` (anche se non è `action`), `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `APPROVAL_MISMATCH`: la domanda non contiene quella riga, da sola e identica |
 
 - `create` lo esegue `ProjectReporter`, che restituisce l'ID nel `summary`; `record` lo esegue solo l'`EngineeringManager`, quando l'utente ha risposto.
 - Un'approvazione ha domanda, almeno 2 opzioni con ID diversi e conseguenze, e una raccomandazione che è l'ID di un'opzione. In una notifica le opzioni sono facoltative.

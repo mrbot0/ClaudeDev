@@ -169,3 +169,35 @@ def test_every_runner_uses_the_same_environment(tmp_path, monkeypatch):
     out = checks.run_tool("x", [sys.executable, "-c", code.format(1)], tmp_path / "f", 30)
     assert out["output"].strip() == "1"
     assert openapi.run_tool([sys.executable, "-c", code.format(0)]).strip() == "1"
+
+
+def test_check_wants_the_exact_action(project_root, tmp_path, run_script):
+    script = "skills/user-checkpoint/scripts/approval.py"
+    line = "git push origin 0a1b2c:feat/x"
+    path = tmp_path / "m.md"
+    path.write_text(f"""---
+question: |-
+  Pubblico il ramo?
+  {line}
+options:
+  - {{id: approve, label: "Sì", consequences: "Parte"}}
+  - {{id: reject, label: "No", consequences: "Non parte"}}
+recommendation: approve
+---
+Testo.
+""", encoding="utf-8")
+
+    def check(apr, text=line):
+        code, out = run_script(script, "check", "--id", apr, "--line", text)
+        return code, out["details"][0]["code"] if out["details"] else None
+
+    apr = approvals.create(project_root, "rilascio", "action", path)
+    assert check(apr) == (1, "APPROVAL_PENDING")
+    approvals.record(project_root, apr, "approve")
+    assert check(apr) == (0, None)
+    assert check(apr, line + "-altro") == (1, "APPROVAL_MISMATCH")
+    assert check(apr, "git push") == (1, "APPROVAL_MISMATCH")
+    assert check(apr, " ") == (2, "ARGS_INVALID")
+    phase = approvals.create(project_root, "rilascio", "approval", path)
+    approvals.record(project_root, phase, "approve")
+    assert check(phase) == (1, "APPROVAL_NOT_FOUND")  # il sì a una fase non autorizza un push

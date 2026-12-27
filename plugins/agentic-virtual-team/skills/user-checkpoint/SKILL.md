@@ -89,4 +89,5 @@ La fase resta in `gate`; `status` la mostra come in attesa. Non proseguire e non
 |---|---|---|
 | `approval.py create --phase F --kind approval\|action\|notification --file messaggio.md` | crea la voce `APR` | `PHASE_UNKNOWN`, `SCHEMA_INVALID` |
 | `approval.py record --id APR-n --answer X [--notes S]` | registra la risposta dell'utente | `APPROVAL_NOT_FOUND`, `OPTION_UNKNOWN` |
+| `approval.py check --id APR-n --line "<riga>"` | dice se l'utente ha approvato proprio quell'azione | `APPROVAL_NOT_FOUND` (anche se non è di tipo `action`), `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `APPROVAL_MISMATCH` |
 | `approval.py pending` | elenco delle approvazioni senza risposta | n/d |
