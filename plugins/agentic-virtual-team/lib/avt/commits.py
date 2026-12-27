@@ -11,6 +11,7 @@ prefisso `Merged PR 12: ` di Azure DevOps davanti a una riga valida.
 `git` tronca da sé un messaggio che contiene un NUL: il resto non si vede in nessun comando di git e
 qui non si conta."""
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -59,7 +60,10 @@ class Commit:
 
 # ---------------------------------------------------------------- git
 def is_bare(folder: Path) -> bool:
-    return all((folder / name).exists() for name in ("HEAD", "objects", "refs"))
+    """Come git: `HEAD` può essere un collegamento a un ramo che non esiste, e con `commondir` gli
+    oggetti e i riferimenti stanno altrove."""
+    has = {name: os.path.lexists(folder / name) for name in ("HEAD", "commondir", "objects", "refs")}
+    return has["HEAD"] and (has["commondir"] or (has["objects"] and has["refs"]))
 
 
 def _refuse_embedded(root: Path) -> None:

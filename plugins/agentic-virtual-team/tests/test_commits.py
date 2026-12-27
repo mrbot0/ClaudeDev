@@ -303,3 +303,22 @@ def test_commit_lint_script(repo, run_script):
     assert data["details"][0]["where"] == _git(repo, "rev-parse", "--short=12", "HEAD")
     code, data = run_script(LINT, "--from=--output=x")
     assert code == 1 and data["details"][0]["code"] == "BASE_INVALID" and not (repo / "x").exists()
+
+
+@pytest.mark.parametrize("names, expected", [
+    (("HEAD", "objects", "refs"), True), (("HEAD", "commondir"), True),
+    (("HEAD", "objects"), False), (("commondir", "objects", "refs"), False)])
+def test_is_bare_follows_git_rules(tmp_path, names, expected):
+    for name in names:
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    assert commits.is_bare(tmp_path) is expected
+
+
+def test_is_bare_with_dangling_head_link(tmp_path):
+    try:
+        (tmp_path / "HEAD").symlink_to("refs/heads/assente")
+    except OSError:
+        pytest.skip("collegamenti simbolici non disponibili")
+    (tmp_path / "objects").mkdir()
+    (tmp_path / "refs").mkdir()
+    assert commits.is_bare(tmp_path)
