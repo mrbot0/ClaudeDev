@@ -673,6 +673,16 @@ def test_safety_details_are_capped(project_root, run_script):
     ("postgres", "\\echo ' \\\\ DROP TABLE t;\nSELECT 1;", "SQL_UNREADABLE"),
     ("postgres", "\\! echo \\ '\nDROP TABLE t; -- '", "DESTRUCTIVE_OPERATION"),
     ("postgres", "SELECT 1 \\g | cat \\ '\nDROP TABLE t; -- '", "DESTRUCTIVE_OPERATION"),
+    ("postgres", "SELECT 1 \\out | cat \\ '\nDROP TABLE t; -- '", "DESTRUCTIVE_OPERATION"),
+    ("postgres", "SELECT 1 \\g (format=csv) | cat \\ x", "SQL_UNREADABLE"),
+    ("postgres", "\\C 'it\\'s'\nDROP TABLE t; -- '", "DESTRUCTIVE_OPERATION"),
+    ("postgres", "\\set 1 '; DROP TABLE t'\nSELECT 1 :1;", "DYNAMIC_SQL"),
+    ("postgres", "\\set '1' x\nSELECT 1 :1;", "DYNAMIC_SQL"),
+    # per MySQL `/*M!` e un commento qualunque; le soglie contano anche nei testi composti
+    ("mysql", "/*M!100500 /* */ DROP TABLE t; -- */", "DESTRUCTIVE_OPERATION"),
+    ("mysql", "/*M!999999 /* */ DROP TABLE t; /* */ */", "DESTRUCTIVE_OPERATION"),
+    ("mysql", "PREPARE s FROM '/\\*!80000 DROP TABLE t */';", "DESTRUCTIVE_OPERATION"),
+    ("mysql", "PREPARE s FROM '/*\\!80000 DROP TABLE t */';", "DESTRUCTIVE_OPERATION"),
     # una variabile di psql diventa SQL ovunque sia definita
     ("postgres", "\\set QUIET true\nDELETE FROM t WHERE :QUIET;", "DYNAMIC_SQL"),
     ("postgres", "ALTER TABLE :\"nome\" ADD c int;", "DYNAMIC_SQL"),

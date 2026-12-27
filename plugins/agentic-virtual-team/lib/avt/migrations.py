@@ -181,12 +181,14 @@ _MAX_SERVERS = 12
 _LINE_END, _NEWLINE = re.compile(r"[\r\n]|\Z"), re.compile(r"\n|\Z")
 _GO_REST = re.compile(r"[ \t]*\d*[ \t]*(?:--[^\n]*)?(?:\n|\Z)")
 # comandi del programma che legge il file: leggono o eseguono altro, tranne quelli innocui
-_PSQL = re.compile(r"\\(?:[a-z]\w*|!)")
+_PSQL = re.compile(r"\\(?:[A-Za-z]\w*|[!?])")
 _PSQL_HARMLESS = {"\\set", "\\unset", "\\echo", "\\timing", "\\pset", "\\restrict", "\\unrestrict",
                   "\\encoding"}
 # argomenti di un comando di psql: finiscono a fine riga o alla barra di un altro comando
 _PSQL_ARGS = re.compile(r"""(?:'(?:\\.|[^'\\\n])*'|"[^"\n]*"|`[^`\n]*`|[^\\\n'"`])*""")
-_PSQL_LINE = re.compile(r"\\(?:!|(?:copy|[es][fv]|h|help)\b|(?:g|gx|o|w)[ \t]*\|)")  # riga intera
+_PSQL_LINE = re.compile(r"\\(?:!|(?:copy|[es][fv]|h|help)\b)")  # l'argomento e la riga intera
+# il nome dato da `\set`: scritto altrimenti (`:1`, `'x'`) l'uso non si riconoscerebbe
+_PSQL_NAME = re.compile(r"\s*(?:\Z|[^\W\d]\w*(?:\s|\Z))")
 _PSQL_USE = re.compile(r""":(?=[^\W\d]|['"])""")  # `:nome`: psql ci mette il testo della variabile
 _SQLCMD = re.compile(r"(?i):(?:r|connect)\b|:?!!")
 _MYSQL_SOURCE = re.compile(r"\\\.[ \t]+\S")
@@ -203,12 +205,11 @@ _LITERALS = (_TEXT, _ESCAPED_TEXT, _BODY)
 _Token = tuple[str, int, str, int]
 
 
-def _servers(text: str) -> list[tuple[str, int]]:
-    """I server (nome, versione) che leggono `text` in modo diverso tra loro: uno per ogni soglia
-    dei commenti condizionali. MariaDB salta le soglie di MySQL da 5.7 in poi."""
-    plain, maria = set(), set()
-    for m in _EXEC_COMMENT.finditer(text):
-        (maria if m.group(1) else plain).add(max(int(m.group(2) or 0), _OLDEST))
+def _servers(seen: set[tuple[bool, int]]) -> list[tuple[str, int]]:
+    """I server (nome, versione) che leggono in modo diverso i commenti condizionali `seen` (di
+    MariaDB, soglia): uno per soglia. MariaDB salta le soglie di MySQL da 5.7 in poi."""
+    plain = {v for only_maria, v in seen if not only_maria}
+    maria = {v for only_maria, v in seen if only_maria}
     servers = [("mysql", v) for v in sorted({_OLDEST} | plain)]
     if maria or len(servers) > 1:
         servers += [("mariadb", v) for v in sorted({_OLDEST} | maria
@@ -244,6 +245,7 @@ class _Lexer:
     def __init__(self, text: str, dialect: str, server: tuple[str, int]) -> None:
         self.text, self.dialect = text, dialect
         self.server = server  # chi esegue i commenti condizionali di MySQL
+        self.seen: set[tuple[bool, int]] = set()  # commenti condizionali: (di MariaDB, soglia)
         self.broken: int | None = None
         self.notes: list[tuple[int, str, str]] = []  # rilievi (posizione, codice, messaggio)
         self.copy_ends = True  # c'e ancora un `\.` che chiude i dati di COPY
@@ -252,9 +254,12 @@ class _Lexer:
         """Dopo l'apertura se il server esegue il commento, altrimenti dopo la sua fine: chi lo
         salta salta anche i commenti che contiene."""
         name, version = self.server
-        needed = int(comment.group(2) or 0)
+        needed = max(int(comment.group(2) or 0), _OLDEST)
+        self.seen.add((bool(comment.group(1)), needed))
         if comment.group(1):
-            runs = name == "mariadb"
+            if name == "mysql":  # un commento qualunque: finisce al primo `*/`
+                return self._comment_end(comment.start())
+            runs = True
         else:
             runs = name == "mysql" or not _OLDEST < needed < 100000
         if runs and needed <= version:
@@ -350,7 +355,14 @@ class _Lexer:
             self.notes.append((start, "SQL_UNREADABLE",
                                "virgolette mai chiuse in un comando di psql, riga non analizzata"))
             return _NEWLINE.search(text, end).start()
-        if command.group() not in _PSQL_HARMLESS or text.find("`", command.end(), end) >= 0:
+        harmless = command.group() in _PSQL_HARMLESS and (
+            command.group() != "\\set" or _PSQL_NAME.match(text[command.end():end]))
+        if not harmless and end < len(text) and text[end] == "\\" and (
+                text.find("|", command.end(), end) >= 0):
+            self.notes.append((start, "SQL_UNREADABLE", "programma dopo `|` in un comando di "
+                               "psql: il resto della riga non è analizzato"))
+            return _NEWLINE.search(text, end).start()
+        if not harmless or text.find("`", command.end(), end) >= 0:
             self.notes.append((start, *_CLIENT_SQL))
         return end
 
@@ -1016,6 +1028,7 @@ class _Scan:
 
     def __init__(self, dialect: str, server: tuple[str, int]) -> None:
         self.dialect, self.server = dialect, server
+        self.seen: set[tuple[bool, int]] = set()  # commenti condizionali, anche nei testi interni
         self.found: dict[tuple[int, str], str] = {}
         self.created: set[str] = set()  # tabelle create di sicuro in questo file: vuote
         self.certain = True
@@ -1033,6 +1046,7 @@ class _Scan:
         for tokens in lexer.statements():
             count += 1
             _Statement(tokens, self).run()
+        self.seen |= lexer.seen
         if not self.level:  # dentro un corpo o una stringa il client non tocca nulla
             for note in lexer.notes:
                 self.report(*note)
@@ -1079,14 +1093,19 @@ def scan_sql(text: str, dialect: str | tuple[str, ...] | None) -> SqlScan:
     broken: list[int] = []
     for name in dialects:
         stops = []
-        servers = _servers(text) if name == "mysql" else [(name, 0)]
-        if len(servers) > _MAX_SERVERS:
-            merged[(0, "SQL_UNREADABLE")] = (
-                f"commenti condizionali per {len(servers)} versioni diverse di MySQL: ne sono "
-                f"state lette {_MAX_SERVERS}, dividi il file", [name])
-        for server in servers[:_MAX_SERVERS]:
-            scan = _Scan(name, server)
+        todo, done, seen_comments = [("mysql", _OLDEST)], set(), set()
+        while todo:
+            if len(done) == _MAX_SERVERS:
+                merged[(0, "SQL_UNREADABLE")] = (
+                    "commenti condizionali per troppe versioni diverse di MySQL: ne sono state "
+                    f"lette {_MAX_SERVERS}, dividi il file", [name])
+                break
+            scan = _Scan(name, todo[0])
+            done.add(todo[0])
             count, stopped = scan.read(text)
+            # una soglia puo comparire solo in un testo che un altro server esegue
+            seen_comments |= scan.seen
+            todo = [s for s in _servers(seen_comments) if s not in done]
             statements = max(statements, count)
             if stopped is not None:
                 stops.append(stopped)
