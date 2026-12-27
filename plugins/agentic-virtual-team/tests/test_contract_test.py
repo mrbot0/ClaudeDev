@@ -254,13 +254,32 @@ def test_operations_that_cannot_be_called(project_root, server, path, op, extra)
 @pytest.mark.parametrize("name", [
     "X-HTTP-Method-Override", "x_http_method_override", "X-HTTP-Method", "X-Method-Override",
     "X-Original-URL", "X-Rewrite-URL", "Forwarded", "X-Forwarded-Host", "X_Forwarded_For",
-    "X-Real-IP", "X-Original-Method"])
+    "X-Real-IP", "X-Original-Method", "X-Host", "X-HTTP-Host-Override", "X-Forwarded",
+    "True-Client-IP", "CF-Connecting-IP", "X-Remote-User", "X-Original-Host"])
 def test_headers_that_change_the_request_are_not_sent(project_root, server, name):
     status, details, _ = _provider(project_root, server, {"/o": {"get": {
         "responses": _ok(), "parameters": [{"name": name, "in": "header", "required": True,
                                             "example": "DELETE"}]}}})
     assert status == "not_run" and server.hits == []
     assert _codes(details) == ["OPERATION_NOT_VERIFIED"]
+
+
+@pytest.mark.parametrize("name,sent", [
+    ("_method", False), ("$method", False), ("X-HTTP-Method-Override", False), ("methodOverride", False),
+    ("method_override", False), ("method", True), ("payment_method", True), ("host", True)])
+def test_query_names_that_change_the_method_are_not_sent(project_root, server, name, sent):
+    status, _, _ = _provider(project_root, server, {"/o": {"get": {
+        "responses": _ok(), "parameters": [{"name": name, "in": "query", "required": True,
+                                            "example": "DELETE"}]}}})
+    assert (status, len(server.hits)) == (("pass", 1) if sent else ("not_run", 0))
+
+
+@pytest.mark.parametrize("name", ["X-Request-Id", "X-Api-Version", "Accept-Language", "X-Tenant", "If-Match"])
+def test_ordinary_headers_are_sent(project_root, server, name):
+    status, _, _ = _provider(project_root, server, {"/o": {"get": {
+        "responses": _ok(), "parameters": [{"name": name, "in": "header", "required": True,
+                                            "example": "1"}]}}})
+    assert status == "pass" and server.hits[0][1][name] == "1"
 
 
 def test_optional_security_is_called(project_root, server):

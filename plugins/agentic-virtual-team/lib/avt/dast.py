@@ -377,14 +377,18 @@ def _cleaned(data, hide) -> str:
     return text.encode("utf-8", "replace").decode("utf-8")  # un surrogato isolato non si scrive
 
 
-def _oversized(folder: Path, hide) -> str | None:
-    """Il testo ripulito di un rapporto troppo grande per essere analizzato, se si riesce."""
+def _oversized(folder: Path, hide) -> tuple[str | None, list[str]]:
+    """Il testo ripulito di un rapporto troppo grande per essere analizzato e i suoi siti, se si
+    riesce."""
     try:
         with open(folder / _REPORT, "rb") as handle:
             raw = handle.read(MAX_KEPT_BYTES + 1)
-        return _cleaned(json.loads(raw), hide) if len(raw) <= MAX_KEPT_BYTES else None
-    except (OSError, ValueError, RecursionError, MemoryError):
-        return None
+        if len(raw) > MAX_KEPT_BYTES:
+            return None, []
+        data = json.loads(raw)
+        return _cleaned(data, hide), [str(site["@name"]) for site in data["site"]]
+    except (OSError, ValueError, LookupError, TypeError, RecursionError, MemoryError):
+        return None, []
 
 
 def _production_seen(project: dict, sites: list[str]) -> bool:
@@ -396,10 +400,28 @@ def _production_seen(project: dict, sites: list[str]) -> bool:
 
 def _credential_seen(url: str, sites: list[str]) -> bool:
     """ZAP confronta `ZAP_AUTH_HEADER_SITE` per "contiene": un altro host il cui nome comprende
-    quello del bersaglio ha ricevuto la credenziale."""
-    target = _read_endpoint(url)[0]
-    seen = filter(None, (_read_endpoint(s)[0] for s in set(sites)))
-    return any(site[1] != target[1] and target[1] in site[1] for site in seen)
+    quello del bersaglio ha ricevuto la credenziale. Un nome non leggibile vale se lo contiene."""
+    target = _read_endpoint(url)[0][1]
+    for site in set(sites):
+        endpoint = _read_endpoint(site)[0]
+        host = site.lower() if endpoint is None else endpoint[1]
+        if host != target and target in host:
+            return True
+    return False
+
+
+def _wrong_hosts(project: dict, url: str, secret: str | None, sites: list[str]) -> list[Detail]:
+    """Gli host raggiunti che rendono la scansione un incidente."""
+    found = []
+    if secret is not None and _credential_seen(url, sites):
+        found.append(Detail("CREDENTIAL_EXPOSED", "error", "ZAP ha contattato un altro host il cui "
+                            "nome contiene quello del bersaglio e gli ha mandato la credenziale "
+                            "di --auth: revocala e avvisa il responsabile"))
+    if _production_seen(project, sites):
+        found.append(Detail("PRODUCTION_TARGET", "error", "Durante la scansione ZAP ha raggiunto "
+                            "la produzione, di solito per un reindirizzamento: ferma le "
+                            "scansioni e avvisa il responsabile"))
+    return found
 
 
 def _judge(run: tools.ToolRun, folder: Path, url: str, project: dict, secret: str | None,
@@ -422,9 +444,11 @@ def _judge(run: tools.ToolRun, folder: Path, url: str, project: dict, secret: st
                                    errors="strict")
         sites, alerts, notes = parse_report(text, secret is not None)
     except AvtError as exc:
-        kept = _oversized(folder, hide) if exc.code == "INPUT_TOO_LARGE" else None
+        kept, sites = _oversized(folder, hide) if exc.code == "INPUT_TOO_LARGE" else (None, [])
+        wrong = _wrong_hosts(project, url, secret, sites)
         where = f". Conservato ma non analizzato: {shown}" if kept is not None else ""
-        return "error", _failed(f"{name} uscito con {run.returncode}: {exc.message}{where}"), kept
+        failed = _failed(f"{name} uscito con {run.returncode}: {exc.message}{where}")
+        return "fail" if wrong else "error", wrong + failed, kept
     status, details = outcome(_merge(alerts), shown)
     if run.returncode == 1 and status == "pass":
         status = "fail"
@@ -435,16 +459,9 @@ def _judge(run: tools.ToolRun, folder: Path, url: str, project: dict, secret: st
     if any(d.code == "SCAN_FAILED" for d in notes):  # gli avvisi trovati restano nell'elenco
         status = "error"
     details = notes + details
-    if _production_seen(project, sites):
-        status = "fail"
-        details.insert(0, Detail("PRODUCTION_TARGET", "error", "Durante la scansione ZAP ha raggiunto "
-                                 "la produzione, di solito per un reindirizzamento: ferma le "
-                                 "scansioni e avvisa il responsabile"))
-    if secret is not None and _credential_seen(url, sites):
-        status = "fail"
-        details.insert(0, Detail("CREDENTIAL_EXPOSED", "error", "ZAP ha contattato un altro host il cui "
-                                 "nome contiene quello del bersaglio e gli ha mandato la credenziale "
-                                 "di --auth: revocala e avvisa il responsabile"))
+    wrong = _wrong_hosts(project, url, secret, sites)
+    if wrong:
+        status, details = "fail", wrong + details
     return status, details, _cleaned(json.loads(text), hide)
 
 
@@ -480,4 +497,8 @@ def zap_run(root: Path, url: str, mode: str, auth: str | None, approval: str | N
         if auth is not None:
             details.append(Detail("AUTH_NOT_VERIFIED", "warning", "Il rapporto non dice se l'accesso è "
                                   "riuscito: controlla che contenga pagine riservate"))
+    elif auth is not None and not run.missing:
+        details.append(Detail("AUTH_NOT_VERIFIED", "warning", "Non si sa quali host ha contattato ZAP "
+                              "con la credenziale di --auth: se possono esserci reindirizzamenti "
+                              "verso altri siti, revocala"))
     return status, extra, cap_details(details)

@@ -498,6 +498,7 @@ def test_position_keeps_the_path_without_private_parts(project_root, monkeypatch
 @pytest.mark.parametrize("site,auth,exposed", [
     ("https://staging.example.test.evil.it", True, True), ("http://xstaging.example.test:8080", True, True),
     ("https://STAGING.example.test.evil.it", True, True),
+    ("https://staging.example.test.évil.it", True, True), ("staging.example.test.evil.it", True, True),
     ("https://staging.example.test.evil.it", False, False), ("https://cdn.example.test", True, False),
     ("http://staging.example.test:8080", True, False)])
 def test_credential_sent_to_a_similar_host(project_root, monkeypatch, site, auth, exposed):
@@ -511,6 +512,28 @@ def test_credential_sent_to_a_similar_host(project_root, monkeypatch, site, auth
     status, _, details = _run(project_root, auth=file)
     assert ("CREDENTIAL_EXPOSED" in _codes(details)) is exposed
     assert status == ("fail" if exposed else "pass")
+
+
+def test_hosts_are_checked_in_a_report_too_large_to_analyse(project_root, monkeypatch):
+    _config(project_root)
+    monkeypatch.setenv("DAST_ACCOUNT", "Bearer SEGRETO9")
+    auth = _auth(project_root, "value_env: DAST_ACCOUNT\n")
+    for site, code in ((URL + ".evil.it", "CREDENTIAL_EXPOSED"), (PROD, "PRODUCTION_TARGET")):
+        report = _report(_alert(otherinfo="x" * 6_000_000))
+        report["site"].append({"@name": site, "alerts": []})
+        Zap(monkeypatch, report)
+        status, _, details = _run(project_root, auth=auth)
+        assert status == "fail" and _codes(details)[:2] == [code, "SCAN_FAILED"]
+
+
+@pytest.mark.parametrize("report,run", [(None, {"timed_out": True}), (None, {"returncode": 3}), ("{", {})])
+def test_unknown_hosts_are_declared_with_a_credential(project_root, monkeypatch, report, run):
+    _config(project_root)
+    monkeypatch.setenv("DAST_ACCOUNT", "Bearer SEGRETO9")
+    auth = _auth(project_root, "value_env: DAST_ACCOUNT\n")
+    Zap(monkeypatch, report, **run)
+    assert "AUTH_NOT_VERIFIED" in _codes(_run(project_root, auth=auth)[2])
+    assert "AUTH_NOT_VERIFIED" not in _codes(_run(project_root)[2])
 
 
 # ---------------------------------------------------------------- validita della scansione

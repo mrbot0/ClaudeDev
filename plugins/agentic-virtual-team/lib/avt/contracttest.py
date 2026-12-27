@@ -30,17 +30,19 @@ _PARAM = re.compile(r"\{([^{}]*)\}")
 # segmenti che un server puo risolvere altrove: `.`, `..`, `..;x`, una barra codificata
 _ELSEWHERE = re.compile(r"(?:^|/)(?:\.|%2e){1,2}(?:;[^/]*|%3b[^/]*)?(?:/|$)|%2f|%5c", re.IGNORECASE)
 _TOKEN = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+")
-# intestazioni che cambiano destinatario, inquadramento o identita della richiesta
-_RESERVED = {"host", "connection", "content-length", "transfer-encoding", "te", "trailer",
-             "upgrade", "expect", "authorization", "proxy-authorization", "cookie",
-             "accept-encoding", "x-http-method-override", "x-http-method", "x-method-override",
-             "x-original-url", "x-original-method", "x-rewrite-url", "forwarded", "x-real-ip"}
+# intestazioni che cambiano inquadramento o identita della richiesta
+_RESERVED = {"connection", "content-length", "transfer-encoding", "te", "trailer", "upgrade",
+             "expect", "authorization", "proxy-authorization", "cookie", "accept-encoding"}
+# una di queste parole nel nome: l'intestazione puo cambiare metodo, indirizzo o provenienza
+_REDIRECTING = {"override", "method", "host", "url", "uri", "path", "original", "rewrite", "forward",
+                "forwarded", "remote", "ip", "proto", "scheme", "server"}
+_METHOD_QUERY = re.compile(r"[_$]method|.*method[_-]?override", re.IGNORECASE)
 
 
 def _is_reserved(header: str) -> bool:
     """Alcuni server leggono `_` come `-`."""
     header = header.lower().replace("_", "-")
-    return header in _RESERVED or header.startswith("x-forwarded-")
+    return header in _RESERVED or not _REDIRECTING.isdisjoint(header.split("-"))
 
 
 def check_version(doc: dict) -> None:
@@ -280,6 +282,8 @@ def _request(doc: dict, path: str, item: dict, op: dict) -> tuple[str, dict[str,
         if "content" in param or default is None or param.get("style", default) != default:
             raise _NotCallable(f"il parametro {name} ha una forma non gestita")
         if place == "query":
+            if _METHOD_QUERY.fullmatch(param["name"]):
+                raise _NotCallable(f"il parametro {name} puo cambiare il metodo della richiesta")
             many = isinstance(value, list) and param.get("explode", True) is True
             query += [f"{_quoted(param['name'], name)}={_quoted(_text(v, name), name)}"
                       for v in (value if many else [value])]
