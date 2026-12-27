@@ -18,5 +18,6 @@ Quando l'utente digita `/agentic-virtual-team:release` per rilasciare una versio
 3. Note del comando:
 - La richiesta di questo comando **non** è il sì alla produzione, nemmeno se dice "rilascia in produzione": serve la risposta alla domanda con la riga `deploy production:` preparata dalla checklist.
 - Senza un ambiente di produzione in `project.yaml` il flusso si ferma a staging, e lo dichiari.
+- `release.signer` (chi firma) e, per un'immagine, `release.platforms` in `project.yaml` servono dal primo rilascio in staging. Se mancano chiedi i valori all'utente prima di avviare gli agenti: non proporre tu un'identità trovata in una firma.
 - Nessuno script del plugin rilascia: servono la pipeline o il comando del progetto. Se non ci sono, dillo e fermati.
 - Se manca la configurazione del progetto, `orchestrate-flow` ti dice come inizializzarla.

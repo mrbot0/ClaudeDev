@@ -25,12 +25,19 @@ environments:
   staging: "https://staging.example.test"
   production: "https://app.example.com"
 """
+SIGNER = {"identity": "https://github.com/acme/app/.github/workflows/release.yml@refs/tags/v1.4.0",
+          "issuer": "https://token.actions.githubusercontent.com"}
+LINUX = "linux/amd64"
+RELEASE = f"""release:
+  platforms: [{LINUX}]
+  signer: {json.dumps(SIGNER)}
+"""
 
 
 @pytest.fixture
 def project(project_root):
     subprocess.run(["git", "init", "-q", str(project_root)], check=True)
-    (area_path(project_root, "config", create=True) / "project.yaml").write_text(CONFIG, encoding="utf-8")
+    (area_path(project_root, "config", create=True) / "project.yaml").write_text(CONFIG + RELEASE, encoding="utf-8")
     flow(project_root)
     return project_root
 
@@ -60,9 +67,13 @@ def code(call, *args, **kwargs):
     return err.value.code
 
 
-def outcomes(root, version="1.4.0", artifact=IMAGE, status="pass", names=tuple(releases.OUTCOMES)):
+def outcomes(root, version="1.4.0", artifact=IMAGE, status="pass", names=tuple(releases.OUTCOMES),
+             platforms=(LINUX,)):
     for name in names:
-        releases.write_outcome(root, name, TOOLS[name], version, artifact, status)
+        image = name in releases.PER_PLATFORM and "@sha256:" in artifact
+        for platform in platforms if image else [None]:
+            releases.write_outcome(root, name, TOOLS[name], version, artifact, status, platform=platform,
+                                   signer=SIGNER if name == "signature" else None)
 
 
 def codes(details):
@@ -88,7 +99,7 @@ def staged(root, version="1.4.0", artifacts=(IMAGE,), result="ok"):
         releases.finish(root, result, "staging")
 
 
-def settings(root, environments, extra=""):
+def settings(root, environments, extra=RELEASE):
     (area_path(root, "config", create=True) / "project.yaml").write_text(
         f"schema_version: 1\nenvironments: {environments}\n{extra}", encoding="utf-8")
 
@@ -96,13 +107,14 @@ def settings(root, environments, extra=""):
 # ---------------------------------------------------------------- esiti
 
 def test_outcome_round_trip(project):
-    path = releases.write_outcome(project, "sbom", "syft", "1.4.0", IMAGE, "pass")
-    assert path == project / f".team-memory/stato/rilascio/sbom/{'a' * 32}.json"
-    expected = {"tool": "syft", "version": "1.4.0", "artifact": IMAGE, "status": "pass",
+    path = releases.write_outcome(project, "signature", "cosign", "1.4.0", IMAGE, "pass")
+    assert path == project / f".team-memory/stato/rilascio/signature/{'a' * 32}.json"
+    expected = {"tool": "cosign", "version": "1.4.0", "artifact": IMAGE, "status": "pass",
                 "at": "2026-10-17T10:00:00+02:00", "digest": "a" * 64}
-    assert releases.read_outcome(project, "sbom") == releases.read_outcome(project, "sbom", IMAGE) == expected
-    assert releases.read_outcome(project, "signature") is None
-    assert releases.read_outcome(project, "sbom", WEB) is None
+    assert (releases.read_outcome(project, "signature") == releases.read_outcome(project, "signature", IMAGE)
+            == expected)
+    assert releases.read_outcome(project, "smoke") is None
+    assert releases.read_outcome(project, "signature", WEB) is None
 
 
 @pytest.mark.parametrize("name,tool,version,artifact,status", [
@@ -122,12 +134,12 @@ def test_outcome_refuses_bad_values(project, name, tool, version, artifact, stat
     '{"tool":"t","version":"1","artifact":"a","status":"pass","at":"2026-10-17T10:00:00Z","digest":"E"}'],
     ids=["vuoto", "aperto", "lista", "mappa", "annidato", "byte", "stato", "data", "impronta", "coda"])
 def test_corrupt_outcome_is_never_absent(project, text):
-    path = releases.write_outcome(project, "sbom", "syft", "1.4.0", IMAGE, "pass")
+    path = releases.write_outcome(project, "signature", "cosign", "1.4.0", IMAGE, "pass")
     path.write_bytes(text.replace('"D"', f'"{"a" * 64}"').replace(
         '"E"', f'"{"a" * 32 + "b" * 32}"').encode("utf-8", "surrogateescape"))
-    assert code(releases.read_outcome, project, "sbom", IMAGE) == "STATE_CORRUPT"
+    assert code(releases.read_outcome, project, "signature", IMAGE) == "STATE_CORRUPT"
     if '"E"' not in text:
-        assert code(releases.read_outcome, project, "sbom") == "STATE_CORRUPT"
+        assert code(releases.read_outcome, project, "signature") == "STATE_CORRUPT"
 
 
 def test_an_outcome_that_cannot_be_written(project, monkeypatch):
@@ -138,10 +150,10 @@ def test_an_outcome_that_cannot_be_written(project, monkeypatch):
     monkeypatch.setattr(releases, "atomic_write_text", full)
     for status in ("pass", "fail"):
         with pytest.raises(AvtError) as err:
-            releases.write_outcome(project, "sbom", "syft", "1.4.0", IMAGE, status)
+            releases.write_outcome(project, "signature", "cosign", "1.4.0", IMAGE, status)
         assert (err.value.code, err.value.status) == ("STATE_WRITE_FAILED", "error")
-        assert "stato/rilascio/sbom" in err.value.message
-    assert check(project, "staging") == ["SBOM_MISSING"]  # l'esito vecchio non resta valido
+        assert "stato/rilascio/signature" in err.value.message
+    assert check(project, "staging") == ["SIGNATURE_INVALID"]  # l'esito vecchio non resta valido
 
 
 def test_every_artifact_gets_its_outcome(project, monkeypatch):
@@ -176,9 +188,9 @@ def test_a_deep_project_folder(tmp_path):
 
 
 def test_huge_outcome(project):
-    path = releases.write_outcome(project, "sbom", "syft", "1.4.0", IMAGE, "pass")
+    path = releases.write_outcome(project, "signature", "cosign", "1.4.0", IMAGE, "pass")
     path.write_bytes(b" " * (6 * 1024 * 1024))
-    assert code(releases.read_outcome, project, "sbom") == "STATE_CORRUPT"
+    assert code(releases.read_outcome, project, "signature") == "STATE_CORRUPT"
 
 
 def test_a_link_in_the_state_folder_is_refused(project, tmp_path):
@@ -192,7 +204,7 @@ def test_a_link_in_the_state_folder_is_refused(project, tmp_path):
         done = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)], capture_output=True)
         if done.returncode:
             pytest.skip("collegamenti non disponibili")
-    assert code(releases.write_outcome, project, "sbom", "syft", "1.4.0", IMAGE, "pass") == "STATE_CORRUPT"
+    assert code(releases.write_outcome, project, "signature", "cosign", "1.4.0", IMAGE, "pass") == "STATE_CORRUPT"
     assert list(outside.iterdir()) == []
 
 
@@ -263,12 +275,12 @@ def test_the_closed_list_of_test_environments(project, name):
 
 def test_declared_non_production(project):
     envs = '{prodotto-demo: "https://d.example.test", production: "https://app.example.com"}'
-    settings(project, envs, "release: {non_production: [prodotto-demo]}\n")
+    settings(project, envs, RELEASE + "  non_production: [prodotto-demo]\n")
     outcomes(project)
     assert start(project, "prodotto-demo") == []
     # stesso host della produzione: la dichiarazione non basta
     settings(project, '{demo: "https://APP.example.com:443/x", production: "https://app.example.com"}',
-             "release: {non_production: [demo]}\n")
+             RELEASE + "  non_production: [demo]\n")
     assert "PROD_APPROVAL_MISSING" in start(project, "demo")
     for bad in ("release: {non_production: [production]}", "release: {non_production: [prod-eu]}",
                 "release: {non_production: demo}", "release: {non_production: [1]}", "release: demo"):
@@ -456,6 +468,7 @@ def test_register(project):
         "approval_line": releases.deploy_line("1.4.0", releases.release_digest(
             [{"digest": "a" * 64}, {"digest": "b" * 64}])),
         "production": True, "migrations": [], "result": "ok", "finished_at": "2026-10-17T10:00:00+02:00",
+        "ends": ["2026-10-17T10:00:00+02:00"],
         "artifacts": [{"artifact": WEB, "digest": "b" * 64}, {"artifact": IMAGE, "digest": "a" * 64}]}]
 
 
@@ -528,6 +541,147 @@ def test_a_name_of_environment_that_is_not_text(project):
         assert err.value.code == "CONFIG_INVALID" and "virgolette" in err.value.message
     settings(project, '{"1": "https://uno.example.test", production: "https://app.example.com"}')
     assert "ARGS_INVALID" not in check(project, "1")
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_an_open_release_in_a_renamed_environment(project, production):
+    old = "production" if production else "staging"
+    if production:
+        published(project, "1.4.0", result=None)
+    else:
+        staged(project, result=None)
+    settings(project, '{collaudo: "https://nuovo.example.test", prod: "https://altro.example.com"}')
+    details = releases.checklist(project, "collaudo", "1.4.0", [IMAGE])[0]
+    assert codes(details) == ["RELEASE_OPEN"] and f"finish --env {old}" in details[0].message
+    assert releases.finish(project, "failed", old)["env"] == old
+    assert start(project, "collaudo") == []
+
+
+# ---------------------------------------------------------------- piattaforme, firmatario, salute
+ARM = "linux/arm64"
+TWO = RELEASE.replace(LINUX, f"{LINUX}, {ARM}")
+ENVS = '{staging: "https://s.example.test", production: "https://app.example.com"}'
+
+
+@pytest.mark.parametrize("name", ["sbom", "sbom-scan"])
+def test_every_platform_has_its_outcome(project, name):
+    settings(project, ENVS, TWO)
+    outcomes(project)
+    details = releases.checklist(project, "staging", "1.4.0", [IMAGE])[0]
+    assert codes(details) == ["SBOM_MISSING", "SBOM_SCAN_MISSING"] and all(ARM in d.message for d in details)
+    outcomes(project, platforms=[ARM])
+    assert check(project, "staging") == []
+    # il `pass` scritto dopo per una piattaforma non copre il `fail` dell'altra
+    outcomes(project, status="fail", names=[name], platforms=[ARM])
+    outcomes(project, names=[name], platforms=[LINUX])
+    assert start(project, "staging") == [releases.OUTCOMES[name][1]]
+
+
+def test_an_image_wants_the_declared_platforms(project):
+    outcomes(project)
+    settings(project, ENVS, RELEASE.replace(f"  platforms: [{LINUX}]\n", ""))
+    details = releases.checklist(project, "staging", "1.4.0", [IMAGE])[0]
+    assert codes(details) == ["PLATFORMS_NOT_DECLARED"] and "release.platforms" in details[0].message
+    (project / "app.tgz").write_bytes(b"x")  # un file non ha piattaforme
+    outcomes(project, artifact="app.tgz")
+    assert check(project, "staging", artifacts=["app.tgz"]) == []
+    assert check(project, "staging", artifacts=["app.tgz", IMAGE]) == ["PLATFORMS_NOT_DECLARED"]
+
+
+@pytest.mark.parametrize("value", ["[]", "linux/amd64", "[linux]", "[LINUX/amd64]", "[1]", "{a: b}", "['linux/a-b']",
+                                   '[linux/amd64, ""]'])
+def test_malformed_platforms(project, value):
+    settings(project, ENVS, RELEASE.replace(f"[{LINUX}]", value))
+    assert code(check, project, "staging") == "CONFIG_INVALID"
+
+
+def test_an_image_outcome_says_its_platform(project):
+    for name in releases.PER_PLATFORM:
+        assert code(releases.write_outcome, project, name, TOOLS[name], "1.4.0", IMAGE, "pass") == "ARGS_INVALID"
+        path = releases.write_outcome(project, name, TOOLS[name], "1.4.0", IMAGE, "pass", platform="linux/arm/v7")
+        assert path.name == f"{'a' * 19}-linux-arm-v7.json"  # 32 caratteri in tutto: il percorso non si allunga
+        found = releases.read_outcome(project, name, IMAGE, "linux/arm/v7")
+        assert found["platform"] == "linux/arm/v7" and found == releases.read_outcome(project, name)
+        path.rename(path.with_name(f"{'a' * 20}-linux-amd64.json"))  # un file rinominato non cambia piattaforma
+        assert code(releases.read_outcome, project, name, IMAGE, LINUX) == "STATE_CORRUPT"
+
+
+@pytest.mark.parametrize("change", [{"identity": SIGNER["identity"] + "-rc"}, {"issuer": "https://altro.example"}])
+def test_the_signer_is_the_declared_one(project, change):
+    outcomes(project)
+    extra = releases.checklist(project, "staging", "1.4.0", [IMAGE])[1]
+    assert extra["signer"] == SIGNER and extra["checks"]["signature"] == "pass"
+    settings(project, ENVS, RELEASE.replace(json.dumps(SIGNER), json.dumps({**SIGNER, **change})))
+    details = releases.checklist(project, "staging", "1.4.0", [IMAGE])[0]
+    assert codes(details) == start(project, "staging") == ["SIGNATURE_INVALID"]
+    assert "release.signer" in details[0].message
+
+
+def test_an_outcome_without_its_signer(project):
+    outcomes(project)
+    releases.write_outcome(project, "signature", "cosign", "1.4.0", IMAGE, "pass")
+    assert check(project, "staging") == ["SIGNATURE_INVALID"]
+
+
+def test_the_signer_must_be_declared(project):
+    outcomes(project)
+    settings(project, ENVS, f"release: {{platforms: [{LINUX}]}}\n")
+    details, extra = releases.checklist(project, "staging", "1.4.0", [IMAGE])
+    assert codes(details) == ["SIGNER_NOT_DECLARED"] and extra["signer"] is None
+    assert "release.signer" in details[0].message
+
+
+@pytest.mark.parametrize("value", ["acme", "{}", "[]", "{identity: a}", '{identity: "", issuer: b}',
+                                   "{identity: 1, issuer: b}", "{identity: a, issuer: b, altro: c}"])
+def test_malformed_signer(project, value):
+    settings(project, ENVS, f"release: {{platforms: [{LINUX}], signer: {value}}}\n")
+    assert code(check, project, "staging") == "CONFIG_INVALID"
+
+
+def test_the_smoke_test_is_of_the_last_release_in_staging(project, monkeypatch):
+    def at(clock_time):
+        monkeypatch.setenv("AVT_NOW", f"2026-10-17T{clock_time}+02:00")
+    at("11:00:00")
+    staged(project)
+    apr = ask(project, YES)
+    assert check(project, approval=apr) == []
+    releases.finish(project, "rolled-back", "staging")
+    at("12:00:00")
+    assert start(project, "staging") == []
+    at("12:05:00")
+    releases.finish(project, "ok")
+    for moment in ("12:00:00", "12:04:59"):  # prima della fine: provava ciò che c'era prima
+        at(moment)
+        outcomes(project, names=["smoke"])
+        at("12:10:00")
+        assert check(project, approval=apr) == start(project, approval=apr) == ["SMOKE_FAILED"], moment
+    at("12:05:00")
+    outcomes(project, names=["smoke"])
+    at("12:10:00")
+    assert check(project, approval=apr) == []  # e la prova del ritorno indietro, più vecchia, resta valida
+    at("13:00:00")
+    assert start(project, "staging") == []  # rilasciata un'altra volta: conta l'ultima
+    releases.finish(project, "ok")
+    assert check(project, approval=apr) == ["SMOKE_FAILED"]
+
+
+def test_open_releases(project):
+    assert releases.open_releases(project) == []  # nessun registro
+    staged(project)
+    assert releases.open_releases(project) == []
+    assert start(project, approval=ask(project, YES)) == []
+    assert start(project, "staging") == []
+    settings(project, '{collaudo: "https://nuovo.example.test"}')  # nomi non più dichiarati
+    before = (project / releases.LOG).read_bytes()
+    at = "2026-10-17T10:00:00+02:00"
+    assert releases.open_releases(project) == [
+        {"env": "production", "version": "1.4.0", "at": at, "production": True},
+        {"env": "staging", "version": "1.4.0", "at": at, "production": False}]
+    releases.finish(project, "failed", "staging")
+    assert [r["env"] for r in releases.open_releases(project)] == ["production"]
+    assert (project / releases.LOG).read_bytes().startswith(before)
+    (project / releases.LOG).write_text("{", encoding="utf-8")
+    assert code(releases.open_releases, project) == "STATE_CORRUPT"
 
 
 def test_one_release_at_a_time_on_the_same_service(project):
@@ -679,6 +833,27 @@ def with_migration(root, apr):
     """L'esito del piano di rollback, che dichiara il sì alla migrazione."""
     releases.write_outcomes(root, "rollback", "1.4.0", releases.identify(root, [IMAGE]), "pass",
                             [{"approval": apr, "line": MIGRATION}])
+    outcomes(root, artifact="copia-1", names=[releases.RESTORE])
+
+
+@pytest.mark.parametrize("version,tool,status", [
+    ("1.4.0", "restore-drill", "fail"), ("1.4.0", "restore-drill", "not_run"),
+    ("1.3.0", "restore-drill", "pass"), ("1.4.0", "altro", "pass")])
+def test_the_gate_looks_again_at_the_backup(project, version, tool, status):
+    staged(project)
+    with_migration(project, ask(project, "Migro?\n" + MIGRATION))
+    apr = ask(project, YES)
+    assert check(project, approval=apr) == []
+    releases.write_outcome(project, releases.RESTORE, tool, version, "copia-1", status)
+    assert check(project, approval=apr) == start(project, approval=apr) == ["BACKUP_NOT_VERIFIED"]
+
+
+def test_a_backup_never_tried(project):
+    staged(project)
+    with_migration(project, ask(project, "Migro?\n" + MIGRATION))
+    for path in (project / ".team-memory/stato/rilascio/restore-drill").iterdir():
+        path.unlink()
+    assert check(project, approval=ask(project, YES)) == ["BACKUP_NOT_VERIFIED"]
 
 
 def test_the_gate_asks_again_for_the_migration(project):
@@ -714,7 +889,8 @@ def test_a_migration_refused_after_the_plan(project, answer):
     ("1.4.0", "error", ["SBOM_SCAN_FAILED"]), ("1.4.0", "pass", [])])
 def test_vulnerability_scan_is_required(project, env, version, status, expected):
     staged(project)
-    path = releases.write_outcome(project, "sbom-scan", "osv-scanner", version or "1", IMAGE, status)
+    path = releases.write_outcome(project, "sbom-scan", "osv-scanner", version or "1", IMAGE, status,
+                                  platform=LINUX)
     if version is None:
         path.unlink()
     apr = ask(project, YES) if env == "production" else None
@@ -725,7 +901,7 @@ def test_an_outcome_is_worth_only_with_its_tool(project):
     outcomes(project)
     folder = project / ".team-memory/stato/rilascio"
     copied = folder / f"signature/{'a' * 32}.json"
-    copied.write_bytes((folder / f"sbom/{'a' * 32}.json").read_bytes())
+    copied.write_bytes((folder / f"smoke/{'a' * 32}.json").read_bytes())
     assert check(project, "staging") == ["SIGNATURE_INVALID"]
 
 

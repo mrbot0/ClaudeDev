@@ -135,11 +135,10 @@ def _local(moment: datetime) -> datetime:
 
 def _in_staging(root: Path, version: str, items: list[dict], day: date, moment: datetime | None) -> str | None:
     """Perché la prova non è di questi artefatti: la stessa versione può essere stata ricostruita. Senza
-    `items` valgono gli ultimi arrivati in staging; se il registro non conosce la versione tace, e a
-    fermare il rilascio è il cancello."""
+    `items` valgono gli ultimi arrivati in staging. Una versione mai avviata in staging non è provata."""
     known = [(_local(at), found) for at, found in releases.starts(root, releases.STAGING, version)]
     if not known:
-        return None
+        return f"il registro non ha avvii della {version} in `{releases.STAGING}`: rilasciala con release-record.py"
     wanted = releases.digests(items) if items else known[-1][1]
     if all(found != wanted for _, found in known):
         return f"in staging {version} è stata rilasciata solo con altri artefatti"
@@ -199,14 +198,9 @@ def _migration(root: Path, doc: Document, row: Row, version: str, single: bool,
         doc.bad(row.line, f"«{MIGRATIONS}»: Reversibile deve essere sì o no")
         return
     try:
-        backup = releases.read_outcome(root, releases.RESTORE)
+        releases.require_backup(root, version)
     except AvtError as exc:
-        doc.error(exc.code, row.line, exc.message)
-        backup = None
-    if (backup is None or backup["version"] != version or backup["status"] != "pass"
-            or backup["tool"] != releases.TOOLS[releases.RESTORE]):
-        doc.error("BACKUP_NOT_VERIFIED", row.line, f"{clip(name)} è irreversibile: serve la prova di "
-                  f"ripristino del backup (`{releases.RESTORE}`) riuscita per la versione {version}")
+        doc.error(exc.code, row.line, f"{clip(name)} è irreversibile: {exc.message}")
     line = migration_line(name, version)
     try:
         if is_empty(row["Approvazione"]):

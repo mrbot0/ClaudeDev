@@ -52,7 +52,8 @@ Segui la skill `deployment-strategy`. Per checklist e registro carica `agentic-v
 | Primo rilascio in assoluto | `Versione precedente: nessuna`. In staging provi a spegnere il servizio o a togliergli il traffico; nessun canary, solo salute e misure. |
 | Anche il ritorno indietro fallisce | Fermati, registra `failed`, `BLOCKED` con lo stato esatto dell'ambiente: serve `IncidentResponse`. |
 | L'`APR` è di un'altra versione o di altri artefatti, già usata, annullata o senza riga | Nessun rilascio: chiedi un'approvazione nuova "tramite il manager". |
-| La sessione si è interrotta durante un rilascio | Accerta quale versione è in uso prima di ogni comando, poi chiudi il registro. |
+| La sessione si è interrotta durante un rilascio | Accerta quale versione è in uso prima di ogni comando, poi chiudi il registro con `finish`, senza un nuovo `start`. |
+| `BASELINE_NOT_VERIFIED` dal canary | Il registro non sa che cosa c'era in produzione: accerta la versione in uso prima di aumentare il traffico. |
 | Il comando di rilascio chiede credenziali | Le prende dal deposito dei segreti del progetto. Non chiederle e non scriverle. |
 
 ## Output

@@ -4,7 +4,8 @@
   chi lo esegue con `write_outcome`. Nel nome del file c'è l'inizio dell'impronta (con tutte le cifre
   Windows supera i 260 caratteri), dentro c'è intera e deve coincidere. I nomi che la checklist conosce
   sono in `OUTCOMES`; `restore-drill` prova il backup. Un artefatto è il suo sha256:
-  percorso, nome e data non contano.
+  percorso, nome e data non contano. Per un'immagine gli esiti di `PER_PLATFORM` sono uno per piattaforma,
+  che sta anche nel nome del file: la stessa impronta contiene immagini diverse.
 - `stato/rilasci.jsonl`: una riga per l'avvio e una per la fine di ogni rilascio.
 
 Il cancello è uno, `_gate`: `checklist` ne è l'anteprima, `start` lo ripete sotto il blocco del registro
@@ -37,6 +38,7 @@ RESTORE = "restore-drill"
 TOOLS = {"sbom": "syft", "sbom-scan": "osv-scanner", "signature": "cosign", "smoke": "health-check",
          "rollback": "rollback-plan-check", RESTORE: "restore-drill"}
 STAGING = "staging"  # l'ambiente delle prove di un rilascio
+PER_PLATFORM = ("sbom", "sbom-scan")  # per un'immagine valgono per la sola piattaforma esaminata
 BEFORE_STAGING = ("sbom", "sbom-scan", "signature")  # test di fumo e prova del rollback si fanno in staging
 RESULTS = ("ok", "failed", "rolled-back")
 LOG = ".team-memory/stato/rilasci.jsonl"
@@ -47,6 +49,7 @@ UNKNOWN_VERSION = "sconosciuta"  # versione di un controllo che non ha potuto le
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 _VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+_-]{0,99}")
 _IMAGE = re.compile(r"[a-z0-9][a-z0-9._/:-]{0,300}@sha256:([0-9a-f]{64})")  # come `sbom._IMAGE`
+PLATFORM = re.compile(r"[a-z0-9]{1,20}/[a-z0-9_]{1,20}(?:/[a-z0-9]{1,10})?")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _MAX_ARTIFACT_CHARS = 500
 # i soli nomi che dicono "non è la produzione": da soli o seguiti da qualcosa che non è una lettera
@@ -137,8 +140,19 @@ def _folder(name: str) -> str:
     return f".team-memory/stato/rilascio/{name}"
 
 
-def _outcome_rel(name: str, digest: str) -> str:
-    return f"{_folder(name)}/{digest[:FILE_DIGITS]}.json"
+def platform_slug(platform: str | None) -> str:
+    """La piattaforma in un nome di file: senza `-` nelle sue parti, due piattaforme non si confondono."""
+    return "-" + platform.replace("/", "-") if platform else ""
+
+
+def _stem(digest: str, platform: str | None) -> str:
+    """Con la piattaforma si accorcia l'impronta, che dentro è intera: il percorso non deve allungarsi."""
+    slug = platform_slug(platform)
+    return digest[:max(16, FILE_DIGITS - len(slug))] + slug
+
+
+def _outcome_rel(name: str, digest: str, platform: str | None = None) -> str:
+    return f"{_folder(name)}/{_stem(digest, platform)}.json"
 
 
 def _named(root: Path, name: str, artifact: str, status: str) -> dict[str, str]:
@@ -153,15 +167,20 @@ def _named(root: Path, name: str, artifact: str, status: str) -> dict[str, str]:
     return {"artifact": artifact, "digest": hashlib.sha256(str(artifact).encode("utf-8")).hexdigest()}
 
 
-def write_outcome(root: Path, name: str, tool: str, version: str, artifact: str,
-                  status: Status | str) -> Path:
+def write_outcome(root: Path, name: str, tool: str, version: str, artifact: str, status: Status | str,
+                  platform: str | None = None, signer: dict[str, str] | None = None) -> Path:
     """Registra l'esito di `tool` per `artifact` alla `version`, al posto del precedente. Si scrive
-    anche un esito negativo o `not_run`: altrimenti resterebbe valido quello vecchio."""
-    return _write_outcome(root, name, tool, version, artifact, status, [])
+    anche un esito negativo o `not_run`: altrimenti resterebbe valido quello vecchio. `platform` serve
+    per gli esiti `PER_PLATFORM` di un'immagine, `signer` è l'identità verificata in una firma."""
+    wanted = name in PER_PLATFORM and isinstance(artifact, str) and is_image(artifact)
+    if wanted != (platform is not None) or wanted and not PLATFORM.fullmatch(platform):
+        raise AvtError("ARGS_INVALID", f"esito {clip(name)}: la piattaforma serve per un'immagine, e solo per quella")
+    return _write_outcome(root, name, tool, version, artifact, status,
+                          {"platform": platform, "signer": signer})
 
 
 def _write_outcome(root: Path, name: str, tool: str, version: str, artifact: str, status: Status | str,
-                   needs: list[dict]) -> Path:
+                   more: dict) -> Path:
     try:
         value = Status(status).value
     except ValueError:
@@ -175,9 +194,8 @@ def _write_outcome(root: Path, name: str, tool: str, version: str, artifact: str
     found = _named(root, name, artifact, value)
     data = {"tool": tool, "version": version, "artifact": found["artifact"], "status": value,
             "at": clock.iso(clock.now()), "digest": found["digest"]}
-    if needs:
-        data["needs"] = needs
-    rel = _outcome_rel(name, found["digest"])
+    data.update({key: value for key, value in more.items() if value})
+    rel = _outcome_rel(name, found["digest"], data.get("platform"))
     _read_state(root, rel)  # un collegamento in un segmento del percorso si rifiuta prima di scrivere
     try:
         atomic_write_text(root / rel, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
@@ -200,11 +218,16 @@ def write_outcomes(root: Path, name: str, version: str, items: list[dict], statu
         try:
             same = _named(Path(root), name, item["artifact"], "error")["digest"] == item["digest"]
             _write_outcome(root, name, TOOLS[name], version, item["artifact"], status if same else "error",
-                           needs or [])
+                           {"needs": needs})
         except AvtError as exc:
             failed = exc
     if failed:
         raise failed
+
+
+def _is_signer(value) -> bool:
+    return (isinstance(value, dict) and set(value) == {"identity", "issuer"}
+            and all(isinstance(v, str) and v.strip() for v in value.values()))
 
 
 def _load_outcome(root: Path, rel: str, digest: str | None = None) -> dict | None:
@@ -219,7 +242,12 @@ def _load_outcome(root: Path, rel: str, digest: str | None = None) -> dict | Non
         raise _corrupt(rel, f"servono {', '.join(OUTCOME_KEYS)}")
     if data["status"] not in [s.value for s in Status]:
         raise _corrupt(rel, "stato sconosciuto")
-    if data["digest"][:FILE_DIGITS] != Path(rel).stem or digest is not None and data["digest"] != digest:
+    platform, signed = data.get("platform"), data.get("signer")
+    if platform is not None and not (isinstance(platform, str) and PLATFORM.fullmatch(platform)):
+        raise _corrupt(rel, "piattaforma non valida")
+    if signed is not None and not _is_signer(signed):
+        raise _corrupt(rel, "firmatario non valido")
+    if _stem(data["digest"], platform) != Path(rel).stem or digest is not None and data["digest"] != digest:
         raise _corrupt(rel, "è l'esito di un altro artefatto")
     try:
         clock.parse_iso(data["at"])
@@ -230,17 +258,18 @@ def _load_outcome(root: Path, rel: str, digest: str | None = None) -> dict | Non
             isinstance(n, dict) and set(n) == {"approval", "line"} and all(isinstance(v, str) for v in n.values())
             for n in needs):
         raise _corrupt(rel, "sì richiesti non validi")
-    return {**{key: data[key] for key in OUTCOME_KEYS}, **({"needs": needs} if needs else {})}
+    more = {"needs": needs, "platform": platform, "signer": signed}
+    return {**{key: data[key] for key in OUTCOME_KEYS}, **{k: v for k, v in more.items() if v}}
 
 
-def read_outcome(root: Path, name: str, artifact: str | None = None) -> dict | None:
-    """L'ultimo esito registrato con quel nome per `artifact`, o per qualunque artefatto se non è
-    indicato; None se manca. Un file malformato è `STATE_CORRUPT`, mai un esito assente. A parità di
+def read_outcome(root: Path, name: str, artifact: str | None = None, platform: str | None = None) -> dict | None:
+    """L'ultimo esito registrato con quel nome per `artifact` (e `platform`), o per qualunque artefatto se
+    non è indicato; None se manca. Un file malformato è `STATE_CORRUPT`, mai un esito assente. A parità di
     data vince quello negativo."""
     root, folder = Path(root), _folder(name)
     if artifact is not None:
         digest = _identify(root, artifact)["digest"]
-        return _load_outcome(root, _outcome_rel(name, digest), digest)
+        return _load_outcome(root, _outcome_rel(name, digest, platform), digest)
     base = root / folder
     names = sorted(p.name for p in base.glob("*.json")) if base.is_dir() else []
     found = [_load_outcome(root, f"{folder}/{file}") for file in names]
@@ -265,12 +294,54 @@ def _outcome_problem(name: str, outcome: dict | None, version: str) -> tuple[boo
     return None
 
 
-# ---------------------------------------------------------------- ambienti
+def require_backup(root: Path, version: str) -> None:
+    """Una migrazione irreversibile vuole la prova di ripristino del backup: l'ultima registrata, di
+    qualunque backup, deve essere riuscita per `version`."""
+    problem = _outcome_problem(RESTORE, read_outcome(root, RESTORE), version)
+    if problem:
+        raise AvtError("BACKUP_NOT_VERIFIED", f"serve la prova di ripristino del backup (`{RESTORE}`) riuscita per "
+                       f"la versione {version}: {problem[1]}", status="fail")
+
+
+# ---------------------------------------------------------------- `release` in project.yaml
+
+def _declared(project: dict, key: str):
+    """La voce `key` di `release`, None se non c'è."""
+    section = project.get("release")
+    if section is None:
+        return None
+    if not isinstance(section, dict):
+        raise AvtError("CONFIG_INVALID", "release deve essere una mappa: platforms, signer, non_production")
+    return section.get(key)
+
+
+def is_image(artifact: str) -> bool:
+    return bool(_IMAGE.fullmatch(artifact))
+
+
+def platforms(project: dict) -> list[str] | None:
+    """`release.platforms`: le piattaforme che si rilasciano, None se non sono dichiarate."""
+    raw = _declared(project, "platforms")
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or not raw or not all(isinstance(p, str) and PLATFORM.fullmatch(p) for p in raw):
+        raise AvtError("CONFIG_INVALID", "release.platforms deve essere una lista non vuota di sistema/architettura in "
+                                         "minuscolo, per esempio [linux/amd64, linux/arm64]")
+    return list(dict.fromkeys(raw))
+
+
+def signer(project: dict, version: str) -> dict[str, str] | None:
+    """`release.signer`: chi deve aver firmato gli artefatti di `version`, None se non è dichiarato. Il solo
+    segnaposto è `{version}` nell'identità, che di solito contiene il tag."""
+    raw = _declared(project, "signer")
+    if raw is not None and not _is_signer(raw):
+        raise AvtError("CONFIG_INVALID", "release.signer deve essere {identity, issuer}: due testi non vuoti")
+    return raw and {**raw, "identity": raw["identity"].replace("{version}", version)}
+
 
 def _declared_tests(project: dict) -> list[str]:
     """`release.non_production`: gli ambienti di prova con un nome che non lo dice."""
-    section = project.get("release")
-    raw = section.get("non_production") if isinstance(section, dict) else section
+    raw = _declared(project, "non_production")
     if raw is None:
         return []
     if not isinstance(raw, list) or not all(isinstance(name, str) for name in raw):
@@ -350,9 +421,9 @@ def approval_line(project: dict, env: str, version: str, items: list[dict]) -> s
     return deploy_line(version, release_digest(items), env if several else None)
 
 
-def line_fits(line: str, env: str, version: str, items: list[dict]) -> bool:
-    """`line` è una delle due forme della riga per questo rilascio, con o senza l'ambiente."""
-    return line in [deploy_line(version, release_digest(items), name) for name in (None, env)]
+def line_forms(env: str, version: str, items: list[dict]) -> list[str]:
+    """Le due forme della riga per questo rilascio, senza e con l'ambiente."""
+    return [deploy_line(version, release_digest(items), name) for name in (None, env)]
 
 
 def _require_production_yes(root: Path, approval: str | None, line: str, log: list[dict]) -> None:
@@ -454,11 +525,12 @@ def _releases(log: list[dict]) -> list[dict]:
         if row["event"] == "start":
             item = {key: row[key] for key in ("env", "version", "production", "approval", "migrations",
                                               "artifacts", "at")}
-            item.update(approval_line=row.get("approval_line"), result=None, finished_at=None)
+            item.update(approval_line=row.get("approval_line"), result=None, finished_at=None, ends=[])
             out.append(item)
             last[row["env"]] = item
         elif row["env"] in last and (last[row["env"]]["result"] is None or _undoes(row, last[row["env"]])):
             last[row["env"]].update(result=row["result"], finished_at=row["at"])
+            last[row["env"]]["ends"].append(row["at"])
     return out
 
 
@@ -485,9 +557,16 @@ def _lock(root: Path):
 
 def releases(root: Path) -> list[dict] | None:
     """Tutti i rilasci registrati, in ordine: `{env, version, production, approval, approval_line,
-    artifacts, at, migrations, result, finished_at}`. None se il registro non c'è."""
+    artifacts, at, migrations, result, finished_at, ends}`; `ends` sono le ore della fine e di un
+    ritorno indietro successivo. None se il registro non c'è."""
     root = Path(root)
     return None if _read_state(root, LOG) is None else _releases(_read_log(root))
+
+
+def open_releases(root: Path) -> list[dict]:
+    """Gli avvii senza `finish`, anche di ambienti non più dichiarati: `{env, version, at, production}`."""
+    return [{key: item[key] for key in ("env", "version", "at", "production")}
+            for item in releases(root) or [] if item["result"] is None]
 
 
 def production_releases(root: Path) -> list[dict] | None:
@@ -521,6 +600,12 @@ def starts(root: Path, env: str, version: str) -> list[tuple[datetime, set[str]]
 
 # ---------------------------------------------------------------- il cancello
 
+SIGNER_HELP = ("dichiara in project.yaml chi deve firmare, `release.signer: {identity, issuer}`: senza, una firma "
+               "valida non dice di chi è")
+PLATFORMS_HELP = ("dichiara in project.yaml le piattaforme che rilasci, `release.platforms: [linux/amd64]`: ognuna "
+                  "contiene pacchetti diversi e vuole i suoi controlli")
+
+
 def digests(artifacts: list[dict]) -> set[str]:
     return {item["digest"] for item in artifacts}
 
@@ -538,6 +623,17 @@ def _staging_problem(log: list[dict], version: str, artifacts: list[dict]) -> st
     return None
 
 
+def _stale_smoke(log: list[dict], version: str, outcome: dict) -> str | None:
+    """Il controllo di salute guarda ciò che c'è in quel momento: vale solo dopo l'ultimo rilascio della
+    versione in staging."""
+    ended = [r["finished_at"] for r in _releases(log)
+             if (r["env"], r["version"], r["result"]) == (STAGING, version, "ok")]
+    if not ended or clock.parse_iso(outcome["at"]) >= clock.parse_iso(ended[-1]):
+        return None
+    return (f"il controllo è delle {outcome['at']}, prima della fine dell'ultimo rilascio in `{STAGING}` "
+            f"({ended[-1]}): ripeti health-check.py")
+
+
 def _gate(root: Path, env: str, version: str, items: list[dict], approval: str | None,
           log: list[dict]) -> tuple[list[Detail], dict]:
     """Tutto ciò che manca per rilasciare `version` in `env`. Non rifà i controlli: legge gli esiti."""
@@ -547,21 +643,43 @@ def _gate(root: Path, env: str, version: str, items: list[dict], approval: str |
         raise AvtError("ARGS_INVALID", "--approval vale solo per la produzione")
     details: list[Detail] = []
     checks: dict[str, str] = {}
+    declared, images = signer(project, version), any(is_image(item["artifact"]) for item in items)
+    wanted = platforms(project) if images else None
+    if images and wanted is None:
+        details.append(Detail("PLATFORMS_NOT_DECLARED", "error", PLATFORMS_HELP, "release.platforms"))
+    if declared is None:
+        details.append(Detail("SIGNER_NOT_DECLARED", "error", SIGNER_HELP, "release.signer"))
     migrations: dict[str, None] = {}  # insieme ordinato
 
     def verdict(name: str, found: list[Detail]) -> None:
-        checks[name] = "fail" if found else "pass"
+        checks[name] = "fail" if found or name == "signature" and declared is None or (
+            name in PER_PLATFORM and images and wanted is None) else "pass"
         details.extend(found)
     for name in OUTCOMES if production else BEFORE_STAGING:
         found, needs = [], {}
-        for item in items:
-            outcome = _load_outcome(root, _outcome_rel(name, item["digest"]), item["digest"])
+        each = [(item, platform) for item in items for platform in (
+            wanted or [] if name in PER_PLATFORM and is_image(item["artifact"]) else [None])]
+        for item, platform in each:
+            outcome = _load_outcome(root, _outcome_rel(name, item["digest"], platform), item["digest"])
             needs.update({(n["approval"], n["line"]): None for n in (outcome or {}).get("needs", [])})
             problem = _outcome_problem(name, outcome, version)
+            if name == "signature" and not problem and declared is not None and outcome.get("signer") != declared:
+                problem = True, "la firma verificata non è del firmatario dichiarato in release.signer"
+            stale = _stale_smoke(log, version, outcome) if name == "smoke" and not problem else None
+            if stale:
+                problem = False, stale
             if problem:
-                found.append(Detail(OUTCOMES[name][0 if problem[0] else 1], "error", f"{name}: {problem[1]}",
+                found.append(Detail(OUTCOMES[name][0 if problem[0] else 1], "error",
+                                    f"{name}{f' {platform}' if platform else ''}: {problem[1]}",
                                     clip(item["artifact"])))
-        for apr, line in needs:  # il piano può essere stato controllato prima di un ripensamento
+        if needs:  # sì e prova del backup sono di quando si è controllato il piano: si riguardano
+            try:
+                require_backup(root, version)
+            except AvtError as exc:
+                if exc.status != "fail":
+                    raise
+                found.append(Detail(exc.code, "error", exc.message, RESTORE))
+        for apr, line in needs:
             migrations[apr] = None
             try:
                 require_migration_yes(root, apr, line, log)
@@ -577,10 +695,11 @@ def _gate(root: Path, env: str, version: str, items: list[dict], approval: str |
     envs = project["environments"]
     details.extend(
         Detail("RELEASE_OPEN", "error", f"il rilascio di {clip(item['version'])} ({item['at']}) non è concluso: "
-               "registra prima `finish`", clip(name))
-        for name, item in _open(log).items() if name == env or name in envs and _same_service(project, name, env))
+               f"registra prima `finish --env {clip(name)}`", clip(name))
+        # un ambiente che non è più dichiarato può essere questo, con un altro nome
+        for name, item in _open(log).items() if name not in envs or _same_service(project, name, env))
     extra = {"env": env, "version": version, "production": production, "artifacts": items, "checks": checks,
-             "migrations": list(migrations)}
+             "migrations": list(migrations), "signer": declared, "platforms": wanted}
     if production:
         line = extra["approval_line"] = approval_line(project, env, version, items)
         try:

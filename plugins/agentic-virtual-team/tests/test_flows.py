@@ -378,6 +378,25 @@ def test_a_halt_always_blocks_a_new_run(project_root, cfg, run_script):
     assert code == 1 and out["details"][0]["code"] == "FLOW_HALTED"
 
 
+def test_an_open_release_needs_a_reason(project_root, cfg, run_script):
+    from avt import releases
+    run_script(SCRIPT, "feature", "--record")
+    log = project_root / releases.LOG
+    start = {"event": "start", "env": "production", "version": "1.4.0", "production": True, "approval": "APR-0001",
+             "approval_line": None, "migrations": [], "at": "2026-10-17T10:00:00+02:00",
+             "artifacts": [{"artifact": "dist/app.tar.gz", "digest": "a" * 64}]}
+    log.write_text(json.dumps(start) + "\n", encoding="utf-8")
+    code, out = _start(run_script)
+    assert code == 1 and out["details"][0]["code"] == "FLOW_OPEN"
+    assert "rilascio di 1.4.0 in production non concluso" in out["summary"]
+    log.write_text("{\n", encoding="utf-8")
+    assert "registro dei rilasci illeggibile (STATE_CORRUPT)" in _start(run_script)[1]["summary"]
+    end = {"event": "finish", "env": "production", "version": "1.4.0", "result": "ok",
+           "at": "2026-10-17T10:05:00+02:00"}
+    log.write_text(json.dumps(start) + "\n" + json.dumps(end) + "\n", encoding="utf-8")
+    assert _start(run_script)[0] == 0
+
+
 @pytest.mark.parametrize("case", ["queue", "rejected", "pending"])
 def test_open_work_needs_a_reason(project_root, cfg, run_script, tmp_path, case):
     from avt import scheduler

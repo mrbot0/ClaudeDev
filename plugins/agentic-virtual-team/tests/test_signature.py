@@ -9,6 +9,7 @@ WHO = "https://github.com/acme/app/.github/workflows/release.yml@refs/tags/v1.4.
 ISSUER = "https://token.actions.githubusercontent.com"
 ART, BUNDLE = "dist/app.tar.gz", "dist/app.tar.gz.sigstore.json"
 IMAGE = "ghcr.io/acme/app@sha256:" + "a" * 64
+SIGNED = f'schema_version: 1\nrelease: {{signer: {{identity: "{WHO}", issuer: "{ISSUER}"}}}}\n'
 OTHER = ("Error: none of the expected identities matched what was in the certificate, got subjects "
          "[https://github.com/mallory/x/.github/workflows/r.yml@refs/heads/main]")
 
@@ -17,7 +18,7 @@ OTHER = ("Error: none of the expected identities matched what was in the certifi
 def project(project_root):
     folder = project_root / ".team-memory/config"
     folder.mkdir(parents=True)
-    (folder / "project.yaml").write_text("schema_version: 1\n", encoding="utf-8")
+    (folder / "project.yaml").write_text(SIGNED, encoding="utf-8")
     (project_root / "dist").mkdir()
     for name in (ART, BUNDLE):
         (project_root / name).write_text("x", encoding="utf-8")
@@ -76,6 +77,44 @@ def test_refused_before_starting(project, monkeypatch, change):
     with pytest.raises(AvtError):
         verify(project, **change)
     assert fake.calls == []
+
+
+def declare(root, text):
+    (root / ".team-memory/config/project.yaml").write_text(f"schema_version: 1\n{text}\n", encoding="utf-8")
+
+
+def test_the_outcome_keeps_the_signer(project, monkeypatch):
+    FakeRunner(monkeypatch).set("cosign")
+    verify(project, version="1.4.0")
+    assert releases.read_outcome(project, "signature")["signer"] == {"identity": WHO, "issuer": ISSUER}
+
+
+@pytest.mark.parametrize("args,config,code", [
+    ({"identity": WHO.replace("acme", "mallory")}, None, "SIGNER_MISMATCH"),
+    ({"issuer": "https://accounts.google.com"}, None, "SIGNER_MISMATCH"),
+    ({}, "", "SIGNER_NOT_DECLARED"), ({}, "release: {platforms: [linux/amd64]}", "SIGNER_NOT_DECLARED"),
+    ({}, "release: {signer: acme}", "CONFIG_INVALID")])
+def test_only_the_declared_signer_is_recorded(project, monkeypatch, args, config, code):
+    fake = FakeRunner(monkeypatch).set("cosign")
+    if config is not None:
+        declare(project, config)
+    with pytest.raises(AvtError) as caught:
+        verify(project, version="1.4.0", **args)
+    assert caught.value.code == code and "release.signer" in caught.value.message
+    assert caught.value.status == ("error" if code == "CONFIG_INVALID" else "fail")
+    assert releases.read_outcome(project, "signature") is None and fake.calls == []
+    assert verify(project, **args)[0] == "pass"  # senza --version la verifica è libera
+    assert releases.read_outcome(project, "signature") is None
+
+
+def test_the_declared_identity_follows_the_version(project, monkeypatch):
+    FakeRunner(monkeypatch).set("cosign")
+    declare(project, SIGNED.split("\n")[1].replace("1.4.0", "{version}"))
+    assert verify(project, version="1.4.0")[0] == "pass"
+    assert releases.read_outcome(project, "signature")["signer"]["identity"] == WHO
+    with pytest.raises(AvtError) as caught:  # la firma della 1.4.0 non vale per la 1.5.0
+        verify(project, version="1.5.0")
+    assert caught.value.code == "SIGNER_MISMATCH"
 
 
 def test_trust_cannot_come_from_the_environment(project, monkeypatch):

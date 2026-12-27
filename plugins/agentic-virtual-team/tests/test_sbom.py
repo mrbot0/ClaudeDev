@@ -248,6 +248,63 @@ def test_outcome(project, monkeypatch):
     assert releases.read_outcome(project, "sbom")["status"] == "not_run"
 
 
+def made(root, monkeypatch, platform, *found, version="1.4.0"):
+    Fake(monkeypatch, bom(*found))
+    return sbom.generate(root, IMAGE, version=version, platform=platform)[2]["sbom"]
+
+
+def scanned(root, platform):
+    found = releases.read_outcome(root, "sbom-scan", IMAGE, platform)
+    return found and found["status"]
+
+
+def test_outcomes_of_an_image_are_for_each_platform(project, monkeypatch):
+    amd = made(project, monkeypatch, "linux/amd64", lib())
+    arm = made(project, monkeypatch, "linux/arm/v7", lib("beta"))
+    assert amd != arm and "-linux-amd64." in amd and "-linux-arm-v7." in arm
+    for platform in ("linux/amd64", "linux/arm/v7"):
+        assert releases.read_outcome(project, "sbom", IMAGE, platform)["status"] == "pass"
+    Fake(monkeypatch, returncode=1, stdout=osv(("beta", "GHSA-1", "9.8")), stderr=FOUND.format(1))
+    status, _, extra = sbom.scan(project, arm, IMAGE, "1.4.0")
+    assert (status, extra["platform"]) == ("fail", "linux/arm/v7")
+    Fake(monkeypatch, stdout='{"results": []}', stderr=FOUND.format(1))
+    assert sbom.scan(project, amd, IMAGE, "1.4.0")[0] == "pass"
+    assert (scanned(project, "linux/amd64"), scanned(project, "linux/arm/v7")) == ("pass", "fail")
+    # un SBOM che non si può generare toglie il buono della sua piattaforma, non delle altre
+    Fake(monkeypatch, missing=True, returncode=None)
+    sbom.generate(project, IMAGE, version="1.4.0", platform="linux/amd64")
+    assert releases.read_outcome(project, "sbom", IMAGE, "linux/amd64")["status"] == "not_run"
+    assert releases.read_outcome(project, "sbom", IMAGE, "linux/arm/v7")["status"] == "pass"
+
+
+def test_an_sbom_cannot_change_platform(project, monkeypatch):
+    """L'impronta accanto all'SBOM vale anche per la piattaforma: rinominare i due file non basta."""
+    amd = made(project, monkeypatch, "linux/amd64", lib())
+    arm = amd.replace("amd64", "arm64")
+    for suffix in ("", ".sha256"):
+        (project / (arm + suffix)).write_bytes((project / (amd + suffix)).read_bytes())
+    fake = Fake(monkeypatch, stdout='{"results": []}', stderr=FOUND.format(1))
+    for args in ((IMAGE, "1.4.0"), ()):
+        with pytest.raises(AvtError) as caught:
+            sbom.scan(project, arm, *args)
+        assert caught.value.code == "SBOM_MISMATCH"
+    assert scanned(project, "linux/arm64") == "fail" and scanned(project, "linux/amd64") is None
+    assert fake.calls == []
+    assert sbom.scan(project, amd)[0] == "pass"
+
+
+def test_an_image_scan_wants_the_sbom_of_a_platform(project, monkeypatch):
+    amd = made(project, monkeypatch, "linux/amd64", lib())
+    plain = amd.replace("-linux-amd64", "")
+    (project / plain).write_bytes((project / amd).read_bytes())
+    for name in (plain, "s.cdx.json"):
+        save(project, bom(lib()))
+        with pytest.raises(AvtError) as caught:
+            sbom.scan(project, name, IMAGE, "1.4.0")
+        assert (caught.value.code, caught.value.status) == ("SBOM_MISMATCH", "fail")
+    assert releases.read_outcome(project, "sbom-scan") is None
+
+
 def test_version_and_artifact_go_together(project):
     with pytest.raises(AvtError) as caught:
         sbom.scan(project, "s.cdx.json", ART, None)

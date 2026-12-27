@@ -10,6 +10,7 @@ from avt.agents import AGENTS
 from avt.defaults import DEFAULT_MODEL_RANGES, TASK_TYPE_SHIFT
 from avt.errors import AvtError
 from avt.locking import atomic_write_text, file_lock
+from avt.text import clip
 
 # Modelli di configurazione copiati da `init` (E4): <plugin>/skills/orchestrate-flow/templates.
 TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "skills" / "orchestrate-flow" / "templates"
@@ -284,7 +285,7 @@ def record(root: Path, flow: str, facts: dict, resolved: dict, restart: str | No
 def _close_run(root: Path, path: Path, restart: str | None) -> tuple[list[dict], int]:
     """Controlla che l'esecuzione corrente si possa chiudere e restituisce le precedenti, con il numero
     di quelle abbandonate, mai riportate da un audit, che non ci stanno più."""
-    from avt import approvals, scheduler  # qui e non in testa: scheduler usa questo modulo
+    from avt import approvals, releases, scheduler  # qui e non in testa: usano questo modulo
     halt = scheduler.halt_info(root)
     if halt is not None:
         raise AvtError("FLOW_HALTED", f"Flusso fermo{scheduler.halt_reason(halt)}: una nuova esecuzione "
@@ -304,6 +305,11 @@ def _close_run(root: Path, path: Path, restart: str | None) -> tuple[list[dict],
     except AvtError as exc:
         left.append(f"flusso.json {'illeggibile' if path.is_file() else 'assente'} ({exc.code})")
     left += [f"{e['agent']} su {e['task']} in coda" for e in state["queue"]]
+    try:
+        left += [f"rilascio di {clip(r['version'], 40)} in {clip(r['env'], 40)} non concluso"
+                 for r in releases.open_releases(root)]
+    except AvtError as exc:
+        left.append(f"registro dei rilasci illeggibile ({exc.code})")
     covered: set[str] = set()
     for phase in sorted(approvals.PHASES, key=lambda p: p not in approvals.GATE_PHASES):
         if phase in covered:

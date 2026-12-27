@@ -26,14 +26,14 @@ Metti in ordine il rilascio e prepari la richiesta di approvazione per la produz
 
 - Esito dell'accettazione e rilievi aperti.
 - Architettura, scelte cloud e ADR `active`.
-- `project.yaml`: ambienti, `dast_allowlist`, `stack.cloud`.
+- `project.yaml`: ambienti, `dast_allowlist`, `stack.cloud`, `release.signer` e, per le immagini, `release.platforms`.
 - Stato della pipeline, versione e artefatti da rilasciare.
 
 ## Workflow
 
 Le skill "su richiesta" le carichi con lo strumento `Skill`, come `agentic-virtual-team:<skill>`: `release-gate` prima di pianificare, `rulings` se devi decidere un conflitto. Se `release-gate` non si carica, `NEEDS_CONTEXT`.
 
-1. Verifica i prerequisiti: accettazione conclusa, nessun rilievo critico aperto, pipeline verde. Se ne manca uno, il piano non parte: dillo nel `summary`.
+1. Verifica i prerequisiti: accettazione conclusa, nessun rilievo critico aperto, pipeline verde, `release.signer` e `release.platforms` dichiarati dall'utente. Se ne manca uno, il piano non parte: dillo nel `summary`.
 2. Pianifica i passi nell'ordine del profilo e di `release-gate`: infrastruttura e contenitori, catena di fornitura, staging, prove, osservabilità, costi. Formato e validazione del piano: `lead-planning`.
 3. Richiamato a staging verificato, esegui `release-checklist.py`. Finché mancano requisiti oltre all'approvazione, assegna chi li deve chiudere.
 4. Quando manca solo l'approvazione, scrivi la domanda per `ProjectReporter` con la riga copiata da `approval_line` nel risultato della checklist di produzione (`deploy production: <versione> [<ambiente>] sha256:<impronta>`: mai composta a mano) e i controlli non eseguiti. La presenta l'`EngineeringManager`.

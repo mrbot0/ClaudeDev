@@ -8,7 +8,7 @@ Notazione: `→` dopo, **[A]** approvazione obbligatoria. "(non nel nucleo)" = a
 ## Prima di cominciare
 1. L'utente dice la versione. Gli artefatti sono file già costruiti o immagini con l'impronta: se non esistono, li costruisce la pipeline del progetto, una volta sola.
 2. L'accettazione di quella versione è conclusa e nessun rilievo `critical` o `important` è aperto. Altrimenti il flusso non parte: proponi `feature` o `fix`.
-3. In `project.yaml` ci sono `environments.staging` e, per la produzione, il suo ambiente. Se manca `staging`, chiedilo: non usare un altro nome.
+3. In `project.yaml` ci sono `environments.staging` e, per la produzione, il suo ambiente. Se manca `staging`, chiedilo: non usare un altro nome. Servono anche `release.signer` e, per un'immagine, `release.platforms`: li dà l'utente (skill `release-gate`).
 
 ## Fasi
 1. **Contesto**: `ContextKnowledge` aggiorna la fetta del progetto. Gate: nessuno.

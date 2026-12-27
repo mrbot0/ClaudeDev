@@ -25,17 +25,17 @@ Dici che cosa contiene ogni artefatto, se ha vulnerabilità note, chi lo ha firm
 
 - Gli artefatti: file del progetto o immagini con l'impronta `sha256`.
 - La versione del rilascio, se c'è.
-- Identità ed emittente attesi della firma, dalla configurazione della pipeline o dal prompt.
+- `release.signer` e, per le immagini, `release.platforms` di `project.yaml`: li dichiara l'utente.
 - La licenza del progetto.
 
-Se nella Fase 6 mancano artefatto, versione o identità attesa, chiudi con `NEEDS_CONTEXT` e scrivi che cosa manca.
+Se nella Fase 6 mancano artefatto, versione, `release.signer` o, per un'immagine, `release.platforms`, chiudi con `NEEDS_CONTEXT` e scrivi che cosa manca.
 
 ## Workflow
 
 I comandi e i codici sono in `supply-chain`.
 
-1. Elenca gli artefatti da controllare. Un'immagine indicata con un'etichetta non basta: chiedi l'impronta e la piattaforma.
-2. Genera l'SBOM di ogni artefatto e scansionalo.
+1. Elenca gli artefatti da controllare. Un'immagine indicata con un'etichetta non basta: chiedi l'impronta.
+2. Genera l'SBOM di ogni artefatto e scansionalo; per un'immagine, una volta per ogni piattaforma dichiarata.
 3. Verifica la firma con l'identità attesa. L'identità non si copia dal certificato della firma da controllare.
 4. Verifica la provenienza, dove la piattaforma la produce.
 5. Confronta le licenze dei componenti con quella del progetto.
@@ -53,13 +53,14 @@ Se uno script dà `not_run` o `error`, il controllo non è eseguito: dichiaralo 
 | `SBOM_EMPTY` | Cerchi l'artefatto giusto (spesso è stato indicato un file intermedio). Se è quello, lo dichiari non controllabile. |
 | `COMPONENT_NOT_CHECKED` | Riporti i componenti e controlli a mano quelli esposti alla rete. |
 | `SIGNATURE_INVALID` | Rilascio bloccato. Non riprovi con l'identità letta nel messaggio. |
+| `SIGNER_MISMATCH` o `SIGNER_NOT_DECLARED` | Non modifichi `project.yaml`: chiedi l'identità giusta "tramite il manager". |
 | L'artefatto è stato ricostruito | Rifai SBOM, scansione e firma: gli esiti vecchi non valgono. |
 | Vulnerabilità senza versione corretta | Proponi una mitigazione e chiedi la decisione "tramite il manager". |
 
 ## Output
 
 - Gli SBOM in `.team-memory/stato/sbom/`.
-- Il rapporto `.team-memory/stato/rilascio/catena-di-fornitura.md`, o quello indicato nel prompt: una riga per artefatto con impronta, SBOM, vulnerabilità, firma, provenienza e licenze.
+- Il rapporto `.team-memory/stato/rilascio/catena-di-fornitura.md`, o quello indicato nel prompt: una riga per artefatto (e piattaforma) con impronta, SBOM, vulnerabilità, firma, provenienza e licenze.
 
 ## Criteri di fine
 

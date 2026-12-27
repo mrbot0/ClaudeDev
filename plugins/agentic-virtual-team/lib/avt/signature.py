@@ -10,7 +10,7 @@ import os
 import re
 from pathlib import Path
 
-from avt import checks_target, config, inputs, pkgtools, sbom, tools
+from avt import checks_target, config, inputs, pkgtools, releases, sbom, tools
 from avt.errors import AvtError
 from avt.result import Detail, Status
 from avt.text import clip
@@ -33,11 +33,21 @@ def _check_signer(identity: str, issuer: str) -> None:
 
 def verify(root: Path, artifact: str, bundle: str | None, identity: str, issuer: str,
            version: str | None = None) -> sbom.Answer:
-    """`signature.py verify`. Con `version` registra l'esito `signature` per la checklist."""
+    """`signature.py verify`. Con `version` registra l'esito `signature` per la checklist, e solo per il
+    firmatario dichiarato dal progetto: chi lancia il comando non sceglie di chi fidarsi."""
     root = Path(root)
-    ref = sbom.artifact_of(root, artifact)
+    ref, given = sbom.artifact_of(root, artifact), {"identity": identity, "issuer": issuer}
+    if version is not None:
+        releases.check_version(version)
+        declared = releases.signer(config.load_project(root), version)
+        if declared is None:
+            raise AvtError("SIGNER_NOT_DECLARED", releases.SIGNER_HELP, status="fail")
+        if given != declared:
+            raise AvtError("SIGNER_MISMATCH", "identità o emittente non sono quelli di release.signer in project.yaml "
+                                              f"({clip(declared['identity'])}, {clip(declared['issuer'])}): esito non "
+                                              "registrato", status="fail")
     return sbom.recorded(root, "signature", "cosign", version, ref,
-                         lambda: _verify(root, ref, bundle, identity, issuer))
+                         lambda: _verify(root, ref, bundle, identity, issuer), signer=given)
 
 
 def _verify(root: Path, artifact: sbom.Artifact, bundle: str | None, identity: str,

@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from test_releases import code, outcomes, start
+from test_releases import RELEASE, code, outcomes, start
 
 from avt import health, httpget, releases
 from avt.errors import AvtError
@@ -51,7 +51,7 @@ def configure(project_root):
     def _configure(staging, production="https://app.example.com", allow=None):
         (area_path(project_root, "config", create=True) / "project.yaml").write_text(
             f"schema_version: 1\nenvironments:\n  staging: \"{staging}\"\n  production: \"{production}\"\n"
-            f"  dev: \"{staging}\"\ndast_allowlist: [\"{allow or staging}\"]\n", encoding="utf-8")
+            f"  dev: \"{staging}\"\ndast_allowlist: [\"{allow or staging}\"]\n{RELEASE}", encoding="utf-8")
         return project_root
     return _configure
 

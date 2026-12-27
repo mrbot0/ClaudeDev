@@ -50,7 +50,10 @@ _PURL = re.compile(r"pkg:([A-Za-z0-9.+-]+)/([^@?#\s]+)(?:@([^?#\s]+))?[^\s]*")
 _NO_DATABASE = re.compile(r"offline version of the osv database|could not load .{0,60}\bdb\b"
                           r"|unable to fetch .{0,20}osv database|local[ -]database", re.I)
 _FILTERED = re.compile(r"filtered (\d{1,9}) [^\n]{0,60}package", re.I)
-_PLATFORM = re.compile(r"[a-z0-9]{1,20}/[a-z0-9_]{1,20}(?:/[a-z0-9]{1,10})?")
+# la coda del nome di un SBOM di `sbom.py` per un'immagine: impronta, piattaforma, formato
+_OF_PLATFORM = re.compile(r"-[0-9a-f]{16}-([a-z0-9]{1,20})-([a-z0-9_]{1,20})(?:-([a-z0-9]{1,10}))?"
+                          r"\.(?:cdx|spdx)\.json$")
+_OF_FILE = re.compile(r"-[0-9a-f]{16}\.(?:cdx|spdx)\.json$")
 _COUNT = re.compile(r"found (\d{1,9}) packages?", re.I)
 _ERRORS = {"TOOL_ERROR", "TOOL_TIMEOUT", "SBOM_FAILED"}
 _NOT_RUN = {"TOOL_NOT_INSTALLED", "REGISTRY_UNREACHABLE", "NO_PACKAGE_SOURCES", "SBOM_EMPTY",
@@ -126,10 +129,11 @@ def check_same(root: Path, artifact: Artifact) -> None:
 
 
 def recorded(root: Path, name: str, tool: str, version: str | None, artifact: Artifact | str | None,
-             work: Callable[[], Answer]) -> Answer:
+             work: Callable[[], Answer], **facts) -> Answer:
     """L'esito di `work`, registrato per la checklist se c'è una versione. Si registra anche quando il
     controllo si ferma: altrimenti resterebbe valido un esito vecchio. Non si registra se l'`Artifact` è
-    cambiato nel frattempo; un testo, come il nome di un backup, non si confronta."""
+    cambiato nel frattempo; un testo, come il nome di un backup, non si confronta. `facts` sono
+    `platform` e `signer` di `releases.write_outcome`."""
     if version is not None:
         releases.check_version(version)
     status = Status.ERROR
@@ -145,7 +149,7 @@ def recorded(root: Path, name: str, tool: str, version: str | None, artifact: Ar
             check_same(root, artifact)
             artifact = artifact.ref
         if version is not None:
-            releases.write_outcome(root, name, tool, version, artifact, status)
+            releases.write_outcome(root, name, tool, version, artifact, status, **facts)
 
 
 # ---------------------------------------------------------------- lettura di un SBOM
@@ -227,13 +231,21 @@ _EMPTY = Detail("SBOM_EMPTY", "warning", "nessun pacchetto nell'SBOM: non si sa 
 
 # ---------------------------------------------------------------- generazione
 
-def sbom_path(artifact: Artifact, fmt: str) -> str:
+def sbom_path(artifact: Artifact, fmt: str, platform: str | None = None) -> str:
     name = re.sub(r"[^A-Za-z0-9._-]", "-", artifact.ref.split("@")[0].rsplit("/", 1)[-1])[:80]
-    return f"{FOLDER}/{name.strip('.') or 'artefatto'}-{artifact.digest[:16]}{FORMATS[fmt][1]}"
+    return (f"{FOLDER}/{name.strip('.') or 'artefatto'}-{artifact.digest[:16]}"
+            f"{releases.platform_slug(platform)}{FORMATS[fmt][1]}")
 
 
-def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+def _platform_of(name: str) -> str | None:
+    """La piattaforma nel nome di un SBOM; che sia quella vera lo dice l'impronta scritta accanto."""
+    match = None if _OF_FILE.search(name) else _OF_PLATFORM.search(name)
+    return "/".join(filter(None, match.groups())) if match else None
+
+
+def _fingerprint(text: str, platform: str | None) -> str:
+    """L'impronta di un SBOM e della sua piattaforma: chi rinomina i due file non la cambia."""
+    return hashlib.sha256((f"{platform}\n" if platform else "").encode() + text.encode("utf-8")).hexdigest()
 
 
 def generate(root: Path, artifact: str, fmt: str = "cyclonedx", version: str | None = None,
@@ -245,10 +257,11 @@ def generate(root: Path, artifact: str, fmt: str = "cyclonedx", version: str | N
     if (platform is None) != (ref.path is not None):
         raise AvtError("ARGS_INVALID", "--platform serve per un'immagine, per esempio linux/amd64, e non si usa "
                                        "per un file")
-    if platform is not None and not _PLATFORM.fullmatch(platform):
+    if platform is not None and not releases.PLATFORM.fullmatch(platform):
         raise AvtError("ARGS_INVALID", "--platform: scrivi sistema/architettura in minuscolo, per esempio "
                                        "linux/amd64 o linux/arm/v7")
-    return recorded(root, "sbom", "syft", version, ref, lambda: _generate(root, ref, fmt, platform))
+    return recorded(root, "sbom", "syft", version, ref, lambda: _generate(root, ref, fmt, platform),
+                    platform=platform)
 
 
 def _generate(root: Path, artifact: Artifact, fmt: str, platform: str | None) -> Answer:
@@ -282,8 +295,8 @@ def _generate(root: Path, artifact: Artifact, fmt: str, platform: str | None) ->
     if not found:
         return Status.NOT_RUN, [_EMPTY], extra
     check_same(root, artifact)  # l'SBOM porta nel nome l'impronta di prima
-    rel = sbom_path(artifact, fmt)
-    for name, content in ((rel, text), (rel + DIGEST_SUFFIX, _sha256(text) + "\n")):
+    rel = sbom_path(artifact, fmt, platform)
+    for name, content in ((rel, text), (rel + DIGEST_SUFFIX, _fingerprint(text, platform) + "\n")):
         try:  # un collegamento in un segmento del percorso si rifiuta prima di scrivere
             inputs.resolve(root, name, kind="file", label=name, missing_code="INPUT_NOT_FOUND")
         except AvtError as exc:
@@ -304,24 +317,32 @@ def _why(exc: Exception) -> str:
 
 def scan(root: Path, sbom: str, artifact: str | None = None, version: str | None = None) -> Answer:
     """`sbom-scan.py`: vulnerabilità note dei componenti di `sbom`. Con `artifact` e `version`
-    pretende che l'SBOM sia quello dell'artefatto di adesso e registra `sbom-scan`."""
+    pretende che l'SBOM sia quello dell'artefatto di adesso e registra `sbom-scan`. Di un'immagine
+    l'esito è per la piattaforma dell'SBOM registrato: se il nome non ne dice una, l'SBOM non è suo e
+    non c'è un esito da scrivere."""
     root = Path(root)
     if (artifact is None) != (version is None):
         raise AvtError("ARGS_INVALID", "--artifact e --version vanno insieme")
     ref = artifact_of(root, artifact) if artifact is not None else None
+    image = ref is not None and ref.path is None
+    platform = _platform_of(Path(sbom).name) if ref is None or image else None
+    if image and platform is None:
+        releases.check_version(version)
+        raise AvtError("SBOM_MISMATCH", f"{clip(sbom)} non è un SBOM di sbom.py per una piattaforma di "
+                                        f"{clip(ref.ref)}: generalo con --platform", status="fail")
 
     def work() -> Answer:
         base, path = inputs.resolve(root, sbom, kind="file", label="--sbom", missing_code="SBOM_MISSING")
         rel = path.relative_to(base).as_posix()
-        if ref is not None and rel not in [sbom_path(ref, fmt) for fmt in FORMATS]:
+        if ref is not None and rel not in [sbom_path(ref, fmt, platform) for fmt in FORMATS]:
             raise AvtError("SBOM_MISMATCH", f"{clip(rel)} non è l'SBOM di {clip(ref.ref)} com'è adesso: "
                                             "rigeneralo con sbom.py", status="fail")
-        return _scan(root, path, rel, ref is not None)
+        return _scan(root, path, rel, ref is not None, platform)
 
-    return recorded(root, "sbom-scan", "osv-scanner", version, ref, work)
+    return recorded(root, "sbom-scan", "osv-scanner", version, ref, work, platform=platform)
 
 
-def _check_unchanged(root: Path, rel: str, text: str, required: bool) -> None:
+def _check_unchanged(root: Path, rel: str, text: str, required: bool, platform: str | None) -> None:
     """L'SBOM è quello scritto da `sbom.py`. Senza `required` un SBOM di altra origine è ammesso."""
     try:
         wanted = inputs.read_text(root, rel + DIGEST_SUFFIX, label="impronta dell'SBOM",
@@ -332,16 +353,18 @@ def _check_unchanged(root: Path, rel: str, text: str, required: bool) -> None:
         if not required:
             return
         wanted = None
-    if wanted != _sha256(text):
+    if wanted != _fingerprint(text, platform):
         raise AvtError("SBOM_MISMATCH", f"{clip(rel)} non è più quello generato"
                        f"{'' if wanted else ' (manca la sua impronta)'}: rigeneralo con sbom.py", status="fail")
 
 
-def _scan(root: Path, path: Path, rel: str, required: bool) -> Answer:
+def _scan(root: Path, path: Path, rel: str, required: bool, platform: str | None) -> Answer:
     extra: dict = {"sbom": clip(rel), "components": 0, "checked": 0, "vulnerable": []}
+    if platform:
+        extra["platform"] = platform
     try:
         text = _read(path)
-        _check_unchanged(root, rel, text, required)
+        _check_unchanged(root, rel, text, required, platform)
         found = _parse(text)
     except (OSError, ValueError) as exc:
         raise AvtError("INPUT_INVALID", f"--sbom non leggibile: {clip(_why(exc))}", status="fail") from None

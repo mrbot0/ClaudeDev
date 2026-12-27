@@ -7,7 +7,8 @@ Due file JSON, uno per versione, misurati nelle stesse finestre di tempo:
 
 La versione del canary è quella del rilascio in produzione non concluso nel registro, le finestre
 stanno tra il suo avvio e adesso. Ogni finestra deve stare entro le soglie.
-Una soglia superata è `fail` anche se altre finestre non hanno dati; senza superamenti, un dato mancante o non confrontabile è `not_run`, mai "prosegui"."""
+Una soglia superata è `fail` anche se altre finestre non hanno dati; senza superamenti,
+un dato mancante o non confrontabile è `not_run`, mai "prosegui"."""
 
 import json
 import math
@@ -118,8 +119,10 @@ def _threshold(params: dict, name: str) -> Fraction:
     return Fraction(str(value))
 
 
-def _matches(root: Path, env: str | None, old_version: str, new_version: str, windows: list[Window]) -> None:
-    """Le misure sono di questo rilascio: versioni, periodo e durata delle finestre."""
+def _matches(root: Path, env: str | None, old_version: str, new_version: str,
+             windows: list[Window]) -> list[Detail]:
+    """Le misure sono di questo rilascio: versioni, periodo e durata delle finestre. Restituisce un avviso
+    se il registro non sa quale versione c'era prima, come al primo rilascio registrato di un progetto."""
     release, before = releases.in_production(root, env)
     if release is None:
         raise Unusable("RELEASE_NOT_OPEN", "il registro non dice quale rilascio in produzione è in corso: "
@@ -133,12 +136,19 @@ def _matches(root: Path, env: str | None, old_version: str, new_version: str, wi
     if before not in (None, old_version):
         raise Unusable("WINDOWS_NOT_COMPARABLE", f"--baseline è della versione {old_version}, prima in "
                        f"produzione c'era {before}")
+    gone = next((r["result"] for r in reversed(releases.production_releases(root) or [])
+                 if (r["env"], r["version"]) == (release["env"], old_version)), None)
+    if before is None and gone:
+        raise Unusable("WINDOWS_NOT_COMPARABLE", f"--baseline è della versione {old_version}, che il registro dà "
+                       f"come `{gone}`: non è quella in produzione")
     if windows[0].start < clock.parse_iso(release["at"]):
         raise Unusable("WINDOWS_NOT_COMPARABLE", f"la prima finestra comincia prima del rilascio ({release['at']})")
     if windows[-1].end > clock.now():
         raise Unusable("WINDOWS_NOT_COMPARABLE", "l'ultima finestra finisce nel futuro")
     if any((w.end - w.start).total_seconds() < MIN_WINDOW_S for w in windows):
         raise Unusable("WINDOWS_NOT_COMPARABLE", f"una finestra dura meno di {MIN_WINDOW_S} secondi")
+    return [] if before else [Detail("BASELINE_NOT_VERIFIED", "warning", "versione di base non verificata: il registro "
+                                     f"non sa che cosa c'era in produzione, controlla che fosse {old_version}")]
 
 
 def analyse(root: Path, baseline: str, canary: str,
@@ -157,12 +167,14 @@ def analyse(root: Path, baseline: str, canary: str,
         if [(w.start, w.end) for w in old] != [(w.start, w.end) for w in new]:
             raise Unusable("WINDOWS_NOT_COMPARABLE", "le finestre dei due file non coprono gli stessi "
                                                      "periodi: misura le due versioni nello stesso tempo")
-        _matches(root, env, old_version, new_version, new)
+        notes = _matches(root, env, old_version, new_version, new)
     except Unusable as exc:
         return "not_run", [Detail(exc.code, "warning", exc.message)], extra
     extra.update(baseline_version=old_version, canary_version=new_version, windows=len(new),
                  measured_until=clock.iso(new[-1].end))
     details, exceeded, gaps = CappedDetails(), False, False
+    for note in notes:
+        details.add(note)
     for i, (a, b) in enumerate(zip(old, new), 1):
         where = f"finestra {i}"
         few = [f"{name} {w.requests}" for name, w in (("precedente", a), ("canary", b)) if w.requests < needed]

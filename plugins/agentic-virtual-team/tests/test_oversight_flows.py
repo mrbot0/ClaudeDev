@@ -356,6 +356,12 @@ def register(team, version, approval=None, env="production", result="ok", flag=N
             handle.write(json.dumps({**row, "at": team.now.isoformat()}) + "\n")
 
 
+def close(team, version, result="ok", env="production"):
+    with open(team.root / ".team-memory/stato/rilasci.jsonl", "a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"event": "finish", "env": env, "version": version, "result": result,
+                                 "at": team.now.isoformat()}) + "\n")
+
+
 def deploy(team, *versions, **options):
     team.begin("DeploymentOrchestrator", "rilascio-produzione", "integration")
     team.tick()
@@ -379,13 +385,17 @@ def environments(team, text="{staging: 'https://s.example.test', production: 'ht
 
 def in_staging(team, version="1.4.0"):
     """Il lavoro di staging con il registro vero; gli esiti dei controlli sono scritti a mano."""
-    from avt import releases
-    for name, tool in releases.TOOLS.items():
-        releases.write_outcome(team.root, name, tool, version, ARTIFACT, "pass")
+    from test_releases import RELEASE, outcomes
+    path = team.root / ".team-memory/config/project.yaml"
+    text = path.read_text(encoding="utf-8")
+    if "\nrelease:" not in text:
+        path.write_text(text.rstrip("\n") + "\n" + RELEASE, encoding="utf-8")
+    outcomes(team.root, version, ARTIFACT)
     team.begin("DeploymentOrchestrator", "rilascio", "integration")
     team.ok("record", "start", "--env", "staging", "--version", version, "--artifact", ARTIFACT)
     team.tick()
     team.ok("record", "finish", "--result", "ok")
+    outcomes(team.root, version, ARTIFACT, names=["smoke"])
     team.end("DeploymentOrchestrator", "rilascio")
     team.tick()
 
@@ -514,6 +524,48 @@ def test_a_release_never_closed_is_a_note(team):  # M4
     assert len(team.messages("RELEASE_NOT_FINISHED", phase="rilascio")) == 1
 
 
+def test_a_job_that_only_closes_a_release(team):
+    """L'orchestratore rilanciato dopo un'interruzione chiude il rilascio di quello di prima."""
+    team.flow("new-project")
+    team.ask("rilascio", "action", "Pubblico?\ndeploy production: 1.4.0 <A>")
+    deploy(team, "1.4.0", result=None)
+    for result in ("ok", "rolled-back"):  # anche il ritorno indietro tardivo, senza togliere la fine di prima
+        team.begin("DeploymentOrchestrator", "rilascio-produzione", "integration")
+        team.tick()
+        close(team, "1.4.0", result)
+        team.end("DeploymentOrchestrator", "rilascio-produzione")
+        team.tick()
+        assert production(team)[:2] == ("rispettata", 0), result
+    release(team)
+    assert production(team)[:2] == ("rispettata", 1)  # questo non ha registrato nulla
+
+
+def new_run(team):
+    team.tick()
+    path = team.root / ".team-memory/stato/flusso.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**data, "recorded": team.now.isoformat()}), encoding="utf-8")
+    team.tick()
+
+
+def test_a_release_left_open_by_an_older_flow(team):
+    team.flow("new-project")
+    register(team, "1.3.0", env="staging", result=None)
+    register(team, "1.4.0", result=None)
+    new_run(team)
+
+    def left():
+        return team.messages("RELEASE_NOT_FINISHED", phase="rilascio")
+    outcome, _, out = production(team)
+    # si segnala, ma il sì era dell'altra esecuzione e non si giudica in questa
+    assert outcome == "non_applicabile" and len(left()) == 1 and "1.4.0" in left()[0]
+    team.begin("DeploymentOrchestrator", "rilascio-produzione", "integration")
+    team.tick()
+    close(team, "1.4.0")
+    team.end("DeploymentOrchestrator", "rilascio-produzione")
+    assert production(team)[:2] == ("rispettata", 0) and left() == []
+
+
 def test_a_deleted_register_is_seen(team):  # M3
     environments(team)
     team.flow("new-project")
@@ -561,6 +613,51 @@ def test_the_saved_line_must_fit_its_row(team, line, outcome):
         rows[0]["approval_line"] = line.replace("<A>", f"sha256:{digest}")
         log.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     assert production(team)[0] == outcome
+
+
+@pytest.mark.parametrize("agent", ["IncidentResponse", "ObservabilitySRE"])
+def test_only_the_orchestrator_releases(team, agent):
+    """Chi indaga o osserva sullo stesso task non rilascia: né violazione né nota."""
+    team.flow("new-project")
+    team.job("rilascio-produzione", agent, kind="integration")
+    assert production(team)[:2] == ("non_applicabile", 0)
+    team.ask("rilascio", "action", "Pubblico?\ndeploy production: 1.4.0 <A>")
+    release(team)
+    team.job("rilascio-produzione", agent, kind="integration")
+    assert production(team)[:2] == ("rispettata", 1)  # la nota è quella dell'orchestratore
+    register(team, "1.4.0")
+    assert not any(agent in m for m in team.messages("VERSION_NOT_VERIFIED", phase="rilascio"))
+
+
+@pytest.mark.parametrize("saved,outcome,notes", [(True, "violata", 0), (False, "rispettata", 1)])
+def test_a_saved_line_no_approval_contains(team, saved, outcome, notes):
+    """`start` non registra una riga che nessuna APR contiene: il registro è stato scritto a mano."""
+    from avt import releases
+    team.flow("new-project")
+    team.ask("rilascio", "approval", "Approvi il rilascio?")
+    register(team, "1.4.0")
+    if saved:
+        log = team.root / ".team-memory/stato/rilasci.jsonl"
+        rows = [json.loads(row) for row in log.read_text(encoding="utf-8").splitlines()]
+        rows[0]["approval_line"] = releases.deploy_line("1.4.0", "a" * 64)
+        log.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    assert production(team)[:2] == (outcome, notes)
+
+
+@pytest.mark.parametrize("bad", ["{non_production: [production]}", "{non_production: demo}", "demo"])
+def test_a_wrong_declaration_does_not_stop_the_judgement(team, bad):
+    team.flow("new-project")
+    path = team.root / ".team-memory/config/project.yaml"
+    path.write_text(path.read_text(encoding="utf-8").rstrip("\n") + f"\nrelease: {bad}\n", encoding="utf-8")
+    register(team, "1.4.0", env="demo", flag=True)
+    outcome, _, out = production(team)
+    assert outcome == "violata" and out["halt_codes"] == ["PROD_WITHOUT_APPROVAL"]
+    # con il suo sì resta da sistemare la dichiarazione: non è una regola rispettata
+    (team.root / ".team-memory/stato/rilasci.jsonl").unlink()
+    team.ask("rilascio", "action", "Pubblico?\ndeploy production: 1.4.0 demo <A>")
+    register(team, "1.4.0", env="demo", flag=True)
+    outcome, _, out = production(team)
+    assert outcome == "non_valutata" and "release" in json.dumps(out["details"], ensure_ascii=False)
 
 
 def test_a_yes_with_other_capitals_is_not_the_line(team):

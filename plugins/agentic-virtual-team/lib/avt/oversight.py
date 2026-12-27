@@ -637,7 +637,7 @@ def _deploy_lines(meta: dict) -> list[str]:
 
 
 def _register(ctx: Context, rule: Rule) -> list[dict] | None:
-    """I rilasci registrati nell'esecuzione corrente; None se il registro manca o non si legge."""
+    """Tutti i rilasci registrati; None se il registro manca o non si legge."""
     try:
         found = releases.releases(ctx.root)
     except AvtError as exc:
@@ -649,13 +649,15 @@ def _register(ctx: Context, rule: Rule) -> list[dict] | None:
         if meta.get("used") is not None and meta["id"] not in known:
             rule.gap(f"registro dei rilasci: manca l'avvio per cui è servita {meta['id']} "
                      f"({clip(meta['used'], 80)})")
-    return None if found is None else [row for row in found if clock.at_or_after(row["at"], ctx.since)]
+    return found
 
 
 def _during(job: Work, rows: list[dict]) -> list[dict]:
-    """Le righe del registro scritte mentre il lavoro era in corso."""
-    return [row for row in rows if job.started <= _time(row["at"], "rilasci.jsonl")
-            and (job.finished is None or _time(row["at"], "rilasci.jsonl") <= job.finished)]
+    """I rilasci avviati o conclusi mentre il lavoro era in corso: chi riprende un rilascio interrotto ne
+    registra solo la fine."""
+    return [row for row in rows if any(
+        job.started <= at and (job.finished is None or at <= job.finished)
+        for at in (_time(text, "rilasci.jsonl") for text in (row["at"], *row["ends"])))]
 
 
 def _production(ctx: Context, rule: Rule) -> None:
@@ -664,16 +666,26 @@ def _production(ctx: Context, rule: Rule) -> None:
     non c'è, o non si legge, si giudica l'avvio del lavoro."""
     rule.reason = f"nessun lavoro {PRODUCTION_TASK} e nessun rilascio in produzione nel registro"
     rows = _register(ctx, rule)
-    named = releases.production_names(ctx.project)
-    released = [row for row in rows or [] if row["production"] or row["env"] in named
-                or checks_target.looks_like_production(row["env"])]
+    try:
+        named = releases.production_names(ctx.project)
+    except AvtError as exc:  # la dichiarazione è da correggere, ma ciò che il registro dice si giudica
+        rule.gap(f"project.yaml: {exc.message}")
+        named = []
+    public = [row for row in rows or [] if row["production"] or row["env"] in named
+              or checks_target.looks_like_production(row["env"])]
+    for row in public:  # anche di un'esecuzione precedente: resta aperto finché non si chiude
+        if row["result"] is None:
+            rule.notes.append(("RELEASE_NOT_FINISHED", shown(
+                f"rilascio di {clip(row['version'], 40)} in {clip(row['env'], 40)} delle {row['at']}: mai concluso "
+                "nel registro"), shown(row["env"])))
+    released = [row for row in public if clock.at_or_after(row["at"], ctx.since)]
     used: dict[str, str] = {}  # `APR` -> ora dell'avvio che l'ha usata
     # prima gli avvii con la versione: gli altri non devono consumare il sì che spetta a loro
     for row in released:
         _judge_version(ctx, rule, row, used)
     jobs = []
     for item in ctx.work:
-        if item.task != PRODUCTION_TASK and item.agent != "DeploymentOrchestrator":
+        if item.agent != "DeploymentOrchestrator":  # gli altri, sullo stesso task, indagano o osservano
             continue
         if item.started is None:
             rule.gap(f"{item.agent} su {item.task}: manca l'ora di inizio")
@@ -686,7 +698,7 @@ def _production(ctx: Context, rule: Rule) -> None:
     for item in sorted(jobs, key=lambda w: w.started):
         if rows is None:
             _judge_start(ctx, rule, item, used)
-        elif not _during(item, released):
+        elif not _during(item, public):
             rule.notes.append(("VERSION_NOT_VERIFIED", shown(
                 f"{item.agent} avviato su {item.task} alle {clock.iso(item.started)}: nessun rilascio in "
                 "produzione registrato durante il lavoro. Se ha pubblicato qualcosa, manca dal registro"),
@@ -696,32 +708,35 @@ def _production(ctx: Context, rule: Rule) -> None:
 def _judge_version(ctx: Context, rule: Rule, row: dict, used: dict[str, str]) -> None:
     """Il sì, già dato all'ora della riga, deve essere per quel rilascio."""
     version, env, at = row["version"], row["env"], row["at"]
-    if row["result"] is None:
-        rule.notes.append(("RELEASE_NOT_FINISHED", shown(
-            f"rilascio di {clip(version, 40)} in {clip(env, 40)} delle {at}: mai concluso nel registro"),
-            shown(env)))
-    line = row["approval_line"]
-    if line is None:
-        line = releases.approval_line(ctx.project, env, version, row["artifacts"])
-    elif not releases.line_fits(line, env, version, row["artifacts"]):  # il registro non è firmato
+    saved, forms = row["approval_line"], releases.line_forms(env, version, row["artifacts"])
+    wanted = [saved]
+    if saved is None:
+        try:
+            wanted = [releases.approval_line(ctx.project, env, version, row["artifacts"])]
+        except AvtError as exc:  # configurazione da correggere: `_production` lo ha già detto
+            rule.gap(f"project.yaml: {exc.message}")
+            wanted = forms
+    elif saved not in forms:  # il registro non è firmato
         rule.bad(f"{clip(version, 40)} in {clip(env, 40)} alle {at}: la riga dell'approvazione salvata nel "
                  "registro non è quella di questa versione, ambiente e artefatti", PRODUCTION_TASK,
                  f"{rule.code}|versione|{env}|{at}|{version}")
         return
     valid = ctx.granted(approvals.asks_production, _time(at, "rilasci.jsonl"), exact=True)
-    exact = [m for m in valid if line in _lines(m)]
+    exact = [m for m in valid if set(wanted) & set(_lines(m))]
     found = next((m for m in exact if m["id"] not in used), None)
     if found:
         used[found["id"]] = at
         return
     silent = next((m for m in valid if m["kind"] == "approval" and not _deploy_lines(m)), None)
-    if silent:
+    if silent and saved is None:  # `start` non salva una riga che nessuna domanda contiene
         rule.notes.append(("VERSION_NOT_VERIFIED", shown(
             f"rilascio di {version} delle {at}: {silent['id']} approva la fase, ma la domanda non dice "
             "la versione"), silent["id"]))
         return
     if exact:
         why = f"{exact[-1]['id']} è già servita per l'avvio delle {used[exact[-1]['id']]}"
+    elif silent:
+        why = f"la riga salvata nel registro non è nella domanda di {silent['id']}, né in altre"
     elif valid:
         why = f"il sì era per un altro rilascio, {valid[-1]['id']} `{_deploy_lines(valid[-1])[0]}`"
     else:

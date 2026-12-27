@@ -21,12 +21,28 @@ Tutto il gate parla di una versione e dei suoi artefatti. Si costruiscono una vo
 - Un artefatto è il suo sha256: conta il contenuto, non il percorso né la data del file. Se cambia un byte, gli esiti di prima non valgono.
 - Un rilascio con più artefatti: ripeti `--artifact`, uno per artefatto, in ogni comando di questo gate, in `health-check.py` e in `rollback-plan-check.py`. SBOM, ricerca e firma si eseguono una volta per artefatto. Un manifesto che elenca le immagini non le sostituisce: i controlli vedrebbero solo il manifesto.
 
+## Che cosa dichiara il progetto
+
+In `.team-memory/config/project.yaml`, deciso dall'utente:
+
+```yaml
+release:
+  platforms: [linux/amd64, linux/arm64]
+  signer:
+    identity: "https://github.com/acme/app/.github/workflows/release.yml@refs/tags/v{version}"
+    issuer: "https://token.actions.githubusercontent.com"
+```
+
+- `platforms`: serve solo se si rilascia un'immagine. Il gate vuole `sbom` e `sbom-scan` a `pass` per **ognuna**, con lo stesso nome (`linux/arm64` e `linux/arm64/v8` sono due voci diverse). Se manca è `PLATFORMS_NOT_DECLARED`.
+- `signer`: serve sempre. Il gate accetta solo una firma di questa identità e di questo emittente, confrontati per intero con la configurazione di adesso. Se manca è `SIGNER_NOT_DECLARED`. `{version}` diventa la versione che si rilascia ed è il solo segnaposto; a `signature.py` si passa l'identità già completa.
+- Non aggiungere né cambiare queste voci tu per aprire il gate: chiedi i valori "tramite il manager".
+
 ## Quale ambiente è la produzione
 
 Nel dubbio, lo è. Non è produzione solo un ambiente di `environments` che:
 
 - si chiama `dev`, `development`, `test`, `qa`, `staging`, `stage`, `collaudo`, `preview`, `preprod`, `pre-prod` o `local`, da solo o seguito da altro (`qa-3`, `staging_eu`); `staging-prod` resta produzione;
-- oppure è elencato dall'utente in `project.yaml`: `release: {non_production: [demo]}`. Non aggiungerlo tu per aprire un gate.
+- oppure è elencato dall'utente in `project.yaml`, sotto `release:`, con `non_production: [demo]`. Non aggiungerlo tu per aprire un gate.
 
 Un ambiente con lo stesso host e porta di una produzione è produzione comunque si chiami. L'ambiente delle prove deve chiamarsi proprio `staging`: solo da lì si registra l'esito `smoke`, e senza un rilascio concluso bene in `staging` la produzione resta chiusa.
 
@@ -56,15 +72,16 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/release-gate/scripts/release-checklist.py" 
 
 | Esito | Chi lo scrive | Staging | Produzione | Codice |
 |---|---|---|---|---|
-| `sbom` | `sbom.py` | sì | sì | `SBOM_MISSING` |
-| `sbom-scan` | `sbom-scan.py` | sì | sì | `SBOM_SCAN_MISSING`, `SBOM_SCAN_FAILED` |
+| `sbom`, per piattaforma | `sbom.py` | sì | sì | `SBOM_MISSING` |
+| `sbom-scan`, per piattaforma | `sbom-scan.py` | sì | sì | `SBOM_SCAN_MISSING`, `SBOM_SCAN_FAILED` |
 | `signature` | `signature.py verify` | sì | sì | `SIGNATURE_INVALID` |
 | `smoke` | `health-check.py` in staging | no | sì | `SMOKE_FAILED` |
 | `rollback` | `rollback-plan-check.py` | no | sì | `ROLLBACK_PLAN_MISSING`, `ROLLBACK_NOT_TESTED` |
+| `restore-drill`, solo con una migrazione irreversibile | `restore-drill.py` | no | sì | `BACKUP_NOT_VERIFIED` |
 | rilascio in `staging` | `release-record.py` | no | sì | `VERSION_NOT_DEPLOYED` |
 | approvazione | la risposta dell'utente | no | sì | `PROD_APPROVAL_MISSING` |
 
-Un esito conta solo se è `pass`, della stessa versione, dello stesso contenuto e scritto dal suo strumento. Vale l'ultimo: un controllo rifatto e non superato, anche solo interrotto, toglie quello buono. In produzione il registro deve dire che questa versione è stata rilasciata bene in `staging` con **gli stessi** artefatti, né uno di più né uno di meno. `not_run` non è `pass`: una ricerca delle vulnerabilità senza database non dice "nessuna vulnerabilità". Se uno strumento manca il gate resta chiuso, e che cosa fare lo decide l'utente, non tu.
+Un esito conta solo se è `pass`, della stessa versione, dello stesso contenuto e scritto dal suo strumento. Vale l'ultimo: un controllo rifatto e non superato, anche solo interrotto, toglie quello buono. In produzione il registro deve dire che questa versione è stata rilasciata bene in `staging` con **gli stessi** artefatti, né uno di più né uno di meno. `smoke` vale solo se è stato eseguito dopo la fine dell'ultimo rilascio riuscito di quella versione in `staging`: dopo ogni nuovo rilascio lì si ripete. `not_run` non è `pass`: una ricerca delle vulnerabilità senza database non dice "nessuna vulnerabilità". Se uno strumento manca il gate resta chiuso, e che cosa fare lo decide l'utente, non tu.
 
 **Non scrivere a mano** un file di `stato/rilascio/`: è la prova di un controllo eseguito. Se manca, esegui il controllo.
 
@@ -72,7 +89,7 @@ Un esito conta solo se è `pass`, della stessa versione, dello stesso contenuto 
 
 **Che cosa il gate non può sapere.** Esiti e registro sono file del progetto, senza firma: gli script si fidano di ciò che c'è scritto. Lo script non vede che cosa rilascia davvero la pipeline: verifica tu che pubblichi proprio l'impronta registrata.
 
-La checklist non sa se i test end-to-end sono passati, se i costi sono accettabili o se i rilievi sono chiusi: verificali tu e scrivili nel piano di rilascio.
+Il risultato riporta il firmatario atteso (`signer`) e le piattaforme (`platforms`): copiali nel piano di rilascio. La checklist non sa se i test end-to-end sono passati, se i costi sono accettabili o se i rilievi sono chiusi: verificali tu e scrivili nel piano di rilascio.
 
 ## La richiesta per la produzione
 
@@ -125,13 +142,13 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/release-gate/scripts/release-record.py" --r
 | L'artefatto è stato ricostruito dopo i controlli | Rifai SBOM, vulnerabilità, firma, staging e prove: gli esiti non contano più, e nemmeno il sì già dato. |
 | L'utente approva la 1.4.0 ma nel frattempo è pronta la 1.4.1 | Rilasci la 1.4.0, o chiedi di nuovo. Il sì non si trasferisce. |
 | L'utente ha risposto `solo-staging` o `reject` | La produzione resta chiusa; non riformulare la stessa domanda. |
-| `RELEASE_OPEN` | Un rilascio non è stato chiuso: accerta come è finito e registralo, prima di un altro. |
+| `RELEASE_OPEN` | Un rilascio non è stato chiuso: accerta come è finito e registralo, prima di un altro. Blocca anche quello di un ambiente che nel frattempo ha cambiato nome: `finish --env <vecchio nome>` funziona ancora. |
 
 ## Script
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `release-checklist.py check --env E --version V --artifact A [--artifact B] [--approval APR]` | anteprima di `start`: dice che cosa manca | `SBOM_MISSING`, `SBOM_SCAN_MISSING`, `SBOM_SCAN_FAILED`, `SIGNATURE_INVALID`, `SMOKE_FAILED`, `ROLLBACK_PLAN_MISSING`, `ROLLBACK_NOT_TESTED`, `MIGRATION_APPROVAL_MISSING`, `VERSION_NOT_DEPLOYED`, `RELEASE_OPEN`, `PROD_APPROVAL_MISSING` (il messaggio comincia con il motivo: `APPROVAL_NOT_FOUND`, `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `APPROVAL_MISMATCH`, `APPROVAL_COMMITTED`, `APPROVAL_STALE` se il sì è già usato, annullato o di un altro flusso, `FLOW_NOT_RECORDED`); `INPUT_NOT_FOUND`, `INPUT_OUTSIDE_ROOT`, `INPUT_UNREADABLE` per l'artefatto; `TARGET_NOT_ALLOWED`; `STATE_CORRUPT`, `ARGS_INVALID`, `CONFIG_INVALID`, `GIT_FAILED` (`error`) |
+| `release-checklist.py check --env E --version V --artifact A [--artifact B] [--approval APR]` | anteprima di `start`: dice che cosa manca | `SBOM_MISSING`, `SBOM_SCAN_MISSING`, `SBOM_SCAN_FAILED`, `SIGNATURE_INVALID`, `SMOKE_FAILED`, `ROLLBACK_PLAN_MISSING`, `ROLLBACK_NOT_TESTED`, `BACKUP_NOT_VERIFIED`, `MIGRATION_APPROVAL_MISSING`, `PLATFORMS_NOT_DECLARED`, `SIGNER_NOT_DECLARED`, `VERSION_NOT_DEPLOYED`, `RELEASE_OPEN`, `PROD_APPROVAL_MISSING` (il messaggio comincia con il motivo: `APPROVAL_NOT_FOUND`, `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `APPROVAL_MISMATCH`, `APPROVAL_COMMITTED`, `APPROVAL_STALE` se il sì è già usato, annullato o di un altro flusso, `FLOW_NOT_RECORDED`); `INPUT_NOT_FOUND`, `INPUT_OUTSIDE_ROOT`, `INPUT_UNREADABLE` per l'artefatto; `TARGET_NOT_ALLOWED`; `STATE_CORRUPT`, `ARGS_INVALID`, `CONFIG_INVALID`, `GIT_FAILED` (`error`) |
 | `release-record.py start --env E --version V --artifact A [--artifact B] [--approval APR]` | ripete la checklist e, solo se non manca nulla, registra l'avvio con le impronte | gli stessi |
 | `release-record.py finish --result ok\|failed\|rolled-back [--env E]` | registra la fine, o un ritorno indietro dopo la fine | `RELEASE_NOT_OPEN`; `ARGS_INVALID`, `STATE_CORRUPT` (`error`) |
 

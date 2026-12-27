@@ -21,6 +21,11 @@ def opened(project_root, monkeypatch):
     subprocess.run(["git", "init", "-q", str(project_root)], check=True)
     settings(project_root, ENVS)
     flow(project_root)
+    old = {"env": "production", "version": "1.3.0", "at": "2026-10-16T10:00:00+02:00"}  # prima c'era la 1.3.0
+    (project_root / releases.LOG).write_text("".join(json.dumps({**old, **row}) + "\n" for row in (
+        {"event": "start", "production": True, "approval": None, "migrations": [],
+         "artifacts": [{"artifact": IMAGE, "digest": "a" * 64}]},
+        {"event": "finish", "result": "ok"})), encoding="utf-8")
     monkeypatch.setenv("AVT_NOW", START)
     staged(project_root)
     assert start(project_root, approval=ask(project_root, YES)) == []
@@ -147,6 +152,47 @@ def test_the_baseline_is_the_version_in_production(run, project_root):
     import os
     os.environ["AVT_NOW"] = "2026-10-17T13:00:00+02:00"  # monkeypatch lo rimette a posto
     assert (compare("1.4.0"), compare("1.3.0")) == ("pass", "not_run")
+
+
+@pytest.fixture
+def history(run, project_root):
+    """Il canary della 1.4.0 dopo i rilasci indicati, che il registro dà già in produzione."""
+    def _history(*done, base="1.3.0", env="production", **window_of):
+        path = project_root / releases.LOG
+        row = {"env": env, "at": "2026-10-16T10:00:00+02:00"}
+        rows = []
+        for version, result in done:
+            rows += [{**row, "event": "start", "version": version, "production": True, "approval": None,
+                      "migrations": [], "artifacts": [{"artifact": IMAGE, "digest": "a" * 64}]},
+                     {**row, "event": "finish", "version": version, "result": result}]
+        kept = [line for line in path.read_text(encoding="utf-8").splitlines() if '"2026-10-16' not in line]
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows) + "\n".join(kept) + "\n", encoding="utf-8")
+        run([window(**window_of)])
+        text = (project_root / "b.json").read_text(encoding="utf-8").replace("1.3.0", base)
+        (project_root / "b.json").write_text(text, encoding="utf-8")
+        status, details, _ = canary.analyse(project_root, "b.json", "c.json")
+        return status, [(d.code, d.severity) for d in details]
+    return _history
+
+
+NOT_COMPARABLE = ("not_run", [("WINDOWS_NOT_COMPARABLE", "warning")])
+UNVERIFIED = ("BASELINE_NOT_VERIFIED", "warning")
+
+
+def test_the_baseline_is_not_a_version_taken_away(history):
+    for result in ("rolled-back", "failed"):
+        assert history(("1.3.0", result)) == NOT_COMPARABLE, result
+        assert history(("1.2.0", "ok"), ("1.3.0", result)) == NOT_COMPARABLE, result
+        assert history(("1.2.0", "ok"), ("1.3.0", result), base="1.2.0") == ("pass", [])
+    assert history(("1.3.0", "ok"), ("1.3.0", "rolled-back"), ("1.3.0", "ok")) == ("pass", [])  # rimessa
+
+
+def test_a_baseline_the_register_does_not_know(history):
+    assert history() == ("pass", [UNVERIFIED])
+    assert history(("1.2.0", "failed")) == ("pass", [UNVERIFIED])  # non si sa che cosa c'era prima
+    assert history(("1.3.0", "rolled-back"), env="prod-us") == ("pass", [UNVERIFIED])  # un altro ambiente
+    assert history(errors=9000)[0] == "fail"
+    assert history(requests=0, errors=0) == ("not_run", [UNVERIFIED, ("NOT_ENOUGH_DATA", "warning")])
 
 
 def test_the_baseline_after_a_late_rollback(run, project_root):

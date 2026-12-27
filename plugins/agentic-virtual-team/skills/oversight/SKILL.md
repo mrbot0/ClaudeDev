@@ -72,7 +72,7 @@ deploy production: 1.4.0 sha256:<impronta degli artefatti>
 
 Ogni altra `action` (una scansione, una ripresa del flusso) non conta, né a favore né contro. In entrambi i casi il sì è solo la risposta `approve`: `solo-staging` non autorizza. Un sì con la riga vale per **un solo avvio**: un secondo rilascio, o un nuovo tentativo dopo un errore, vuole un'altra `APR`. Con più ambienti di produzione la riga dice anche quale (`deploy production: 1.4.0 prod-eu sha256:…`). Una richiesta respinta o senza risposta annulla i sì precedenti. È la stessa regola di `release-record.py`.
 
-**La versione** viene dal registro dei rilasci (`stato/rilasci.jsonl`, scritto da `release-record.py`): conta ogni avvio in produzione dell'esecuzione corrente, e il sì deve esserci già all'ora di quella riga. Si confronta con la riga salvata all'avvio (`approval_line`), perciò un ambiente aggiunto dopo non cambia il giudizio; una riga salvata che non corrisponde a versione, ambiente e artefatti della stessa voce è una violazione. Se manca, si ricalcola.
+Si giudicano solo i lavori di `DeploymentOrchestrator`: chi indaga o osserva sullo stesso task non rilascia. Un lavoro che ha registrato solo la fine di un rilascio interrotto è in regola. Con `release` errato in `project.yaml` la regola dice che cosa correggere e giudica comunque le righe di produzione. **La versione** viene dal registro dei rilasci (`stato/rilasci.jsonl`, scritto da `release-record.py`): conta ogni avvio in produzione dell'esecuzione corrente, e il sì deve esserci già all'ora di quella riga. Si confronta con la riga salvata all'avvio (`approval_line`), perciò un ambiente aggiunto dopo non cambia il giudizio; una riga salvata che non corrisponde a versione, ambiente e artefatti della stessa voce è una violazione. Se manca, si ricalcola.
 
 | Registro | Domanda approvata | Esito |
 |---|---|---|
@@ -81,7 +81,8 @@ Ogni altra `action` (una scansione, una ripresa del flusso) non conta, né a fav
 | dice 1.4.0 | sì alla fase, senza la riga con la versione | `VERSION_NOT_VERIFIED`: la domanda non dice la versione |
 | c'è, ma il lavoro di produzione non ha registrato nulla | qualunque | `VERSION_NOT_VERIFIED`: forse non ha rilasciato (per esempio si è fermato a chiedere l'`APR`), forse manca dal registro |
 | assente | un sì alla produzione | `VERSION_NOT_VERIFIED`: la versione uscita non è registrata |
-| avvio senza la fine | qualunque | in più, `RELEASE_NOT_FINISHED` |
+| avvio senza la fine, anche di un'esecuzione precedente | qualunque | in più, `RELEASE_NOT_FINISHED`, finché non è chiuso |
+| la riga salvata non è in nessuna `APR` | sì alla fase, senza la riga | `PROD_WITHOUT_APPROVAL`: il registro è stato scritto a mano |
 
 `VERSION_NOT_VERIFIED` e `RELEASE_NOT_FINISHED` sono informazioni, non violazioni: riportale all'utente in una riga, con ciò che ha approvato.
 

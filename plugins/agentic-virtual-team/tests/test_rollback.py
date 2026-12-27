@@ -40,10 +40,27 @@ PLAN = """# Piano di rollback
 NONE = "| nessuna | - | - |"
 
 
+def put(root, version, result, env="production", at="2026-10-17T10:00:00+02:00", digests=("a",)):
+    """Un rilascio nel registro, come lo scrive release-record.py."""
+    row = {"env": env, "version": version, "at": at}
+    production = env == "production"
+    rows = [{**row, "event": "start", "production": production, "approval": "APR-0001" if production else None,
+             "migrations": [], "artifacts": [{"artifact": IMAGE, "digest": d * 64} for d in digests]}]
+    rows += [{**row, "event": "finish", "result": result}] if result else []
+    with open(root / releases.LOG, "a", encoding="utf-8") as handle:
+        handle.writelines(json.dumps(r) + "\n" for r in rows)
+
+
+def both_in_staging(root):
+    (root / releases.LOG).unlink()
+    put(root, "1.4.0", "ok", "staging", "2026-10-15T10:00:00+02:00", ("a", "b"))
+
+
 @pytest.fixture
 def run(project_root):
     subprocess.run(["git", "init", "-q", str(project_root)], check=True)
     flow(project_root)
+    put(project_root, "1.4.0", "ok", "staging", "2026-10-15T10:00:00+02:00")
 
     def _run(text=PLAN, artifact=None):
         (project_root / "piano.md").write_text(text, encoding="utf-8")
@@ -69,6 +86,7 @@ def test_valid_plan_is_recorded(run, project_root):
     ids=["versione", "vuoto", "assente", "enorme"])
 def test_a_failed_check_always_replaces_the_old_outcome(run, project_root, spoil, expected):
     images = [IMAGE, IMAGE.replace("a" * 64, "b" * 64)]
+    both_in_staging(project_root)
     run()
     assert rollback.check(project_root, "piano.md", images)[0] == "pass"
     assert [releases.read_outcome(project_root, "rollback", i)["status"] for i in images] == ["pass"] * 2
@@ -91,7 +109,18 @@ def test_an_unexpected_error_replaces_it_too(run, project_root, monkeypatch):
     assert releases.read_outcome(project_root, "rollback")["status"] == "error"
 
 
+@pytest.mark.parametrize("artifact", [None, IMAGE])
+def test_a_drill_the_register_does_not_know(run, project_root, artifact):
+    log = project_root / releases.LOG
+    log.unlink()
+    assert run(artifact=artifact) == ("fail", ["ROLLBACK_NOT_TESTED_IN_STAGING"])
+    put(project_root, "1.3.0", "ok", "staging")  # un'altra versione, o un altro ambiente
+    put(project_root, "1.4.0", "ok", "collaudo", "2026-10-15T10:00:00+02:00")
+    assert run(artifact=artifact) == ("fail", ["ROLLBACK_NOT_TESTED_IN_STAGING"])
+
+
 def test_a_drill_before_the_release_in_staging(run, project_root, monkeypatch):
+    (project_root / releases.LOG).unlink()
     settings(project_root, '{staging: "https://s.example.test"}')
     outcomes(project_root, artifact=IMAGE, names=releases.BEFORE_STAGING)
     assert start(project_root, "staging", artifacts=[IMAGE]) == []  # 2026-10-17
@@ -106,6 +135,7 @@ REBUILT = "ROLLBACK_NOT_TESTED_IN_STAGING"
 @pytest.fixture
 def builds(run, project_root, monkeypatch):
     """La 1.4.0 in staging il 15, ricostruita il 17 alle 10; `drill(data, artefatto)` controlla il piano."""
+    (project_root / releases.LOG).unlink()
     settings(project_root, '{staging: "https://s.example.test"}')
     for day, image in (("15", IMAGE), ("17", OTHER)):
         monkeypatch.setenv("AVT_NOW", f"2026-10-{day}T10:00:00+02:00")
@@ -137,16 +167,6 @@ def test_the_hour_of_the_drill(run, day, expected):
 
 # ---------------------------------------------------------------- il primo rilascio
 FIRST = PLAN.replace("| Versione precedente | 1.3.0 |", "| Versione precedente | nessuna |")
-
-
-def put(root, version, result):
-    """Una riga di produzione nel registro, come la scrive release-record.py."""
-    row = {"env": "production", "version": version, "at": "2026-10-17T10:00:00+02:00"}
-    rows = [{**row, "event": "start", "production": True, "approval": "APR-0001", "migrations": [],
-             "artifacts": [{"artifact": IMAGE, "digest": "a" * 64}]}]
-    rows += [{**row, "event": "finish", "result": result}] if result else []
-    with open(root / releases.LOG, "a", encoding="utf-8") as handle:
-        handle.writelines(json.dumps(r) + "\n" for r in rows)
 
 
 @pytest.mark.parametrize("version,result,ok", [
@@ -354,6 +374,7 @@ def test_the_plan_of_the_skill_is_valid(run):
 
 
 def test_script(run, run_script, project_root):
+    both_in_staging(project_root)
     run()
     other = IMAGE.replace("a" * 64, "b" * 64)
     assert run_script(SCRIPT, "--plan", "piano.md", "--artifact", IMAGE, "--artifact", other)[0] == 0
