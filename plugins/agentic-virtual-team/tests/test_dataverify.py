@@ -3,6 +3,7 @@ import hashlib
 import random
 import sqlite3
 import time
+from contextlib import closing
 
 import pytest
 
@@ -356,6 +357,77 @@ def test_sqlite_only_real_tables(project_root):
     con.commit()
     con.close()
     assert _codes(_verify(project_root, "a.db", "b.db", null=None)) == ["INPUT_NOT_FOUND"]
+
+
+def _computed(root, column, rows=1):
+    """Due file uguali con la colonna calcolata `column`."""
+    for name in ("a.db", "b.db"):
+        (root / name).unlink(missing_ok=True)
+        with closing(sqlite3.connect(root / name)) as con:
+            con.execute(f"CREATE TABLE clienti (id INTEGER PRIMARY KEY{column if column[0] == ',' else ''})")
+            con.executemany("INSERT INTO clienti (id) VALUES (?)", ((i,) for i in range(rows)))
+            if column[0] != ",":  # aggiunta dopo non si calcola qui, ma solo in lettura
+                con.execute(f"ALTER TABLE clienti ADD COLUMN {column}")
+            con.commit()
+
+
+@pytest.mark.parametrize("column, rows", [
+    ("v AS (zeroblob(200000000))", 200),
+    ("".join(f", v{i} AS (zeroblob(90000))" for i in range(1900)), 3),
+    # SQLite non guarda l'orologio in mezzo a un'espressione: queste durerebbero decine di secondi
+    ("v AS (" + "+".join(f"instr(zeroblob({80000 + i}), zeroblob(40000)||x'01')" for i in range(900)) + ")", 1),
+    # il modello di LIKE è ricorsivo: esaurisce lo stack e il processo muore
+    ("v AS (replace(hex(zeroblob(20000)),'0','a') LIKE replace(hex(zeroblob(12000)),'0','%a')||'b')", 1),
+], ids=["valore", "colonne", "tempo", "stack"])
+def test_sqlite_computed_columns_are_not_evaluated(project_root, column, rows):
+    _computed(project_root, column, rows)
+    start = time.monotonic()
+    result = _verify(project_root, "a.db", "b.db", null=None)
+    assert result[0] == "not_run" and _codes(result, "warning") == ["COLUMN_NOT_COMPARED"]
+    assert result[1]["tables"][0]["same"] is None and time.monotonic() - start < 3
+
+
+def test_sqlite_stored_columns_next_to_a_computed_one(project_root):
+    _computed(project_root, ", v AS (id * 2), s TEXT AS (hex(id)) STORED", 9)
+    assert _verify(project_root, "a.db", "b.db", null=None)[0] == "not_run"
+    ddl = "CREATE TABLE clienti (id INTEGER PRIMARY KEY, v, s TEXT)"
+    rows = [(i, 0, str(i).encode().hex()) for i in range(9)]
+    _db(project_root, "b.db", rows, ddl)  # calcolata solo nella partenza
+    result = _verify(project_root, "a.db", "b.db", null=None)
+    assert result[0] == "not_run" and _codes(result, "warning") == ["COLUMN_NOT_COMPARED"]
+    _db(project_root, "b.db", [*rows[:8], (8, 0, "x")], ddl)
+    result = _verify(project_root, "a.db", "b.db", null=None)
+    assert result[0] == "fail" and _codes(result) == ["CHECKSUM_MISMATCH", "SAMPLE_MISMATCH"]
+    _db(project_root, "b.db", [(i, r[2]) for i, r in enumerate(rows)], "CREATE TABLE clienti (id INTEGER PRIMARY KEY, s TEXT)")
+    assert _codes(_verify(project_root, "a.db", "b.db", null=None)) == ["COLUMN_MISSING"]
+
+
+def test_sqlite_key_that_is_computed(project_root):
+    _computed(project_root, "v AS (id)", 2)
+    assert _codes(_verify(project_root, "a.db", "b.db", null=None, keys=("clienti=v",))) == ["INPUT_INVALID"]
+    _db(project_root, "a.db", [(1, 1), (2, 3)], "CREATE TABLE clienti (id INTEGER PRIMARY KEY, v)")
+    result = _verify(project_root, "a.db", "b.db", null=None, keys=("clienti=v",))
+    assert result[0] == "fail" and _codes(result) == ["CHECKSUM_MISMATCH"]
+
+
+@pytest.mark.skipif(not hasattr(sqlite3.Connection, "setlimit"), reason="serve Python 3.11")
+def test_sqlite_long_stored_value(project_root, monkeypatch):
+    monkeypatch.setattr(dataverify, "MAX_VALUE_BYTES", 5000)
+    for name in ("a.db", "b.db"):
+        _db(project_root, name, [(1, "x" * 6000, 1.0)])
+    result = _verify(project_root, "a.db", "b.db", null=None)
+    assert result[0] == "fail" and _codes(result) == ["INPUT_TOO_LARGE"] and "5000 byte" in result[2][0].message
+
+
+def test_sqlite_has_a_time_limit(project_root, monkeypatch):
+    monkeypatch.setattr(dataverify, "_SECONDS", 0.1)
+    monkeypatch.setattr(dataverify, "_SECONDS_PER_MIB", 0)
+    for name in ("a.db", "b.db"):
+        _db(project_root, name, [(i, "x", 1.0) for i in range(100_000)])
+    start = time.monotonic()
+    result = _verify(project_root, "a.db", "b.db", null=None)
+    assert result[0] == "fail" and _codes(result) == ["INPUT_TOO_LARGE"] and "secondi" in result[2][0].message
+    assert time.monotonic() - start < 2
 
 
 @pytest.mark.parametrize("data", [b"", b"non sqlite", b"SQLite format 3\x00" + b"\xff" * 5000])

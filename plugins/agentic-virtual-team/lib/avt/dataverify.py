@@ -7,12 +7,18 @@ righe e un'impronta che non dipende dall'ordine: la somma delle impronte delle r
 una riga ripetuta al posto di un'altra. Se l'impronta è diversa e la chiave è nota, si cercano le righe
 diverse. I valori non si mostrano mai: possono essere dati personali.
 
+Un file SQLite piccolo può chiedere molto. Viste, tabelle virtuali e colonne calcolate a ogni lettura (`VIRTUAL`)
+non si leggono: una sola espressione può produrre valori enormi, o durare ore senza che SQLite si possa fermare.
+Per il resto ci sono un limite alla lunghezza di un valore e un tempo massimo. Prima di Python 3.11 la lunghezza
+non si può limitare: lì un valore salvato può essere grande quanto il file.
+
 I CSV si leggono qui, e non con il modulo `csv`, perché conta se un campo è tra virgolette: come in COPY, tra
 virgolette è sempre testo e senza virgolette è NULL se è uguale al marcatore."""
 
 import os
 import re
 import sqlite3
+import time
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass
@@ -27,6 +33,8 @@ from avt.text import CappedDetails, clip
 
 MAX_FILE_BYTES = 2 * 1024 ** 3
 MAX_RECORD_CHARS = 64 * 1024 * 1024
+MAX_VALUE_BYTES = 64 * 1024 * 1024  # un valore di SQLite
+_SECONDS, _SECONDS_PER_MIB = 30, 5  # tempo massimo di lettura; un confronto normale usa meno di 1 s per MiB
 MAX_SAMPLE = 1000
 MAX_TABLES = 1000
 _MAX_CELLS = 2_000_000  # impronte di valori tenute in memoria, per parte, per cercare le righe diverse
@@ -138,6 +146,9 @@ class _Csv:
     def key(self, table: str) -> list[str]:
         return []
 
+    def computed(self, table: str) -> list[str]:
+        return []
+
     def close(self) -> None:
         pass
 
@@ -225,16 +236,42 @@ class _Sqlite:
             self.connection = sqlite3.connect(f"{path.as_uri()}?mode=ro&immutable=1", uri=True)
         except sqlite3.Error as exc:
             raise _invalid(f"{self.arg}: file SQLite non leggibile") from exc
+        self.size = path.stat().st_size
+        self.allow(self.size)
         try:
+            if hasattr(self.connection, "setlimit"):  # Python 3.11
+                self.connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)
+            self.connection.set_progress_handler(self._expired, 1000)
             self.connection.execute("PRAGMA trusted_schema=OFF")
             # le viste e le tabelle virtuali calcolano i dati: non sono dati migrati
             self.names = {name.casefold(): name for name, sql in self.connection.execute(
                 "SELECT name, sql FROM sqlite_master WHERE type = 'table'")
                 if not name.startswith("sqlite_") and not str(sql).upper().startswith("CREATE VIRTUAL")}
-        except (sqlite3.Error, UnicodeError) as exc:
+        except (sqlite3.Error, UnicodeError, MemoryError) as exc:
             self.connection.close()
-            raise _invalid(f"{self.arg}: file SQLite danneggiato") from exc
+            raise self._refused(exc, self.arg, "file SQLite danneggiato") from exc
         self.connection.text_factory = lambda data: (data,)
+
+    def allow(self, size: int) -> None:
+        """Da qui parte il tempo massimo, per leggere `size` byte."""
+        self.seconds = _SECONDS + _SECONDS_PER_MIB * size / 1024 ** 2
+        self.deadline = time.monotonic() + self.seconds
+
+    def _expired(self) -> bool:
+        return time.monotonic() > self.deadline
+
+    def _refused(self, exc: Exception, where: str, otherwise: str) -> AvtError:
+        """L'errore da dare: quale limite è stato superato, o `otherwise`."""
+        if self._expired():
+            reason = (f"lettura fermata dopo {self.seconds:.0f} secondi, il massimo per file di questa grandezza. Verifica "
+                      "l'integrità del file, o esporta le tabelle in CSV")
+        elif isinstance(exc, sqlite3.DataError):  # SQLITE_TOOBIG
+            reason = f"un valore supera {MAX_VALUE_BYTES} byte: va confrontato a parte"
+        elif isinstance(exc, MemoryError):
+            reason = "la memoria non basta per leggere una riga"
+        else:
+            return _invalid(f"{where}: {otherwise}")
+        return AvtError("INPUT_TOO_LARGE", f"{where}: {reason}", status="fail")
 
     def close(self) -> None:
         self.connection.close()
@@ -248,25 +285,40 @@ class _Sqlite:
                            "valgono)", status="fail")
         return '"' + self.names[table.casefold()].replace('"', '""') + '"'
 
+    def _info(self, table: str) -> list[tuple[str, int, bool]]:
+        """(nome, posizione nella chiave primaria, calcolata a ogni lettura) di ogni colonna."""
+        name = self._quoted(table)
+        try:
+            # 2 è VIRTUAL; una colonna STORED (3) sta nel file come le altre
+            return [(row[1][0].decode("utf-8"), row[5], row[6] == 2)
+                    for row in self.connection.execute(f"PRAGMA table_xinfo({name})")]
+        except (sqlite3.Error, UnicodeError, MemoryError) as exc:
+            raise self._refused(exc, f"{self.arg}, tabella {clip(table)}", "non leggibile") from exc
+
     def key(self, table: str) -> list[str]:
-        rows = self.connection.execute(f"PRAGMA table_info({self._quoted(table)})").fetchall()
-        return [row[1][0].decode("utf-8", "replace").casefold() for row in sorted(rows, key=lambda r: r[5]) if row[5]]
+        return [name.casefold() for name, place, _ in sorted(self._info(table), key=lambda column: column[1]) if place]
+
+    def computed(self, table: str) -> list[str]:
+        return [name.strip().casefold() for name, _, virtual in self._info(table) if virtual]
 
     def read(self, table: str) -> tuple[list[str], Iterator[Row]]:
         where = f"{self.arg}, tabella {clip(table)}"
+        # con il prefisso, un nome sbagliato è un errore e non un testo
+        columns = ", ".join('t."' + name.replace('"', '""') + '"' for name, _, virtual in self._info(table) if not virtual)
         try:
-            cursor = self.connection.execute(f"SELECT * FROM {self._quoted(table)}")
-        except sqlite3.Error as exc:
-            raise _invalid(f"{where}: non leggibile") from exc
+            cursor = self.connection.execute(f"SELECT {columns} FROM {self._quoted(table)} AS t")
+        except (sqlite3.Error, MemoryError) as exc:
+            raise self._refused(exc, where, "non leggibile") from exc
         return _columns([item[0] for item in cursor.description], where), self._rows(cursor, where)
 
-    @staticmethod
-    def _rows(cursor: sqlite3.Cursor, where: str) -> Iterator[Row]:
+    def _rows(self, cursor: sqlite3.Cursor, where: str) -> Iterator[Row]:
         try:
             for number, row in enumerate(cursor, 1):
+                if self._expired():  # poche righe molto grandi: SQLite fa pochi passi
+                    raise sqlite3.OperationalError("interrupted")
                 yield number, [_encoded(value) for value in row]
-        except sqlite3.Error as exc:
-            raise _invalid(f"{where}: dati danneggiati") from exc
+        except (sqlite3.Error, MemoryError) as exc:
+            raise self._refused(exc, where, "dati danneggiati") from exc
 
 
 Source = _Csv | _Sqlite
@@ -350,20 +402,27 @@ class _Verify:
         key = key or self.source.key(name)
         for column in key:
             if column not in old:
-                raise _invalid(f"--key: la tabella {clip(name)} non ha la colonna {clip(column)}")
-        before, after = set(old), set(new)
-        missing = [column for column in old if column not in after]
-        extra = [column for column in new if column not in before]
+                raise _invalid(f"--key: la tabella {clip(name)} non ha la colonna {clip(column)}, o la calcola")
+        virtual, other = self.source.computed(name), self.target.computed(name)
+        before, after = {*old, *virtual}, {*new, *other}
+        missing = [column for column in [*old, *virtual] if column not in after]
+        extra = [column for column in [*new, *other] if column not in before]
+        skipped = sorted({*virtual, *other} & before & after)
         if missing:
             self.error("COLUMN_MISSING", f"Colonne assenti nella destinazione: {clip(', '.join(missing))}", name)
         if extra:
             self.warn("SCHEMA_EXTRA", f"Colonne non confrontate, la partenza non le ha: {clip(', '.join(extra))}", name)
-        columns = [column for column in old if column in after]
-        key = [] if missing else key
+        if skipped:
+            self.partial = True
+            self.warn("COLUMN_NOT_COMPARED", f"Colonne calcolate a ogni lettura, non confrontate: {clip(', '.join(skipped))}. "
+                      "Controlla che l'espressione sia la stessa, o esporta le tabelle in CSV", name)
+        stored = set(new)
+        columns = [column for column in old if column in stored]
+        key = [] if missing or not stored.issuperset(key) else key
         self.source.start()
         self.target.start()
         a, b = _sum(self.source, name, columns, key), _sum(self.target, name, columns, key)
-        same = None if missing else (a.rows, a.total) == (b.rows, b.total)
+        same = None if missing else (a.rows, a.total) == (b.rows, b.total) and (None if skipped else True)
         if a.rows != b.rows:
             self.error("ROW_COUNT_MISMATCH", f"{a.rows} righe nella partenza, {b.rows} nella destinazione", name)
         if not missing and (self.source.ambiguous or self.target.ambiguous):
@@ -460,6 +519,9 @@ def verify(root: Path, source: str, target: str, tables: str, sample: int, null:
     with closing(_open(root, source, null)) as old, closing(_open(root, target, null)) as new:
         if old.kind != new.kind:
             raise _invalid("Partenza e destinazione devono essere due file SQLite o due cartelle di file CSV")
+        if isinstance(old, _Sqlite) and isinstance(new, _Sqlite):
+            for side in (old, new):  # un solo tempo massimo, per tutte le tabelle di entrambi
+                side.allow(old.size + new.size)
         run, done = _Verify(old, new, sample), []
         for name in names:
             try:
