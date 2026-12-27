@@ -9,7 +9,7 @@ from avt import clock, config, paths
 from avt.agents import AGENTS
 from avt.defaults import DEFAULT_MODEL_RANGES, TASK_TYPE_SHIFT
 from avt.errors import AvtError
-from avt.locking import atomic_write_text
+from avt.locking import atomic_write_text, file_lock
 
 # Modelli di configurazione copiati da `init` (E4): <plugin>/skills/orchestrate-flow/templates.
 TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "skills" / "orchestrate-flow" / "templates"
@@ -81,6 +81,12 @@ def evaluate(expr: str, project: dict, facts: dict[str, str]) -> bool | str:
     if op is None:
         return actual.strip().lower() in _TRUE
     return (actual == expected) if op == "==" else (actual != expected)
+
+
+def runtime_fact(expr: str | None) -> str | None:
+    """Il fatto di esecuzione da cui dipende una condizione `when`, None se non ne usa."""
+    match = re.match(_NAME, (expr or "").strip())
+    return match.group(0) if match and match.group(0) in RUNTIME_FACTS else None
 
 
 def _bad(path: Path, message: str) -> AvtError:
@@ -263,6 +269,89 @@ def load_recorded(root: Path) -> dict:
     if not isinstance(data, dict):
         raise AvtError("CONFIG_INVALID", f"{path}: attesa una mappa.")
     return data
+
+
+def record_fact(root: Path, facts: dict[str, str], by: str, change: str | None = None) -> list[str]:
+    """Aggiunge fatti sì/no al flusso registrato senza iniziare una nuova esecuzione; restituisce i
+    nomi cambiati. Ogni scrittura resta in `fact_log` (chi, quando, valore di prima). Un valore opposto
+    a quello registrato vuole un motivo in `change`; non può mai togliere l'approvazione di una fase."""
+    if by not in AGENTS:
+        raise AvtError("ARGS_INVALID", f"--by: agente sconosciuto {by!r}")
+    if change is not None and not change.strip():
+        raise AvtError("ARGS_INVALID", "--change vuole un motivo")
+    for name, value in facts.items():
+        if name == "wave":
+            raise AvtError("ARGS_INVALID", "'wave' cambia a ogni wave: non è un fatto dell'esecuzione")
+        if value not in ("true", "false"):
+            raise AvtError("ARGS_INVALID", f"--fact {name}: attesi 'true' o 'false', non {value!r}")
+    path = _flusso_path(root)
+    if not path.is_file():
+        load_recorded(root)  # FLOW_NOT_RECORDED, senza creare il file del lock
+    with file_lock(path):
+        data = load_recorded(root)
+        resolved = data.get("resolved")
+        current, log = data.setdefault("facts", {}), data.setdefault("fact_log", [])
+        if not isinstance(resolved, dict) or not isinstance(resolved.get("phases"), list) \
+                or not isinstance(current, dict) or not isinstance(log, list):
+            raise AvtError("CONFIG_INVALID", f"{path}: flusso registrato non valido.")
+        same = {n for n, v in facts.items() if n in current
+                and (str(current[n]).strip().lower() in _TRUE) == (v == "true")}
+        changed = [n for n in facts if n not in same]
+        opposite = [n for n in changed if n in current]
+        if opposite and change is None:
+            raise AvtError("FACT_CONFLICT", f"{opposite[0]} è già registrato come "
+                           f"{current[opposite[0]]!r}: per cambiarlo serve --change con il motivo",
+                           status="fail")
+        dropped = _drops_approval(resolved, current, {**current, **facts})
+        if dropped:
+            raise AvtError("FACT_CONFLICT", f"un fatto non toglie l'approvazione della fase {dropped}, "
+                           "nemmeno con --change: serve una nuova approvazione dell'utente",
+                           status="fail")
+        for name in changed:
+            log.append({"name": name, "value": facts[name], "previous": current.get(name),
+                        "at": clock.iso(clock.now()), "by": by, "reason": change})
+            current[name] = facts[name]
+        if changed:
+            _apply_facts(resolved, current, set(changed))
+            atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    return changed
+
+
+def has_wave_plan(recorded: dict) -> bool:
+    """Il flusso lavora su un piano di wave; in `fix` e `review` `W01` è solo un'etichetta."""
+    resolved = recorded.get("resolved")
+    phases = resolved.get("phases") if isinstance(resolved, dict) else None
+    return any(isinstance(p, dict) and (p.get("per_wave") or p.get("gate") == "wave_exit")
+               for p in phases or [])
+
+
+def _drops_approval(resolved: dict, before: dict, after: dict) -> str | None:
+    """La prima fase la cui approvazione serviva con i fatti `before` e non con `after`."""
+    for phase in resolved["phases"]:
+        when = phase.get("gate_when")
+        if phase.get("gate") == "approval" and runtime_fact(when) \
+                and evaluate(when, {}, before) is True and evaluate(when, {}, after) is False:
+            return phase["id"]
+    return None
+
+
+def _apply_facts(resolved: dict, facts: dict, names: set[str]) -> None:
+    """Rivaluta i passi che dipendono dai fatti cambiati. Un passo escluso resta al suo posto con
+    `condition` falsa; uno escluso alla registrazione, se ora serve, torna in fondo alla fase."""
+    for phase in resolved["phases"]:
+        for step in phase.get("steps") or []:
+            if runtime_fact(step.get("when")) in names:
+                step["condition"] = evaluate(step["when"], {}, facts)
+        kept = []
+        for item in resolved.get("skipped") or []:
+            if item.get("phase") == phase["id"] and runtime_fact(item.get("when")) in names \
+                    and evaluate(item["when"], {}, facts) is True:
+                phase["steps"].append({"agents": item["agents"], "parallel": False, "optional": False,
+                                       "instances": None, "priority": None, "dynamic": None,
+                                       "when": item["when"], "condition": True})
+            else:
+                kept.append(item)
+        resolved["skipped"] = kept
 
 
 def recorded_at(recorded: dict) -> datetime:

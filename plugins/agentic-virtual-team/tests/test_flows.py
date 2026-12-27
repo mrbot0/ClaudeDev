@@ -228,3 +228,83 @@ def test_every_flow_phase_accepts_an_approval():
     text = (Path(__file__).parents[1] / "skills/orchestrate-flow/templates/profiles.yaml").read_text(encoding="utf-8")
     used = {phase["id"] for flow in yaml.safe_load(text)["flows"].values() for phase in flow["phases"]}
     assert used <= set(PHASES)
+
+
+# ---------------------------------------------------------------- fatti a esecuzione iniziata
+def _flusso(root):
+    return json.loads((root / ".team-memory/stato/flusso.json").read_text(encoding="utf-8"))
+
+
+def test_fact_keeps_the_run_and_leaves_a_trace(project_root, cfg, run_script, monkeypatch):
+    code, out = run_script(SCRIPT, "fact", "--fact", "architecture_changed=false")
+    assert code == 3 and out["details"][0]["code"] == "FLOW_NOT_RECORDED"
+    run_script(SCRIPT, "feature", "--record")
+    before = _flusso(project_root)
+    monkeypatch.setenv("AVT_NOW", "2026-10-17T11:00:00+02:00")
+    args = (SCRIPT, "fact", "--fact", "architecture_changed=false", "--by", "ArchitectureLead")
+    code, out = run_script(*args)
+    assert code == 0 and out["changed"] == ["architecture_changed"]
+    data = _flusso(project_root)
+    assert data["recorded"] == before["recorded"] and data["resolved"] == before["resolved"]
+    assert data["facts"] == {"architecture_changed": "false"}
+    assert data["fact_log"] == [{"name": "architecture_changed", "value": "false", "previous": None,
+                                 "at": "2026-10-17T11:00:00+02:00", "by": "ArchitectureLead",
+                                 "reason": None}]
+    code, out = run_script(*args)  # lo stesso valore: nulla da scrivere
+    assert code == 0 and out["changed"] == [] and _flusso(project_root) == data
+
+
+def test_fact_does_not_change_a_value_silently(project_root, cfg, run_script):
+    run_script(SCRIPT, "feature", "--fact", "architecture_changed=false", "--record")
+    before = _flusso(project_root)
+    code, out = run_script(SCRIPT, "fact", "--fact", "architecture_changed=true")
+    assert code == 1 and out["details"][0]["code"] == "FACT_CONFLICT"
+    assert _flusso(project_root) == before
+    code, out = run_script(SCRIPT, "fact", "--fact", "architecture_changed=true",
+                           "--change", "nuovo servizio")
+    data = _flusso(project_root)
+    assert code == 0 and data["facts"] == {"architecture_changed": "true"}
+    assert data["fact_log"][0]["previous"] == "false"
+    assert data["fact_log"][0]["reason"] == "nuovo servizio"
+
+
+def test_fact_updates_the_steps_that_depend_on_it(project_root, cfg, run_script):
+    def smoke():
+        phases = _flusso(project_root)["resolved"]["phases"]
+        release = next(p for p in phases if p["id"] == "rilascio")
+        return [s["condition"] for s in release["steps"] if "PlaywrightTest" in s["agents"]]
+
+    run_script(SCRIPT, "new-project", "--record")
+    assert smoke() == ["runtime"]
+    run_script(SCRIPT, "fact", "--fact", "smoke_tests_requested=false")
+    assert smoke() == [False]
+    run_script(SCRIPT, "fact", "--fact", "smoke_tests_requested=true", "--change", "chiesti")
+    assert smoke() == [True]
+    run_script(SCRIPT, "new-project", "--fact", "smoke_tests_requested=false", "--record")
+    assert smoke() == []
+    run_script(SCRIPT, "fact", "--fact", "smoke_tests_requested=true", "--change", "chiesti")
+    assert smoke() == [True]
+
+
+def test_fact_bad_arguments(project_root, cfg, run_script):
+    run_script(SCRIPT, "feature", "--record")
+    before = _flusso(project_root)
+    for bad in (["fact"], ["fact", "--fact", "wave=first"], ["fact", "--fact", "pippo=true"],
+                ["fact", "--fact", "architecture_changed=forse"],
+                ["fact", "--fact", "architecture_changed=true", "--by", "Nessuno"],
+                ["fact", "--fact", "architecture_changed=true", "--change", " "],
+                ["fact", "--fact", "architecture_changed=true", "--record"],
+                ["feature", "--by", "ArchitectureLead"]):
+        code, out = run_script(SCRIPT, *bad)
+        assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID", bad
+    assert _flusso(project_root) == before
+
+
+def test_fact_cannot_remove_an_approval(project_root, cfg, run_script):
+    run_script(SCRIPT, "feature", "--record")
+    run_script(SCRIPT, "fact", "--fact", "architecture_changed=true")
+    before = _flusso(project_root)
+    for extra in ([], ["--change", "ripensamento"]):
+        code, out = run_script(SCRIPT, "fact", "--fact", "architecture_changed=false", *extra)
+        assert code == 1 and out["details"][0]["code"] == "FACT_CONFLICT"
+    assert "approvazione" in out["summary"] and _flusso(project_root) == before

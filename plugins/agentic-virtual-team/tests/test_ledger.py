@@ -218,3 +218,75 @@ def test_stale_work_uses_the_active_profile(project_root, monkeypatch, local_par
     start(project_root, "W03-T02", "BackendEngineer", "sonnet", ["a.py"])
     monkeypatch.setenv("AVT_NOW", "2026-10-17T10:10:00+02:00")
     assert [d.code for d in now_view(project_root)[1]] == ["STALE_WORK"]
+
+
+def test_cli_append_accepts_the_fields_of_spec_5_3(project_root, run_script):
+    def add(event, *fields):
+        extra = [part for field in fields for part in ("--field", field)]
+        return run_script(LEDGER, "append", "--task", "W03-T02", "--event", event, *extra)
+
+    for event, fields in (("review", ("spec=ok", "quality=changes", "FND-0310,FND-0311")),
+                          ("fix-round", ("1/5", "addressed=2", "open=0")),
+                          ("complete", ("review-clean",))):
+        code, out = add(event, *fields)
+        assert code == 0 and out["line"].endswith(" | ".join(("W03-T02", event, *fields)))
+    assert read(project_root, "W03")[-1]["fields"] == ["review-clean"]
+    for bad in ("", " ", "a | b", "a\nb"):
+        code, out = add("complete", bad)
+        assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID"
+
+
+@pytest.mark.parametrize("bad", ["x\u2028y", "x\u2029y", "x\x85y", "x\x0by", "x\x0cy", "x\x1cy", "x\n",
+                                 "a |", "a | b"])
+def test_a_field_is_one_line_and_one_field(project_root, bad):
+    append(project_root, "W03-T02", "complete", ["ok"])
+    with pytest.raises(AvtError) as e:
+        append(project_root, "W03-T02", "complete", [bad])
+    assert e.value.code == "ARGS_INVALID"
+    with pytest.raises(AvtError):
+        start(project_root, "W03-T02", "BackendEngineer", "sonnet", ["a", bad])
+    assert [r["fields"] for r in read(project_root, "W03")] == [["ok"]]
+
+
+# ---------------------------------------------------------------- elenco dei task del piano
+def _wave_file(root, *tasks):
+    folder = root / "docs" / "waves"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "wave-03-x.md").write_text(
+        "---\nid: W03\ntype: wave\n---\n## Task\n" + "".join(
+            f"\n### {t} — Task\n- **Agente:** BackendEngineer\n" for t in tasks), encoding="utf-8")
+
+
+def test_the_plan_is_recorded_when_it_changes(project_root, monkeypatch):
+    from avt import scheduler
+    from avt.ledger import read_plan
+    assert read_plan(project_root, "W03") == []
+
+    def begin(agent, minute):
+        monkeypatch.setenv("AVT_NOW", f"2026-10-17T10:{minute:02d}:00+02:00")
+        scheduler.enqueue(project_root, agent, "W03-avvio", "design", 1)
+        scheduler.start(project_root, agent, "W03-avvio")
+
+    begin("ContextKnowledge", 0)  # nessun file di wave: nulla da registrare
+    assert read_plan(project_root, "W03") == []
+    _wave_file(project_root, "W03-T01", "W03-T02")
+    begin("DevelopmentLead", 1)
+    begin("BestPracticeIdiomatic", 2)
+    _wave_file(project_root, "W03-T01", "W03-T02", "W03-T03")
+    begin("RefactoringSynthesizer", 3)
+    assert [(e["at"][11:16], len(e["tasks"])) for e in read_plan(project_root, "W03")] \
+        == [("10:01", 2), ("10:03", 3)]
+    (project_root / "docs/waves/wave-03-x.md").write_text("---\nid: [", encoding="utf-8")
+    begin("DecisionScribe", 4)  # un piano illeggibile non ferma l'avvio
+    assert len(read_plan(project_root, "W03")) == 2
+
+
+def test_a_fix_has_no_plan(project_root):
+    from avt import flows, scheduler
+    from avt.ledger import read_plan
+    flows.init_config(project_root)
+    flows.record(project_root, "fix", {}, flows.resolve(project_root, "fix", {}))
+    _wave_file(project_root, "W03-T01")
+    scheduler.enqueue(project_root, "DebuggingRCA", "W03-rca", "debug", 1)
+    scheduler.start(project_root, "DebuggingRCA", "W03-rca")
+    assert read_plan(project_root, "W03") == []

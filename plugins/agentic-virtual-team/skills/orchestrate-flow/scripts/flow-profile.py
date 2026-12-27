@@ -41,7 +41,22 @@ def _init(args) -> Result:
                   extra={"created": out["created"], "existing": out["existing"]})
 
 
+def _fact(args) -> Result:
+    if args.record or not args.fact:
+        raise AvtError("ARGS_INVALID", "fact vuole almeno un --fact e non ammette --record.")
+    facts = _parse_facts(args.fact)
+    root = paths.project_root(args.root)
+    changed = flows.record_fact(root, facts, args.by or "EngineeringManager", args.change)
+    summary = f"Fatti registrati: {', '.join(changed)}" if changed else "Fatti già registrati: nulla cambia"
+    return Result(TOOL, VERSION, Status.PASS, summary, [],
+                  extra={"changed": changed, "facts": flows.load_recorded(root)["facts"]})
+
+
 def handler(args) -> Result:
+    if args.flow == "fact":
+        return _fact(args)
+    if args.by or args.change is not None:
+        raise AvtError("ARGS_INVALID", "--by e --change valgono solo con fact.")
     if args.flow == "init":
         return _init(args)
     facts = _parse_facts(args.fact)
@@ -59,9 +74,11 @@ def handler(args) -> Result:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="flow-profile.py", description=__doc__)
     parser.add_argument("--root")
-    parser.add_argument("flow", metavar="init|flusso")
+    parser.add_argument("flow", metavar="init|fact|flusso")
     parser.add_argument("--fact", action="append", default=[], metavar="nome=valore")
     parser.add_argument("--record", action="store_true")
+    parser.add_argument("--by", metavar="Agente", help="con fact: chi stabilisce il fatto")
+    parser.add_argument("--change", metavar="motivo", help="con fact: cambia un valore già registrato")
     return run_cli(TOOL, VERSION, parser, handler)
 
 

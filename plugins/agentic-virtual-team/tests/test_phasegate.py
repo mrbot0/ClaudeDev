@@ -155,7 +155,8 @@ def test_runtime_warning(project_root, monkeypatch):
     details, extra = phasegate.check(project_root, "sviluppo", "W03")
     assert [(d.code, d.severity, d.where) for d in details] == [
         ("CONDITION_RUNTIME", "warning", "DevEnvironment"),
-        ("CONDITION_RUNTIME", "warning", "CIPipelineEngineer")]
+        ("CONDITION_RUNTIME", "warning", "CIPipelineEngineer"),
+        ("AUDIT_MISSING", "warning", "W03")]
     assert extra["runtime"] == ["DevEnvironment", "CIPipelineEngineer"]
     assert "SecuritySAST" not in extra["required"]
 
@@ -220,3 +221,21 @@ def test_rerecorded_flow_ignores_previous_wave_steps(project_root, monkeypatch):
     flows.record(project_root, "fix", {}, flows.resolve(project_root, "fix", {}))
     _, extra = phasegate.check(project_root, "sviluppo", "W01")
     assert extra["done"] == []
+
+
+@pytest.mark.parametrize("answer,expected", [
+    (None, ["APPROVAL_PENDING"]), ("reject", ["APPROVAL_NEGATIVE"]), ("A", [])])
+def test_a_fact_never_hides_an_approval(project_root, tmp_path, answer, expected):
+    _record(project_root, "feature", {"architecture_changed": "false"})
+    _all_done(project_root, ["ArchitectureLead", "ArchitectureModeling"], "architettura")
+    _apr(project_root, tmp_path, "architettura", answer)
+    details, extra = phasegate.check(project_root, "architettura", None)
+    assert [d.code for d in details] == expected and extra["gate"] == "approval"
+
+
+def test_a_refusal_counts_where_the_flow_has_no_gate(project_root, tmp_path):
+    _record(project_root, "feature")
+    _all_done(project_root, ["DevelopmentLead", "WavePlanner"], "piano")
+    assert _codes(project_root, "piano") == []
+    apr = _apr(project_root, tmp_path, "piano", "reject")
+    assert _codes(project_root, "piano") == [("APPROVAL_NEGATIVE", apr)]

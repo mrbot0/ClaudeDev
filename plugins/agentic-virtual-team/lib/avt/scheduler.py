@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from . import clock, config, models, paths
+from . import clock, config, ledger, models, paths
 from .agents import DEVELOPERS, require_agent
 from .errors import AvtError
 from .locking import atomic_write_text, file_lock
@@ -216,6 +216,7 @@ def start(root: Path, agent: str, task: str, model: str | None = None,
                                        item.get("signals") or {})
             model = msel["final"]
             selection = models.record(root, msel)
+        ledger.record_plan(root, task)  # prima dell'ora di inizio: l'elenco vale per questo avvio
         state["queue"].pop(idx)
         state["active"].append({
             "agent": agent, "task": task, "started": clock.iso(clock.now()),
