@@ -64,6 +64,7 @@ class Rule:
     notes: list[tuple[str, str, str]] = field(default_factory=list)  # (codice, messaggio, dove)
     judged: int = 0
     reason: str = ""  # perché non è applicabile
+    restarts: list[dict | int] = field(default_factory=list)  # per violazione di `_restarted`
 
     @property
     def outcome(self) -> str:
@@ -1004,11 +1005,13 @@ def _restarted(ctx: Context, rule: Rule) -> None:
     if lost:
         rule.bad(f"altre {lost} ripartenze forzate, mai riportate, non stanno più nell'elenco",
                  "flusso.json")
+        rule.restarts.append(lost)
     for run in reversed(previous):
         rule.judged += 1
         if run["open"] and (run is previous[-1] or not run.get("reported")):
             rule.bad(f"il flusso {run['flow'] or 'precedente'} è stato abbandonato alle {run['ended']} "
                      f"({run['reason']}) lasciando aperto: {'; '.join(run['open'][:5])}", "flusso.json")
+            rule.restarts.append(run)
 
 
 _RULES = (
@@ -1182,8 +1185,10 @@ def record_audit(root: Path, wave: str | None, phase: str | None,
             f"# Audit {wave or phase}", "", "## Regole", "", *_table(rules), "",
             "## Anomalie", "", *_table(anomalies(root, wave)), ""]
     atomic_write_text(path, "\n".join(text))
-    if any(r.code == "FLOW_RESTARTED" and r.violations for r in rules):
-        flows.mark_reported(root)
+    written = [x for r in rules for x in r.restarts[:MAX_SHOWN]]  # solo quelle finite nella tabella
+    if written:
+        flows.mark_reported(root, [x for x in written if isinstance(x, dict)],
+                            sum(x for x in written if isinstance(x, int)))
     return paths.rel_posix(Path(root), path)
 
 

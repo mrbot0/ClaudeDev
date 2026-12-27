@@ -333,11 +333,11 @@ def _close_run(root: Path, path: Path, restart: str | None) -> tuple[list[dict],
 
 
 def _has_flow_traces(root: Path, queue: list[dict]) -> bool:
-    """Lo stato ha lavori di fase o di wave, o `approval` di fase: un flusso c'è stato. La posta (task
-    `mail`) e le `action` non hanno bisogno di un flusso."""
-    from avt import approvals, ledger, scheduler
-    tasks = [str(e.get("task")) for e in [*queue, *scheduler.done_entries(root)]]
-    if any(t in approvals.PHASES or ledger.is_task_id(t) for t in tasks):
+    """Lo stato ha lavori, anche annullati, o `approval` di fase: un flusso c'è stato. Solo la posta
+    (task `mail`) e le `action` non hanno bisogno di un flusso."""
+    from avt import approvals, scheduler
+    if any(e.get("task") != "mail" for e in [*queue, *scheduler.done_entries(root),
+                                             *scheduler.cancelled_entries(root)]):
         return True
     try:
         return any(approvals.latest(root, phase) for phase in approvals.PHASES)
@@ -345,15 +345,21 @@ def _has_flow_traces(root: Path, queue: list[dict]) -> bool:
         return True  # voci illeggibili: `_close_run` dice quali
 
 
-def mark_reported(root: Path) -> None:
-    """Un audit scritto ha riportato le esecuzioni abbandonate: `reported` ne conserva l'ora."""
+def _run_key(run: dict) -> tuple:
+    return run.get("started"), run.get("ended"), run.get("reason")
+
+
+def mark_reported(root: Path, runs: list[dict], lost: int) -> None:
+    """Un audit scritto ha riportato queste esecuzioni abbandonate e `lost` di quelle perse: `reported`
+    ne conserva l'ora. Ciò che si è aggiunto dopo la valutazione resta da riportare."""
+    keys = {_run_key(run) for run in runs}
     path = _flusso_path(root)
     with file_lock(path):
         data = load_recorded(root)
         for run in data["previous"]:
-            if run["open"]:
+            if run["open"] and _run_key(run) in keys:
                 run.setdefault("reported", clock.iso(clock.now()))
-        data["previous_lost"] = 0
+        data["previous_lost"] = max(0, (data.get("previous_lost") or 0) - lost)
         atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 

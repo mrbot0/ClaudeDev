@@ -289,6 +289,11 @@ def done_entries(root: Path) -> list[dict]:
     return [dict(d) for d in _load(root)["done"]]
 
 
+def cancelled_entries(root: Path) -> list[dict]:
+    """Copia delle voci tolte dalla coda con `cancel`."""
+    return [dict(c) for c in _load(root).get("cancelled", [])]
+
+
 def status_view(root: Path) -> dict:
     state = _load(root)
     limits = _limits(root, _profile(root))

@@ -426,20 +426,25 @@ def test_forced_restarts_over_the_limit_are_counted(project_root, cfg, tmp_path)
         flows.record(project_root, "fix", {}, resolved, "x")
     data = flows.load_recorded(project_root)
     assert len(data["previous"]) == flows.MAX_ABANDONED and data["previous_lost"] == 3
-    flows.mark_reported(project_root)
+    flows.mark_reported(project_root, data["previous"], 2)
+    assert flows.load_recorded(project_root)["previous_lost"] == 1  # una persa dopo la lettura resta
+    flows.mark_reported(project_root, [], 1)
     flows.record(project_root, "fix", {}, resolved, "x")
     assert flows.load_recorded(project_root)["previous_lost"] == 0  # la più vecchia era già riportata
 
 
-@pytest.mark.parametrize("trace", ["queue", "done", "wave", "approval"])
+@pytest.mark.parametrize("trace", ["queue", "done", "wave", "cancelled", "custom", "approval"])
 def test_a_missing_flow_file_does_not_skip_the_checks(project_root, cfg, run_script, tmp_path, trace):
     from avt import scheduler
     if trace == "approval":
         _ask(project_root, tmp_path, "requisiti", "ok")
     else:
-        _queue(project_root, task="W01-avvio" if trace == "wave" else "requisiti", start=trace != "queue")
-    if trace in ("done", "wave"):
-        scheduler.done(project_root, "ProductLead", "requisiti" if trace == "done" else "W01-avvio", "DONE")
+        task = {"wave": "W01-avvio", "custom": "fase-del-progetto"}.get(trace, "requisiti")
+        _queue(project_root, task=task, start=trace in ("done", "wave", "custom"))
+        if trace == "cancelled":
+            scheduler.cancel(project_root, "ProductLead", task, "prova")
+        elif trace != "queue":
+            scheduler.done(project_root, "ProductLead", task, "DONE")
     code, out = _start(run_script)
     assert code == 1 and out["details"][0]["code"] == "FLOW_OPEN" and "flusso.json" in out["summary"]
     assert _start(run_script, "--restart", "file perso")[0] == 0

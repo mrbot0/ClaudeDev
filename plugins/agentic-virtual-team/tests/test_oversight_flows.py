@@ -782,3 +782,25 @@ def test_lost_restarts_are_reported(team):
     data = json.loads(path.read_text(encoding="utf-8"))
     path.write_text(json.dumps({**data, "previous_lost": 3}), encoding="utf-8")
     assert "3 ripartenze" in team.messages("FLOW_RESTARTED", phase="contesto")[0]
+
+
+def test_only_the_restarts_written_in_the_audit_are_marked(team, monkeypatch):
+    """Una ripartenza arrivata dopo la valutazione, o tagliata dal rapporto, resta da riportare."""
+    from avt import oversight
+    monkeypatch.setattr(oversight, "MAX_SHOWN", 2)
+
+    def restart(reason):
+        team.ask("requisiti", "approval", "Approvi?", "")
+        team.tick()
+        team.flow("fix", "--restart", reason)
+
+    def marked():
+        data = json.loads((team.root / ".team-memory/stato/flusso.json").read_text(encoding="utf-8"))
+        return [bool(run.get("reported")) for run in data["previous"]]
+    team.flow("feature")
+    for n in range(oversight.MAX_SHOWN + 1):
+        restart(f"motivo {n}")
+    rules = oversight.audit(team.root, None, "contesto")
+    restart("arrivata dopo")
+    oversight.record_audit(team.root, None, "contesto", rules)
+    assert marked() == [False] + [True] * oversight.MAX_SHOWN + [False]
