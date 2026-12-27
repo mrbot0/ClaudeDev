@@ -63,7 +63,8 @@ _ELSEWHERE = re.compile(r"\b(?:delegate_to|add_host|local_action)\b")  # compiti
 # ciò che esce dalla cartella: nelle inclusioni si rifiuta, altrove si segnala
 _INCLUSION = re.compile(r"(?:ansible\.(?:builtin|legacy)\.)?(?:(?:import|include)_\w+|include|roles)")
 _FILE_KEY = re.compile(r"role|name|file|dir|\w+_from")  # le altre voci di un ruolo sono parametri
-_PARENT = re.compile(r"""(?<![\w.])\.\.(?=[\\/\s"':,;)\]}]|$)""")
+_GIT = r"(?<![\w.-])\.git(?=[\\/])"
+_PARENT = re.compile(r"""(?<![\w.])\.\.(?=[\\/\s"':,;)\]}]|$)|""" + _GIT, re.I)
 _ABSOLUTE = re.compile(r"""(?:^|[\s"'=:,(\[{])(?:~?/[\w.~-]|~\\|[A-Za-z]:[\\/](?![\\/]))""")
 _VARIABLE = re.compile(r"[A-Za-z_][\w.-]{0,79}")
 
@@ -223,7 +224,7 @@ class _Scan:
                               "cui ci si collega. " + ", ".join(clip(w, 120) for w in self.sealed[:MAX_SHOWN_HOSTS])
                               + (" e altri" if len(self.sealed) > MAX_SHOWN_HOSTS else ""), clip(self.sealed[0])))
         if self.parents:
-            out.append(note("Percorsi con `..`", "se uno porta fuori dalla cartella l'impronta non lo copre",
+            out.append(note("Percorsi con `..` o dentro `.git`", "se uno porta fuori dalla cartella, o in `.git`, l'impronta non lo copre",
                             self.parents))
         if self.absolute:
             out.append(note("Percorsi assoluti", "di solito sono dei server, ma se uno è di questa macchina l'impronta "
@@ -323,7 +324,8 @@ def _judge_ansible(scan: _Scan, target: _Target, rel: str, text: str) -> None:
 
     # nascosti, `.md` e `.txt` non li legge nemmeno Ansible; un file di chiavi o non di testo non è un elenco
     name = inside if inside is not None else rel
-    ignored = any(part.startswith(".") for part in name.split("/")) or name.lower().endswith((".md", ".txt"))
+    ignored = (listing or variables) and (any(part.startswith(".") for part in name.split("/"))
+                                          or name.lower().endswith((".md", ".txt")))
     prose = ignored or "-----BEGIN" in text or "\0" in text or "\ufffd" in text
     if text.startswith(_VAULT):  # cifrato per intero
         if listing:
@@ -413,6 +415,8 @@ def _included(node: yaml.Node) -> list[str]:
 def _leaves(rel: str, text: str) -> bool:
     """Vero se `text`, scritto nel file `rel`, porta fuori dalla cartella. Con una variabile non si può dire: allora resta
     l'avviso di `_outside`."""
+    if re.search(_GIT, text, re.I):
+        return True
     if "{{" in text:
         return False
     for word in text.split():
@@ -422,7 +426,7 @@ def _leaves(rel: str, text: str) -> bool:
         elif not _FILE_KEY.fullmatch(key):
             continue
         path = path.strip("'\"").replace("\\", "/")
-        if path.startswith(("/", "~")) or re.match(r"[A-Za-z]:/", path) or _in_git(path):
+        if path.startswith(("/", "~")) or re.match(r"[A-Za-z]:/", path):
             return True
         inner = posixpath.normpath(posixpath.join(posixpath.dirname(rel), path))
         if inner == ".." or inner.startswith("../"):

@@ -404,8 +404,14 @@ def test_an_honest_project_is_not_stopped(infra, monkeypatch, rel, text):
 def test_what_is_in_git_cannot_be_included(infra, monkeypatch):
     """`.git` non entra nell'impronta: ciò che parte da lì potrebbe cambiare dopo il sì."""
     fake = Tools(monkeypatch, ansible_playbook={"stdout": GOOD}, ansible_lint=CLEAN)
-    _write(infra, "infra/ansible/altro.yml", "- import_playbook: moduli/.git/db.yml\n")
-    assert _ask(infra)[0] == "fail" and _codes(_ask(infra)) == ["LINT_ERROR"] and fake.calls == []
+    for path in ("moduli/.git/db.yml", '"{{ playbook_dir }}/.git/db.yml"', "file=.git/db.yml"):
+        _write(infra, "infra/ansible/altro.yml", f"- import_playbook: {path}\n")
+        assert _ask(infra)[0] == "fail" and _codes(_ask(infra)) == ["LINT_ERROR"] and fake.calls == []
+    for rel, text in (("ansible.cfg", "[defaults]\nlibrary = .git/moduli\n"), ("altro.yml", "- script: '{{ x }}/.git/a.sh'\n")):
+        (infra / "infra/ansible/altro.yml").unlink(missing_ok=True)
+        _write(infra, f"infra/ansible/{rel}", text)
+        assert any(d.where == f"infra/ansible/{rel}:{text.count(chr(10))}" and ".git" in d.message for d in _ask(infra)[2])
+        (infra / "infra/ansible" / rel).unlink()
     _write(infra, "infra/ansible/altro.yml", "- hosts: web\n")
     _write(infra, "infra/ansible/.git/site.yml", "- hosts: web\n")
     _config(infra, ansible={"staging": {"folder": "infra/ansible", "playbook": ".git/site.yml", "inventory": "inventari/staging"}})
@@ -418,6 +424,7 @@ def test_what_is_in_git_cannot_be_included(infra, monkeypatch):
     ("group_vars/web/vault.yml", "$ANSIBLE_VAULT;1.1;AES256\n6162\n", "group_vars/web/vault.yml"),
     ("roles/db/tasks/main.yml", "$ANSIBLE_VAULT;1.1;AES256\n6162\n", "roles/db/tasks/main.yml"),
     ("group_vars/web/vars", "#!/bin/sh\nansible_host=10.9.9.9\n", "group_vars/web/vars"),
+    ("roles/db/tasks/.nascosto.yml", "$ANSIBLE_VAULT;1.1;AES256\n6162\n", "roles/db/tasks/.nascosto.yml"),
     ("ansible_collections/a/b/plugins/x.py", "", "Collezioni")])
 def test_a_file_nobody_read_can_change_the_servers(infra, monkeypatch, rel, text, shown):
     Tools(monkeypatch)
