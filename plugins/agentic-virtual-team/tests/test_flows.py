@@ -92,8 +92,20 @@ def test_dynamic_steps(project_root, cfg):
 
 def test_unknown_flow(project_root, cfg):
     with pytest.raises(AvtError) as e:
-        flows.resolve(project_root, "port", {})
+        flows.resolve(project_root, "studio", {})
     assert _code(e) == "FLOW_UNKNOWN" and e.value.status == "fail"
+
+
+def test_port_flow(project_root, cfg):
+    phases = {p["id"]: p for p in flows.resolve(project_root, "port", {})["phases"]}
+    assert list(phases) == ["contesto", "requisiti", "architettura", "piano", "sviluppo", "accettazione"]
+    assert [phases[p]["gate"] for p in ("requisiti", "architettura")] == ["approval", "approval"]
+    assert phases["piano"]["lead"] == "PortingLead"
+    steps = phases["sviluppo"]["steps"]
+    order = [next(i for i, s in enumerate(steps) if test(s)) for test in (
+        lambda s: s.get("dynamic") == "developers_from_plan", lambda s: s["agents"] == ["PortEquivalenceVerifier"],
+        lambda s: s.get("dynamic") == "plus_routing")]
+    assert order == sorted(order) and not steps[order[1]].get("optional")
 
 
 def test_release_flow(project_root, cfg):
@@ -182,7 +194,7 @@ def test_cli_bad_fact(project_root, cfg, run_script):
 
 
 def test_cli_unknown_flow(project_root, cfg, run_script):
-    code, out = run_script(SCRIPT, "port")
+    code, out = run_script(SCRIPT, "studio")
     assert code == 1 and out["details"][0]["code"] == "FLOW_UNKNOWN"
 
 

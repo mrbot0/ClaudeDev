@@ -10,7 +10,7 @@ from avt.result import Detail
 LEAD_GROUPS: dict[str, frozenset[str]] = {
     "ProductLead": frozenset({"prodotto", "business"}),
     "ArchitectureLead": frozenset({"architettura"}),
-    "DevelopmentLead": frozenset({"sviluppo", "specialisti"}),
+    "DevelopmentLead": frozenset({"sviluppo", "specialisti", "porting"}),
     "QualityLead": frozenset({"qualita"}),
     "DeliveryLead": frozenset({"rilascio"}),
     "PortingLead": frozenset({"porting"}),
@@ -20,6 +20,7 @@ LEAD_EXTRA: dict[str, frozenset[str]] = {
     "ArchitectureLead": frozenset({"CloudPlatformEngineer", "CloudCostFinOps"}),
     "DevelopmentLead": frozenset({"CIPipelineEngineer", "ContainerOrchestration", "InfrastructureProvisioning"}),
     "QualityLead": frozenset({"TechnicalWriter", "SupplyChainSecurity"}),
+    "PortingLead": frozenset({"WavePlanner"}),
     "DeliveryLead": frozenset({"PlaywrightTest", "DynamicSecurityTesting", "OnPremInfrastructure"}),
 }
 PROTECTED_TASK_TYPES = frozenset({"design", "final_review"})

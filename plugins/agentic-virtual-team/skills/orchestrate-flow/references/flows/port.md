@@ -1,0 +1,37 @@
+# Flusso `port`: porting di un sistema esistente
+
+Notazione: `→` dopo, `∥` insieme, **[A]** approvazione obbligatoria, **[N]** notifica. "(non nel nucleo)" = agente non installato: si dichiara e si salta il passo.
+
+## Sequenza
+`DocumentIngestion` ∥ `ContextKnowledge` → `DocumentSynthesis` → `RequirementsElicitation` → `RequirementsQuality` **[A]** → `ArchitectureModeling` (destinazione) **[A]** → `PortingLead` e `WavePlanner` **[N]** → per wave: `CodePorting` / `PlatformPorting` / `DatabasePorting` → `PortEquivalenceVerifier` → sicurezza ∥ ricerca di bug → `RefactoringSynthesizer` → `AcceptanceTraceability`.
+
+## Prima di cominciare
+1. Sorgente e destinazione sono due cartelle distinte dentro la radice. Il sorgente resta congelato: è il termine di paragone.
+2. L'utente conferma che il vecchio si può eseguire in prova, e come. Se non si può, spiegagli che l'equivalenza non sarà dimostrabile e chiedi se proseguire: registra la risposta con `memory.py decision-add`.
+3. Se cambiano insieme linguaggio, piattaforma e database, sono porting in fila: si cambia una cosa alla volta.
+
+## Fasi
+1. **Contesto**: `DocumentIngestion` sui documenti, se ci sono, e `ContextKnowledge` sul codice, con l'indice di **tutto** il progetto; poi `DocumentSynthesis`. Gate: nessuno.
+2. **Requisiti** (`ProductLead`): brevi. Che cosa si porta e che cosa no, le interfacce da conservare, i vincoli della destinazione, i bug noti da conservare. Gate `approval` con `requirements-gate`.
+3. **Architettura di destinazione** (`ArchitectureLead`): `ArchitectureModeling` con la mappa tra componenti vecchi e nuovi; `TechnologyAdvisor` se la destinazione è da scegliere, `ThreatModeling` se cambiano accessi, dati personali o confini di fiducia. Gate `approval`.
+4. **Piano** (`PortingLead`): esegue `module-order.py`, sceglie la strategia e scrive `piano-porting.md`; `WavePlanner` ne ricava le wave. Un ciclo di moduli sta in una wave sola. La prima wave prepara i test di caratterizzazione sul sorgente, i comandi per eseguire vecchio e nuovo e lo scheletro della destinazione. Gate `notification`.
+5. **Sviluppo** (`DevelopmentLead`), per ogni wave come in `new-project`, con queste differenze:
+   - gli sviluppatori sono gli agenti di porting; gli adattatori e i test di caratterizzazione possono andare agli sviluppatori dell'area;
+   - i comandi in `porting.modules` di `project.yaml` li scrivi tu, dalle righe proposte da `PortEquivalenceVerifier` o dallo sviluppatore;
+   - `PortEquivalenceVerifier` (`Wnn-equivalenza`) lavora quando i task della wave sono finiti e **prima** dei revisori. Nella prima wave prova che i due programmi partano e che i casi li esercitino davvero;
+   - ogni correzione al codice portato fa ripetere `Wnn-equivalenza` sui moduli toccati, anche dopo la revisione: i risultati di prima non valgono più.
+   Gate `wave_exit`.
+6. **Accettazione** (`QualityLead`): `AcceptanceTraceability`, `TechnicalWriter` (che cosa cambia per chi usa il sistema), `DecisionScribe`. Gate `notification`.
+
+## Esito dell'equivalenza
+- **`pass`**: il modulo è equivalente sugli ingressi provati. Riporta all'utente anche che cosa non è stato confrontato.
+- **`bug nel nuovo`**: è un rilievo `critical` o `important`, che tiene chiuso il gate della wave. Torna allo sviluppatore del modulo.
+- **`bug del vecchio conservato`**: si segnala all'utente. La correzione è un task a parte, dopo il porting.
+- **Differenza che l'utente può voler accettare**: `ProjectReporter` crea una voce di approvazione di tipo `action` con la riga `accept difference: …` copiata da `diff-report.py`, da sola. Con `reject` la differenza è un `bug nel nuovo`.
+- **`not_run`**: il modulo non è chiuso. Risolvi la causa; se non si può, l'utente decide sapendo che l'equivalenza non è dimostrata. Non scrivere mai "equivalente" per un modulo `not_run`.
+
+## Dati
+`DatabasePorting` prova schema e dati su copie di prova. La migrazione dei dati veri la lancia l'utente, con un backup verificato: il flusso consegna lo script, i controlli (`schema-diff.py`, `data-verify.py`) e l'ordine dei passi.
+
+## Chiusura
+Ogni modulo del piano è portato con equivalenza `pass` o con differenze approvate, oppure è escluso con il motivo; nessun rilievo critico o importante aperto. Il riepilogo elenca bug conservati, differenze accettate e ciò che non è stato confrontato. Il rilascio è il flusso `release`.

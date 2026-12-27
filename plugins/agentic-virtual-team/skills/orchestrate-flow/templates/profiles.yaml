@@ -150,6 +150,64 @@ flows:
           - [AcceptanceTraceability]
           - [DecisionScribe]
         gate: none
+  port:
+    phases:
+      - id: contesto
+        steps:
+          - parallel: [DocumentIngestion]
+            instances: per_document_group
+            optional: true
+          - [ContextKnowledge]
+          - parallel: [DocumentSynthesis]
+            optional: true
+        gate: none
+      - id: requisiti
+        lead: ProductLead
+        steps:
+          - [RequirementsElicitation]
+          - [RequirementsQuality]
+          - [DecisionScribe]
+        gate: approval
+      - id: architettura                                 # architettura di destinazione
+        lead: ArchitectureLead
+        steps:
+          - [ArchitectureModeling]
+          - parallel: [TechnologyAdvisor, ThreatModeling]
+            optional: true
+          - [DecisionScribe]
+        gate: approval
+      - id: piano
+        lead: PortingLead
+        steps:
+          - [WavePlanner]
+          - [RiskRegister]
+          - [DecisionScribe]
+        gate: notification
+      - id: sviluppo
+        lead: DevelopmentLead
+        per_wave: true
+        steps:
+          - [ContextKnowledge]
+          - [BestPracticeIdiomatic]
+          - parallel: [DevEnvironment, CIPipelineEngineer]
+            when: "wave == first"
+          - developers_from_plan: true                   # agenti di porting, uno per modulo o gruppo
+          - [PortEquivalenceVerifier]                    # Wnn-equivalenza, prima dei revisori
+          - [DependencyManager]
+          - parallel: [SecuritySAST, KnowledgeSecurity, SupplyChainSecurity, TestingRegression, E2EQuality, ResourceConcurrency]
+            plus_routing: true
+          - [RefactoringSynthesizer]
+          - [ContextKnowledge]
+          - parallel: [DecisionScribe, LessonsLearned, TeamEvaluator]
+            priority: 4
+        gate: wave_exit
+      - id: accettazione
+        lead: QualityLead
+        steps:
+          - [AcceptanceTraceability]
+          - [TechnicalWriter]
+          - [DecisionScribe]
+        gate: notification
   fix:
     phases:
       - id: contesto

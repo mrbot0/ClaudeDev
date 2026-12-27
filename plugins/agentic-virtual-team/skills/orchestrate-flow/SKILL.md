@@ -9,7 +9,7 @@ user-invocable: false
 
 ## Quando usare questa skill
 
-All'inizio di ogni comando del team (`new-project`, `feature`, `fix`, `review`, `release`, `ingest-docs`, `status`, `resume`). La usa l'`EngineeringManager` nella sessione principale, insieme a `team-protocol` e `team-scheduler`. Chi decide non esegue: non scrivi codice né documenti di progetto, non approvi al posto dell'utente e non avvii agenti senza lo scheduler.
+All'inizio di ogni comando del team (`new-project`, `feature`, `fix`, `review`, `release`, `port`, `ingest-docs`, `status`, `resume`). La usa l'`EngineeringManager` nella sessione principale, insieme a `team-protocol` e `team-scheduler`. Chi decide non esegue: non scrivi codice né documenti di progetto, non approvi al posto dell'utente e non avvii agenti senza lo scheduler.
 
 ## Classificare la richiesta
 
@@ -22,12 +22,13 @@ Se il comando indica già il flusso, la classificazione è fatta. Altrimenti usa
 | un difetto da correggere | `fix` |
 | rivedere codice esistente | `review` |
 | rilasciare una versione già accettata | `release` |
+| spostare un sistema su un altro linguaggio, piattaforma, cloud o database | `port` |
 | leggere e capire dei documenti | `ingest-docs` |
 | analizzare una cartella di posta salvata | nessun flusso: comando `mail` |
 
 - Se la richiesta è ambigua, fai all'utente **una sola domanda**.
 - Se mescola più flussi (per esempio "aggiungi una funzione e rilascia"), esegui i flussi in sequenza e dichiaralo all'utente.
-- Flussi non presenti nel nucleo (`port`, `business`, `studio`, `browser`): di' all'utente che non sono ancora disponibili e fermati.
+- Flussi non presenti nel nucleo (`business`, `studio`, `browser`): di' all'utente che non sono ancora disponibili e fermati.
 
 Prima del flusso, se manca `.team-memory/config/project.yaml`, inizializza la configurazione:
 
@@ -63,6 +64,7 @@ Gli ID dei task di fase sono l'ID della fase; il lavoro di wave usa `Wnn-Tnn`, i
 | architettura | `architettura` | `ArchitectureLead`, `ArchitectureModeling`, `DomainModeling`, `APIDesign`, `ThreatModeling`, `IaCArchitect`, `DevilsAdvocate` | `design` |
 | architettura | `architettura` | `TechnologyAdvisor` | `design` (`classify` per una libreria minore) |
 | piano | `piano` | `DevelopmentLead`, `WavePlanner` | `design` |
+| piano (`port`) | `piano` | `PortingLead` | `design` |
 | piano | `piano` | `RiskRegister` | `summarize` |
 | sviluppo | `Wnn-rischi` | `RiskRegister`, a fine wave, se ci sono rischi aperti o nuovi | `summarize` |
 | contesto | `contesto` | `MailArchiveAnalyst`, se tra i documenti c'è posta salvata | `summarize` |
@@ -79,6 +81,7 @@ Gli ID dei task di fase sono l'ID della fase; il lavoro di wave usa `Wnn-Tnn`, i
 | sviluppo | `Wnn-infra` | `CIPipelineEngineer` (prima wave), `ContainerOrchestration`, `InfrastructureProvisioning` se la wave aggiunge servizi o risorse | `integration` |
 | sviluppo | `Wnn-Tnn` | sviluppatori del piano di `DevelopmentLead` | `implement_from_plan`, `implement_with_design`, `integration`, `mechanical_edit`, `debug` come dice il piano |
 | sviluppo | `Wnn-review` | `QualityLead` e revisori | `review`, `review_small_diff`, `re_review`, `final_review` |
+| sviluppo (`port`) | `Wnn-equivalenza` | `PortEquivalenceVerifier`, dopo gli sviluppatori e prima dei revisori; di nuovo dopo ogni correzione | `review` (`debug` se una differenza è difficile da spiegare) |
 | sviluppo | `Wnn-post-code` | `DependencyManager`, sicurezza (anche `SupplyChainSecurity`) e ricerca di bug | `review` |
 | sviluppo | `Wnn-e2e` | `E2EQuality`, se la wave collega più componenti | `integration` |
 | sviluppo | `Wnn-accettazione` | `AcceptanceTraceability`, sui requisiti della wave | `review` |

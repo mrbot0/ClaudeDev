@@ -150,7 +150,17 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/support-triage/scripts/dedupe.py",
            "skills/support-triage/scripts/triage-rules.py",
            "skills/technical-writing/scripts/docs-lint.py",
-           "skills/technical-writing/scripts/doc-coverage.py"]
+           "skills/technical-writing/scripts/doc-coverage.py",
+           "skills/porting-plan/scripts/module-order.py",
+           "skills/code-porting/scripts/port-map.py",
+           "skills/code-porting/scripts/api-surface-diff.py",
+           "skills/platform-porting/scripts/platform-scan.py",
+           "skills/database-porting/scripts/sql-dialect-scan.py",
+           "skills/database-porting/scripts/schema-diff.py",
+           "skills/database-porting/scripts/data-verify.py",
+           "skills/port-equivalence/scripts/input-capture.py",
+           "skills/port-equivalence/scripts/diff-harness.py",
+           "skills/port-equivalence/scripts/diff-report.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -348,6 +358,26 @@ READ_ONLY_COMMANDS = {
         ["--path", "docs"],
     "skills/technical-writing/scripts/doc-coverage.py":
         ["--requirements", "r.md", "--docs", "docs"],
+    "skills/porting-plan/scripts/module-order.py":
+        ["--path", "a"],
+    "skills/code-porting/scripts/port-map.py":
+        ["--source", "a", "--target", "b"],
+    "skills/code-porting/scripts/api-surface-diff.py":
+        ["--old", "a", "--new", "b"],
+    "skills/platform-porting/scripts/platform-scan.py":
+        ["--path", "a", "--targets", "linux"],
+    "skills/database-porting/scripts/sql-dialect-scan.py":
+        ["--path", "a", "--dialect", "oracle"],
+    "skills/database-porting/scripts/schema-diff.py":
+        ["--source", "a", "--target", "b", "--type-map", "c"],
+    "skills/database-porting/scripts/data-verify.py":
+        ["--source", "a", "--target", "b", "--tables", "t"],
+    "skills/port-equivalence/scripts/input-capture.py":
+        ["--source", "a", "--out", "b"],
+    "skills/port-equivalence/scripts/diff-harness.py":
+        ["--module", "m", "--inputs", "a"],
+    "skills/port-equivalence/scripts/diff-report.py":
+        ["--results", "a"],
 }
 
 
