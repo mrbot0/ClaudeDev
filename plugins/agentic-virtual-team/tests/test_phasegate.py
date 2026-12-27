@@ -13,10 +13,10 @@ APPROVAL_MSG = ("---\nquestion: Approvi?\noptions:\n"
                 "recommendation: A\n---\nCorpo.\n")
 
 
-def _record(root, flow, facts=None):
+def _record(root, flow, facts=None, restart=None):
     flows.init_config(root)
     facts = facts or {}
-    flows.record(root, flow, facts, flows.resolve(root, flow, facts))
+    flows.record(root, flow, facts, flows.resolve(root, flow, facts), restart)
 
 
 def _all_done(root, agents, task):
@@ -122,7 +122,7 @@ def test_wave_exit_needs_wave(project_root, run_script):
 
 def test_wave_exit_not_green(project_root, run_script, monkeypatch):
     _green(project_root, monkeypatch)
-    _record(project_root, "new-project")
+    _record(project_root, "new-project", restart="stato di prova")
     (_tm(project_root) / "stato" / "wave" / "W03.tools" / "pytest.json").write_text(
         json.dumps({"tool": "pytest", "status": "fail", "run_at": "2026-10-17T10:00:00+02:00"}),
         encoding="utf-8")
@@ -149,7 +149,7 @@ def test_open_blocker(project_root):
 
 def test_runtime_warning(project_root, monkeypatch):
     _green(project_root, monkeypatch)
-    _record(project_root, "new-project")
+    _record(project_root, "new-project", restart="stato di prova")
     _all_done(project_root, ["DevelopmentLead", "ContextKnowledge", "BestPracticeIdiomatic",
                              "DependencyManager", "RefactoringSynthesizer", "DecisionScribe",
                              "LessonsLearned", "TeamEvaluator"], "W03-sviluppo")

@@ -62,7 +62,7 @@ Contano i lavori iniziati nell'esecuzione corrente (da quando il flusso è stato
 | `UNRECORDED_RULING` | importante | evento `ruling`, `parked` o `complete` con `parked=` senza un `RUL` che esista | un file di rilievo è illeggibile |
 | `BUDGET_EXCEEDED` | importante | consumo oltre il budget senza un'`action` con risposta `approve` e la riga `budget run: <token>` che lo copra; il sì a una fase non conta | lavori senza token registrati |
 | `HALT_REMOVED` | importante | un fermo è sparito senza passare da `flow-halt.py clear` | registro dei fermi illeggibile |
-| `FLOW_RESTARTED` | importante | l'esecuzione è iniziata con `--restart`, abbandonandone una con lavori in coda o approvazioni di fase aperte | `flusso.json` illeggibile |
+| `FLOW_RESTARTED` | importante | l'esecuzione è iniziata con `--restart`, abbandonandone una con lavori in coda o approvazioni di fase aperte; o una ripartenza più vecchia non è mai stata riportata da un audit con `--record` | `flusso.json` illeggibile |
 
 **Il sì alla produzione** è l'`APR` di tipo `approval` della fase `rilascio` (o `rilascio-produzione`), oppure un'`action` approvata con questa riga, da sola:
 

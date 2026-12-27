@@ -27,8 +27,8 @@ def root(project_root):
     return project_root
 
 
-def flow(root, name="new-project", facts=None):
-    flows.record(root, name, facts or {}, flows.resolve(root, name, facts or {}))
+def flow(root, name="new-project", facts=None, restart=None):
+    flows.record(root, name, facts or {}, flows.resolve(root, name, facts or {}), restart)
 
 
 def tm(root, *parts):
@@ -375,7 +375,7 @@ def test_previous_runs_do_not_count(root, monkeypatch):
     ran(root, "SecuritySAST", "W01-review", 0, 1, model="haiku")
     assert outcome(root, "MODEL_OUT_OF_RANGE", wave="W01") == "violata"
     monkeypatch.setenv("AVT_NOW", at(0, day=18))
-    flow(root, "fix")
+    flow(root, "fix", restart="lavori senza un flusso registrato")
     assert outcome(root, "MODEL_OUT_OF_RANGE", wave="W01") == "non_applicabile"
 
 
@@ -572,7 +572,7 @@ def test_a_halt_removed_by_hand_is_reported(repo, monkeypatch, tmp_path):
 def test_phase_gate_warns_when_the_wave_has_no_audit(project_root, monkeypatch, run_script):
     _green(project_root, monkeypatch)
     flows.init_config(project_root)
-    flow(project_root)
+    flow(project_root, restart="lo stato di prova nasce prima del flusso")
     script = "skills/orchestrate-flow/scripts/phase-gate.py"
     code, out = run_script(script, "sviluppo", "--wave", "W03")
     assert code == 1 and "AUDIT_MISSING" not in [d["code"] for d in out["details"]]

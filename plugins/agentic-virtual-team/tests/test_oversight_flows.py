@@ -753,6 +753,32 @@ def test_a_forced_restart_stays_visible(team):
     assert "APR-0001" in message and "si cambia strada" in message
     team.flow("feature")  # registrare di nuovo, senza aver lavorato, non lo nasconde
     assert restarted() == ("fail", [], "violata")
-    team.job("contesto", "ContextKnowledge", kind="summarize")
+    for agent, status in (("ContextKnowledge", "error"), ("OversightMonitor", "DONE")):
+        team.begin(agent, "contesto", "summarize" if status == "error" else "review")
+        team.end(agent, "contesto", status)
+        team.tick()
+        team.flow("feature")  # un lavoro qualsiasi non prova che l'utente lo sappia
+        assert restarted() == ("fail", [], "violata")
+    out, _ = team.audit(None, "contesto", "--record")
+    assert "si cambia strada" in (team.root / out["report_path"]).read_text(encoding="utf-8")
+    assert restarted()[2] == "rispettata"
     team.flow("feature")
     assert restarted()[2] == "rispettata"
+
+
+def test_a_forced_restart_is_reported_in_all_its_run(team):
+    team.flow("feature")
+    team.ask("requisiti", "approval", "Approvi?", "")
+    team.flow("fix", "--restart", "x")
+    for _ in range(2):
+        assert team.audit(None, "contesto", "--record")[1]["FLOW_RESTARTED"] == "violata"
+    team.flow("fix")
+    assert team.audit(phase="contesto")[1]["FLOW_RESTARTED"] == "rispettata"
+
+
+def test_lost_restarts_are_reported(team):
+    team.flow("fix")
+    path = team.root / ".team-memory/stato/flusso.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**data, "previous_lost": 3}), encoding="utf-8")
+    assert "3 ripartenze" in team.messages("FLOW_RESTARTED", phase="contesto")[0]

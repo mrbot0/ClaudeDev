@@ -996,21 +996,19 @@ def _halt_removed(ctx: Context, rule: Rule) -> None:
 
 
 def _restarted(ctx: Context, rule: Rule) -> None:
-    """L'esecuzione corrente è iniziata con `--restart`, lasciando qualcosa di aperto. Un'esecuzione
-    senza lavori non nasconde la ripartenza che l'ha preceduta."""
+    """L'esecuzione corrente è iniziata con `--restart`, lasciando qualcosa di aperto; una ripartenza
+    più vecchia si riporta finché un audit scritto non l'ha fatto (`reported`, messo da `record_audit`)."""
     rule.reason = "nessuna esecuzione precedente"
     previous = (ctx.recorded.get("previous") or []) if ctx.since is not None else []
-    done = [_time(e["started"], "scheduler.json, data di inizio")
-            for e in scheduler.done_entries(ctx.root) if e.get("started")] if previous else []
+    lost = ctx.recorded.get("previous_lost") if ctx.since is not None else 0
+    if lost:
+        rule.bad(f"altre {lost} ripartenze forzate, mai riportate, non stanno più nell'elenco",
+                 "flusso.json")
     for run in reversed(previous):
         rule.judged += 1
-        if run["open"]:
+        if run["open"] and (run is previous[-1] or not run.get("reported")):
             rule.bad(f"il flusso {run['flow'] or 'precedente'} è stato abbandonato alle {run['ended']} "
                      f"({run['reason']}) lasciando aperto: {'; '.join(run['open'][:5])}", "flusso.json")
-        begin = run["started"] and _time(run["started"], "flusso.json, esecuzioni precedenti")
-        end = _time(run["ended"], "flusso.json, esecuzioni precedenti")
-        if any((not begin or begin <= moment) and moment < end for moment in done):
-            break  # ha avuto lavori: una ripartenza precedente si vedeva nei suoi audit
 
 
 _RULES = (
@@ -1184,6 +1182,8 @@ def record_audit(root: Path, wave: str | None, phase: str | None,
             f"# Audit {wave or phase}", "", "## Regole", "", *_table(rules), "",
             "## Anomalie", "", *_table(anomalies(root, wave)), ""]
     atomic_write_text(path, "\n".join(text))
+    if any(r.code == "FLOW_RESTARTED" and r.violations for r in rules):
+        flows.mark_reported(root)
     return paths.rel_posix(Path(root), path)
 
 

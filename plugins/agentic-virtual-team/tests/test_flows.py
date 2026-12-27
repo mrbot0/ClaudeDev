@@ -406,6 +406,57 @@ def test_history_has_a_limit(project_root, cfg):
     assert len(flows.load_recorded(project_root)["previous"]) == flows.MAX_PREVIOUS
 
 
+def test_a_forced_restart_is_not_pushed_out(project_root, cfg, tmp_path):
+    resolved = flows.resolve(project_root, "fix", {})
+    flows.record(project_root, "feature", {}, resolved)
+    _ask(project_root, tmp_path, "requisiti", "reject")
+    flows.record(project_root, "fix", {}, resolved, "lo abbandono")
+    _ask(project_root, tmp_path, "requisiti", "ok")
+    for _ in range(flows.MAX_PREVIOUS + 5):
+        flows.record(project_root, "fix", {}, resolved)
+    previous = flows.load_recorded(project_root)["previous"]
+    assert len(previous) == flows.MAX_PREVIOUS + 1 and previous[0]["reason"] == "lo abbandono"
+
+
+def test_forced_restarts_over_the_limit_are_counted(project_root, cfg, tmp_path):
+    resolved = flows.resolve(project_root, "fix", {})
+    flows.record(project_root, "fix", {}, resolved)
+    _ask(project_root, tmp_path, "requisiti", "reject")  # stesso secondo: resta aperta ogni volta
+    for _ in range(flows.MAX_ABANDONED + 3):
+        flows.record(project_root, "fix", {}, resolved, "x")
+    data = flows.load_recorded(project_root)
+    assert len(data["previous"]) == flows.MAX_ABANDONED and data["previous_lost"] == 3
+    flows.mark_reported(project_root)
+    flows.record(project_root, "fix", {}, resolved, "x")
+    assert flows.load_recorded(project_root)["previous_lost"] == 0  # la più vecchia era già riportata
+
+
+@pytest.mark.parametrize("trace", ["queue", "done", "wave", "approval"])
+def test_a_missing_flow_file_does_not_skip_the_checks(project_root, cfg, run_script, tmp_path, trace):
+    from avt import scheduler
+    if trace == "approval":
+        _ask(project_root, tmp_path, "requisiti", "ok")
+    else:
+        _queue(project_root, task="W01-avvio" if trace == "wave" else "requisiti", start=trace != "queue")
+    if trace in ("done", "wave"):
+        scheduler.done(project_root, "ProductLead", "requisiti" if trace == "done" else "W01-avvio", "DONE")
+    code, out = _start(run_script)
+    assert code == 1 and out["details"][0]["code"] == "FLOW_OPEN" and "flusso.json" in out["summary"]
+    assert _start(run_script, "--restart", "file perso")[0] == 0
+    run = _flusso(project_root)["previous"][0]
+    assert (run["flow"], run["started"]) == (None, None) and "flusso.json assente" in run["open"][0]
+    assert scheduler.status_view(project_root)["queue"] == []
+
+
+def test_the_first_flow_starts_after_mail_and_actions(project_root, cfg, run_script, tmp_path):
+    from avt import scheduler
+    _queue(project_root, "MailArchiveAnalyst", "mail", start=True)
+    scheduler.done(project_root, "MailArchiveAnalyst", "mail", "DONE")
+    _ask(project_root, tmp_path, "contesto", None, "action")
+    code, out = _start(run_script)
+    assert code == 0 and out["details"] == [] and _flusso(project_root)["previous"] == []
+
+
 def test_an_unreadable_flow_needs_a_reason(project_root, cfg, run_script):
     path = project_root / ".team-memory/stato/flusso.json"
     path.parent.mkdir(parents=True, exist_ok=True)

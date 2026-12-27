@@ -37,7 +37,8 @@ _BARE = re.compile(rf"^({_NAME})$")
 _TRUE = ("true", "yes", "1", "si", "sì")
 
 
-MAX_PREVIOUS = 20  # esecuzioni precedenti conservate in flusso.json: le più recenti
+MAX_PREVIOUS = 20  # esecuzioni chiuse senza nulla di aperto conservate in flusso.json: le più recenti
+MAX_ABANDONED = 40  # esecuzioni abbandonate conservate; oltre, `previous_lost` conta quelle perse
 MAX_OPEN = 20  # voci aperte conservate per esecuzione
 MAX_REASON = 300
 
@@ -269,16 +270,18 @@ def record(root: Path, flow: str, facts: dict, resolved: dict, restart: str | No
             raise AvtError("ARGS_INVALID", "--restart vuole un motivo")
     path = _flusso_path(root)
     with file_lock(path):
-        previous = _close_run(root, path, restart)
+        previous, lost = _close_run(root, path, restart)
         last = max(map(msel_number, paths.area_path(root, "modelli").glob("MSEL-*.json")), default=0)
         doc = {"schema_version": 1, "flow": flow, "recorded": clock.iso(clock.now()),
-               "facts": dict(facts), "resolved": resolved, "last_msel": last, "previous": previous}
+               "facts": dict(facts), "resolved": resolved, "last_msel": last, "previous": previous,
+               "previous_lost": lost}
         atomic_write_text(path, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
     return path
 
 
-def _close_run(root: Path, path: Path, restart: str | None) -> list[dict]:
-    """Controlla che l'esecuzione corrente si possa chiudere e restituisce l'elenco delle precedenti."""
+def _close_run(root: Path, path: Path, restart: str | None) -> tuple[list[dict], int]:
+    """Controlla che l'esecuzione corrente si possa chiudere e restituisce le precedenti, con il numero
+    di quelle abbandonate, mai riportate da un audit, che non ci stanno più."""
     from avt import approvals, scheduler  # qui e non in testa: scheduler usa questo modulo
     halt = scheduler.halt_info(root)
     if halt is not None:
@@ -290,14 +293,14 @@ def _close_run(root: Path, path: Path, restart: str | None) -> list[dict]:
         raise AvtError("FLOW_OPEN", f"Lavori ancora attivi: {_some(active)}. Aspettane la fine; se un "
                        "agente non risponde più chiudi la sua voce con `scheduler.py done --status error`",
                        status="fail")
-    if not path.is_file():
-        return []
+    if not path.is_file() and not _has_flow_traces(root, state["queue"]):
+        return [], 0
     left, old, since = [], {}, None
     try:
         old = load_recorded(root)
         since = recorded_at(old)
     except AvtError as exc:
-        left.append(f"flusso.json illeggibile ({exc.code})")
+        left.append(f"flusso.json {'illeggibile' if path.is_file() else 'assente'} ({exc.code})")
     left += [f"{e['agent']} su {e['task']} in coda" for e in state["queue"]]
     covered: set[str] = set()
     for phase in sorted(approvals.PHASES, key=lambda p: p not in approvals.GATE_PHASES):
@@ -318,10 +321,40 @@ def _close_run(root: Path, path: Path, restart: str | None) -> list[dict]:
                        status="fail")
     for item in state["queue"]:  # altrimenti il lavoro abbandonato partirebbe nel nuovo flusso
         scheduler.cancel(root, item["agent"], item["task"], f"esecuzione abbandonata: {restart}")
-    log = old.get("previous")
+    log, lost = old.get("previous"), old.get("previous_lost")
     run = {"flow": old.get("flow"), "started": old.get("recorded") if since else None,
            "ended": clock.iso(clock.now()), "reason": restart, "open": left[:MAX_OPEN]}
-    return [*(log if isinstance(log, list) else []), run][-MAX_PREVIOUS:]
+    runs = [*(r for r in (log if isinstance(log, list) else []) if isinstance(r, dict)), run]
+    abandoned = [r for r in runs if r.get("open")]
+    dropped = abandoned[:-MAX_ABANDONED]
+    out = dropped + [r for r in runs if not r.get("open")][:-MAX_PREVIOUS]
+    return [r for r in runs if not any(r is o for o in out)], \
+        (lost if isinstance(lost, int) else 0) + sum(not r.get("reported") for r in dropped)
+
+
+def _has_flow_traces(root: Path, queue: list[dict]) -> bool:
+    """Lo stato ha lavori di fase o di wave, o `approval` di fase: un flusso c'è stato. La posta (task
+    `mail`) e le `action` non hanno bisogno di un flusso."""
+    from avt import approvals, ledger, scheduler
+    tasks = [str(e.get("task")) for e in [*queue, *scheduler.done_entries(root)]]
+    if any(t in approvals.PHASES or ledger.is_task_id(t) for t in tasks):
+        return True
+    try:
+        return any(approvals.latest(root, phase) for phase in approvals.PHASES)
+    except AvtError:
+        return True  # voci illeggibili: `_close_run` dice quali
+
+
+def mark_reported(root: Path) -> None:
+    """Un audit scritto ha riportato le esecuzioni abbandonate: `reported` ne conserva l'ora."""
+    path = _flusso_path(root)
+    with file_lock(path):
+        data = load_recorded(root)
+        for run in data["previous"]:
+            if run["open"]:
+                run.setdefault("reported", clock.iso(clock.now()))
+        data["previous_lost"] = 0
+        atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 def _some(items: list[str]) -> str:
