@@ -24,6 +24,12 @@ _LOOKBACK = 320  # la parte prima della chiocciola è al massimo di 64 caratteri
 # oltre ai nomi che conosce `redact`
 _SECRET_NAME = re.compile(r"(?i)cookie|sess(?:ion)?[_-]?id|\Asid\Z|authorization|credential")
 _PROBE = "a8f3e2b19c7d6e5f"
+_LIST_NAME = re.compile(r"[\w.:$-]{1,64}")  # in una lista: un nome, non una frase
+# il nome accanto al valore dentro un testo, anche tra virgolette o protette da `\\`
+_NAMED_IN_TEXT = re.compile(r"""(?i)(?:cookie|sess(?:ion)?[_-]?id|\bsid|authorization|credential)[\w-]*"""
+                            r"""[\\"']*\s*[:=]\s*[\\"']*[^\s"'*\\]""")
+MAX_VISIBLE = 100_000
+_NOT_SHOWN = "(può contenere un segreto: non mostrato)"
 _NAME_FIELDS, _VALUE_FIELDS = ("name", "key", "header", "nome", "chiave"), ("value", "valore")
 _LABELS = {"iban": "IBAN", "tax_code": "CF", "card": "CARTA", "phone": "TEL"}
 
@@ -80,26 +86,38 @@ class Anonymizer:
             self._sensitive[key] = bool(_SECRET_NAME.search(name)) or redact(probe) != probe
         return self._sensitive[key]
 
-    def tree(self, node, secret: str | None = None):
-        """`node` ripulito; `secret` è il nome della chiave che lo rende un segreto."""
+    def children(self, node, secret: str | None = None):
+        """(chiave o indice, valore, nome che lo rende un segreto o `None`) per ogni elemento di `node`."""
         if isinstance(node, dict):
-            out = {}
             # `{"name": "Cookie", "value": "..."}`: la forma delle intestazioni HTTP registrate
             paired = next((v for k, v in node.items() if isinstance(v, str) and k.lower() in _NAME_FIELDS
                            and self._is_secret_name(v)), None)
             for key, value in node.items():
-                name = self.text(key)
-                if name in out:
-                    raise ValueError("due chiavi diventano uguali dopo la sostituzione")
                 cover = secret
                 if cover is None and self._is_secret_name(key):
                     cover = key
                 if cover is None and key.lower() in _VALUE_FIELDS:
                     cover = paired
+                yield key, value, cover
+        elif isinstance(node, list):
+            before = None  # `["Cookie", "..."]`: il nome precede il valore, in coppia o in fila
+            for i, value in enumerate(node):
+                yield i, value, secret if before is None else before
+                named = secret is None and before is None and _list_name(value) and self._is_secret_name(value)
+                before = value if named else None
+
+    def tree(self, node, secret: str | None = None):
+        """`node` ripulito; `secret` è il nome della chiave che lo rende un segreto."""
+        if isinstance(node, dict):
+            out = {}
+            for key, value, cover in self.children(node, secret):
+                name = self.text(key)
+                if name in out:
+                    raise ValueError("due chiavi diventano uguali dopo la sostituzione")
                 out[name] = self.tree(value, cover)
             return out
         if isinstance(node, list):
-            return [self.tree(item, secret) for item in node]
+            return [self.tree(value, cover) for _, value, cover in self.children(node, secret)]
         if isinstance(node, str):
             if secret is not None and node:
                 self._cover(secret)
@@ -127,7 +145,10 @@ class Anonymizer:
         if isinstance(node, dict):
             return {key: self.leftovers(value, key) for key, value in node.items()}
         if isinstance(node, list):
-            return [self.leftovers(item, name) for item in node]
+            out: list = []
+            for item in node:
+                out.append(self.leftovers(item, _name_before(out, name)))
+            return out
         if not isinstance(node, str) or not _secret_left(node, name):
             return node
         inner = _json_inside(node)
@@ -139,6 +160,30 @@ class Anonymizer:
             self.secrets += 1
         clean = _stable(node)  # se basta, si copre solo il pezzo
         return SECRET if _secret_left(clean, name) else clean
+
+
+def _list_name(value) -> bool:
+    return isinstance(value, str) and _LIST_NAME.fullmatch(value) is not None
+
+
+def _name_before(items: list, name: str) -> str:
+    """Il nome del prossimo elemento di una lista: quello della lista, o il testo che lo precede."""
+    return name or (items[-1] if items and _list_name(items[-1]) else "")
+
+
+def visible(text: str) -> str:
+    """`text`, un valore o una riga di uscita, senza ciò che il nome accanto dice segreto."""
+    if len(text) > MAX_VISIBLE:
+        return "(troppo lungo: non mostrato)"
+    cleaner = Anonymizer()
+    try:
+        clean = cleaner.tree(normalize.parse_json(text))
+        if cleaner.keys:
+            text = normalize.dump(clean)
+    except (ValueError, RecursionError):  # non è JSON, o non si può riscrivere
+        pass
+    text = redact(text)
+    return _NOT_SHOWN if _NAMED_IN_TEXT.search(text) else text
 
 
 def _stable(value: str) -> str:
@@ -167,7 +212,7 @@ def _secret_left(node, name: str = "") -> bool:
     if isinstance(node, dict):
         return any(redact(key) != key or _secret_left(value, key) for key, value in node.items())
     if isinstance(node, list):
-        return any(_secret_left(item, name) for item in node)
+        return any(_secret_left(item, _name_before(node[max(i - 1, 0):i], name)) for i, item in enumerate(node))
     if not isinstance(node, str) or node in ("", SECRET):
         return False
     inner = _json_inside(node)

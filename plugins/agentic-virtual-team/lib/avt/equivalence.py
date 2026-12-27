@@ -17,7 +17,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from avt import approvals, clock, config, inputs, normalize, paths, piiscan, tools
+from avt import approvals, clock, config, inputcapture, inputs, normalize, paths, piiscan, tools
 from avt.checks import timeout_from_env
 from avt.errors import AvtError
 from avt.ignored import ignored_folder
@@ -30,7 +30,7 @@ from avt.result import Detail
 from avt.text import CappedDetails, clip
 from avt.walk import bounded_walk
 
-RESULTS_VERSION = 3
+RESULTS_VERSION = 4
 MAX_CASES = 5000
 MAX_SOURCE_ENTRIES = 10_000
 MAX_OUTPUT = 2 * 1024 * 1024
@@ -38,6 +38,7 @@ CASE_TIMEOUT_S = 10
 MAX_CASE_TIMEOUT_S = 600
 TOTAL_TIMEOUT_S = 1800.0
 MAX_SHOWN = 200  # differenze di cui si conserva il testo
+_UNKNOWN = "?"  # il nuovo non si è ripetuto: non si sa quali valori nascosti siano fissi
 _CLOCK_S = 1.1  # due avvii più vicini di così possono scrivere lo stesso secondo
 _CLOCK_GAP_S = 60  # due orari più lontani di così, oltre alla durata delle esecuzioni, non sono la stessa ora
 _STOP_AFTER = 5  # casi iniziali in cui il vecchio non parte o non finisce: inutile proseguire
@@ -428,8 +429,8 @@ class _Harness:
         shown: dict = {}
         start = first_end = time.monotonic()  # inizio del caso, fine della prima esecuzione del nuovo
 
-        def step(name: str) -> bool:
-            """Un'esecuzione, confrontata con la prima del vecchio; falso se l'esito è deciso."""
+        def look(name: str) -> bool:
+            """Un'esecuzione, solo registrata; falso se non finisce."""
             run = _execute(self.root, self.commands[name[:3]], path, self.module)
             if run.problem:
                 record["runs"][name] = {"problem": run.problem}
@@ -437,13 +438,19 @@ class _Harness:
             side = _Side(run, normalize.prepare(run.out, self.rules),
                          normalize.prepare(run.err, self.rules) if self.module.compare_stderr else None)
             sides[name], record["runs"][name] = side, side.record()
+            return True
+
+        def step(name: str) -> bool:
+            """Un'esecuzione, confrontata con la prima del vecchio; falso se l'esito è deciso."""
+            if not look(name):
+                return False
             if name == "old1":
                 return True
-            found = self._diff(sides["old1"], side)
+            found = self._diff(sides["old1"], sides[name])
             if found.where is not None:
                 if name.startswith("old"):
                     record["reason"] = self._mask(found.where)
-                else:
+                elif not shown:
                     shown.update(self._shown(found))
                 return False
             if record["runs"][name]["out"] != record["runs"]["old1"]["out"]:
@@ -466,14 +473,20 @@ class _Harness:
         try:
             # il nuovo gira prima della seconda volta del vecchio, ma un vecchio instabile si dichiara per primo
             if step("old1"):
-                decided = not step("new1")
+                # con una differenza che si vede il nuovo si ripete solo se le regole tolgono qualcosa: chi accetta
+                # la differenza non deve accettare anche un valore nascosto
+                again = step if step("new1") else look
                 first_end = time.monotonic()
-                if step("old2") and not decided and step("new2"):
-                    record["fixed"] = fixed_shas()
-                    if record["fixed"][0] != record["fixed"][1]:  # forse solo due avvii nello stesso secondo
-                        time.sleep(max(0.0, _CLOCK_S - (time.monotonic() - first_end)))
-                        if step("old3") and step("new3"):
-                            record["fixed"] = fixed_shas()
+                hidden = "new1" in sides and bool(sides["old1"].values() or sides["new1"].values())
+                if step("old2") and "new1" in sides and (again is step or hidden):
+                    record["fixed"] = ["", _UNKNOWN if hidden else ""]
+                    again("new2")
+                    if "new2" in sides:
+                        record["fixed"] = fixed_shas()
+                        if record["fixed"][0] != record["fixed"][1]:  # forse solo due avvii nello stesso secondo
+                            time.sleep(max(0.0, _CLOCK_S - (time.monotonic() - first_end)))
+                            if step("old3") and (again("new3") or "new3" in sides):
+                                record["fixed"] = fixed_shas()
                     if classify(record, self.module.compare_stderr)[0] == "equal":
                         far = self._clock_gap(sides["old1"].values() - fixed("old"),
                                               sides["new1"].values() - fixed("new"), first_end - start)
@@ -535,12 +548,19 @@ class _Harness:
         self.shown += 1
         if self.shown > MAX_SHOWN:
             return {"where": "(testo non conservato)", "old_text": "", "new_text": ""}
-        return {"where": self._mask(found.where), "old_text": self._mask(found.old), "new_text": self._mask(found.new)}
+        cleaner = inputcapture.Anonymizer()
+        secret = any(cover is not None for node, key in found.chain
+                     for place, _, cover in cleaner.children(node) if place == key)
+        old, new = (inputcapture.SECRET if secret and text != "(assente)" else self._mask(text)
+                    for text in (found.old, found.new))
+        return {"where": self._mask(found.where), "old_text": old, "new_text": new}
 
     @staticmethod
     def _mask(text: str) -> str:
-        clean = redact(text[:_EXCERPT].encode("utf-8", "replace").decode("utf-8"))
-        return "(contiene dati personali: non mostrato)" if piiscan.find(clean) else clip(clean)
+        text = text.encode("utf-8", "replace").decode("utf-8")
+        if piiscan.find(redact(text[:_EXCERPT])):
+            return "(contiene dati personali: non mostrato)"
+        return clip(inputcapture.visible(text)[:_EXCERPT])
 
     def notes(self) -> list[str]:
         """Ciò che un esito positivo non dimostra."""
@@ -893,7 +913,11 @@ def report(root: Path, results: str, classification: str | None) -> tuple[str, d
         if case["status"] != "different":
             continue
         item = classes.get(name, {"class": None})
-        if item["class"] == ACCEPTED:
+        if item["class"] == ACCEPTED and case["fixed"][0] != case["fixed"][1]:
+            error("CLASSIFICATION_INVALID", "Non si può accettare: oltre alla differenza che si vede, una regola di "
+                  "normalizzazione nasconde un valore fisso che tra vecchio e nuovo è diverso o ha un altro posto, o "
+                  "il nuovo non si è ripetuto. Togli la regola da quel valore e ripeti il confronto", name)
+        elif item["class"] == ACCEPTED:
             accepted.setdefault(item["approval"], []).append(case)
         elif item["class"] == BUG_NEW:
             totals["bug_new"] += 1

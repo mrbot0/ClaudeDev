@@ -155,3 +155,31 @@ def test_leftover_in_a_text_does_not_wipe_the_text(capture):
     code, data, files = capture([{"input": "ordine 7, password mario@acme.it\nriga due"}])
     assert code == 0 and files["case-0001.txt"].startswith("ordine 7, password ***"), files
     assert files["case-0001.txt"].endswith("\nriga due") and data["secrets"] == 1
+
+
+@pytest.mark.parametrize("value", [
+    {"rawHeaders": ["Accept", "*/*", "Cookie", f"sid={SID}", "Host", "x"]}, {"headers": [["Cookie", f"sid={SID}"], ["Host", "x"]]},
+    [["Set-Cookie", [f"sid={SID}", "a=b"]]], ["session_id", SID], json.dumps({"h": ["X-Session-Id", SID]}),
+    ["password", SID], ["pin", 73914]])
+def test_name_and_value_in_a_list(capture, value):
+    code, data, files = capture([{"input": value}])
+    text = "".join(files.values())
+    assert code == 0 and SID not in text and "73914" not in text and data["secrets"] >= 1, files
+    assert ("Host" in text) == ("Host" in json.dumps(value))
+
+
+def test_sentence_in_a_list_is_not_a_name(capture):
+    value = ["non trovo più il cookie", "apri le impostazioni", "Cookie", "token", "resta"]
+    code, _, files = capture([{"input": value}])
+    assert code == 0 and json.loads(files["case-0001.json"]) == [*value[:3], "***", "resta"]
+
+
+def test_final_check_reads_names_in_a_list(project_root, monkeypatch):
+    from avt import inputcapture
+    (project_root / "reg.jsonl").write_text(json.dumps({"input": ["password", "Segreta123"]}), encoding="utf-8")
+    monkeypatch.setattr(inputcapture.Anonymizer, "_is_secret_name", lambda self, key: False)
+    status, extra, _ = inputcapture.capture(project_root, "reg.jsonl", "coperti")
+    assert status == "pass" and extra["secret_keys"] == {"password": 1}
+    monkeypatch.setattr(inputcapture.Anonymizer, "leftovers", lambda self, node, name="": node)
+    status, _, details = inputcapture.capture(project_root, "reg.jsonl", "casi")
+    assert status == "fail" and [d.code for d in details] == ["PII_NOT_REMOVED"]

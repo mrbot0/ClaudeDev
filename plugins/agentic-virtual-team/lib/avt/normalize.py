@@ -323,6 +323,7 @@ class Comparison:
     old: str = ""
     new: str = ""
     tolerated: int = 0  # numeri diversi accettati dalla tolleranza
+    chain: list = field(default_factory=list)  # (contenitore, chiave o indice) dal valore diverso alla radice
 
 
 class _Trees:
@@ -330,6 +331,7 @@ class _Trees:
         self.tolerance = tolerance
         self.tolerated = 0
         self.work = 0
+        self.chain: list = []
 
     def _spend(self, amount: int) -> None:
         self.work += amount
@@ -366,9 +368,11 @@ class _Trees:
         if isinstance(a, dict):
             for key in a:
                 if key not in b:
+                    self.chain.append((a, key))
                     return f"{path}/{key}", a[key], "(assente)"
             for key in b:
                 if key not in a:
+                    self.chain.append((b, key))
                     return f"{path}/{key}", "(assente)", b[key]
             pairs = ((key, a[key], b[key]) for key in a)
         elif isinstance(a, list):
@@ -380,6 +384,7 @@ class _Trees:
         for key, x, y in pairs:
             found = self.diff(x, y, f"{path}/{key}")
             if found:
+                self.chain += [(a, key), (b, key)]
                 return found
         return None
 
@@ -404,6 +409,7 @@ class _Trees:
                     del left_b[i]
                     break
                 self.tolerated = before
+                self.chain.clear()
             else:
                 return f"{path}/*", x, left_b[0]
         return None
@@ -432,7 +438,7 @@ def compare(old: Prepared, new: Prepared, rules: Rules) -> Comparison:
         found = trees.diff(old.tree, new.tree)
         if found is None:
             return Comparison(tolerated=trees.tolerated)
-        return Comparison(found[0] or "/", _show(found[1]), _show(found[2]))
+        return Comparison(found[0] or "/", _show(found[1]), _show(found[2]), chain=trees.chain)
     if old.is_json != new.is_json:
         return Comparison("formato", "JSON" if old.is_json else "testo", "JSON" if new.is_json else "testo")
     if old.text == new.text:

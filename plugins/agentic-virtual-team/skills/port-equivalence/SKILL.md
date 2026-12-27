@@ -163,7 +163,7 @@ differences:
 python "${CLAUDE_PLUGIN_ROOT}/skills/port-equivalence/scripts/diff-report.py" --root "${CLAUDE_PROJECT_DIR}" --results .team-memory/stato/porting/<modulo>.json --classification <classi.yaml>
 ```
 
-Per una differenza accettata lancia prima il comando senza `approval`: `approval_lines` contiene la riga `accept difference: <modulo> sha256:<impronta>`. Riportala identica nel tuo rapporto, con vecchia e nuova uscita: `ProjectReporter` la mette da sola su una riga nella domanda di un'`APR` di tipo `action`. Tu non crei e non registri approvazioni. L'impronta copre insieme tutti i casi che citano la stessa `APR`: se un'uscita o l'elenco cambia, serve un sì nuovo. Finché l'impronta è la stessa il sì resta valido, anche dopo un commit. Un nuovo che non finisce non ha un'uscita da accettare: può essere solo `bug nel nuovo`.
+Per una differenza accettata lancia prima il comando senza `approval`: `approval_lines` contiene la riga `accept difference: <modulo> sha256:<impronta>`. Riportala identica nel tuo rapporto, con vecchia e nuova uscita: `ProjectReporter` la mette da sola su una riga nella domanda di un'`APR` di tipo `action`. Tu non crei e non registri approvazioni. L'impronta copre insieme tutti i casi che citano la stessa `APR`: se un'uscita o l'elenco cambia, serve un sì nuovo. Finché l'impronta è la stessa il sì resta valido, anche dopo un commit. Un nuovo che non finisce non ha un'uscita da accettare: può essere solo `bug nel nuovo`. Il sì vale per ciò che l'utente vede: se nello stesso caso una regola nasconde anche un valore fisso diverso, la differenza non si può accettare (`CLASSIFICATION_INVALID`) finché non togli la regola da quel valore.
 
 ## Rapporto
 

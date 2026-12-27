@@ -590,3 +590,70 @@ def test_output_with_secrets_is_not_shown(port):
     stored = (area_path(port.root, "stato") / "porting" / "m.json").read_text(encoding="utf-8")
     for text in (json.dumps(data), stored):
         assert "Segreta123" not in text and "mario@" not in text
+
+
+SECRET_VALUE = "Zk9vQ2rT"
+
+
+@pytest.mark.parametrize("shape, rules", [
+    ('{"n": n, "password": s}', {"timestamps": ["/x"]}), ('{"n": n, "password": s}', None),
+    ('{"n": n, "utente": {"session_id": [s]}}', {"timestamps": ["/x"]}),
+    ('{"n": n, "h": [{"name": "Cookie", "value": s}]}', {"timestamps": ["/x"]}),
+    ('{"n": n, "h": ["Accept", "*/*", "Cookie", s]}', {"timestamps": ["/x"]}),
+    ('{"n": n, "h": [["Cookie", [s]]]}', {"timestamps": ["/x"]}),
+    ('{"n": n, "u": [{"session_id": s}]}', {"unordered": ["/u"]}),
+    ('{"n": n, "x": json.dumps({"session_id": s})}', {"timestamps": ["/x"]})])
+def test_difference_inside_a_secret_is_not_shown(port, shape, rules):
+    code = "import sys, json\nn, s = int(sys.stdin.read()), {!r}\nprint(json.dumps({}))\n"
+    port.code(code.format("Qw3rTy77", shape), code.format(SECRET_VALUE, shape))
+    (port.root / "r.yaml").write_text(yaml.safe_dump(rules or {}), encoding="utf-8")
+    exit_code, data = port.harness(*(["--normalize", "r.yaml"] if rules else []))
+    assert exit_code == 1 and data["cases"] == {"different": 3}, data
+    stored = (area_path(port.root, "stato") / "porting" / "m.json").read_text(encoding="utf-8")
+    for text in (json.dumps(data), stored, json.dumps(port.report()[1])):
+        assert SECRET_VALUE not in text and "Qw3rTy77" not in text
+
+
+def test_difference_beside_a_secret_is_shown(port):
+    code = 'import sys, json\nprint(json.dumps({"n": int(sys.stdin.read()) * %d, "token": "Zk9vQ2rT"}))\n'
+    port.code(code % 2, code % 3)
+    (port.root / "r.yaml").write_text("timestamps: [/x]\n", encoding="utf-8")
+    for args in ((), ("--normalize", "r.yaml")):
+        data = port.harness(*args)[1]
+        first = data["differences"][0]
+        assert "2" in first["old_text"] and "3" in first["new_text"] and SECRET_VALUE not in json.dumps(data)
+
+
+HIDDEN = '{"saluto": "%s", "u": d["u"], "scade": d["%s"], "ora": now()}'
+
+
+def test_acceptance_does_not_cover_what_a_rule_hides(port):
+    """Il sì vale per la differenza che si vede: una data fissa diversa, nascosta da una regola, non passa con lei."""
+    code, data = _pair(port, HIDDEN % ("ciao", "a"), HIDDEN % ("salve", "b"), {"timestamps": True})
+    assert code == 1 and data["cases"] == {"different": 3}
+    classes = [{"cases": ["c1.txt", "c2.txt", "c3.txt"], "class": "accettata", "reason": "voluta"}]
+    code, data = port.report(classes)
+    assert code == 1 and codes(data) >= {"CLASSIFICATION_INVALID"} and data["approval_lines"] == []
+    assert any("regola" in d["message"] for d in data["details"] if d["code"] == "CLASSIFICATION_INVALID")
+
+
+def test_acceptance_with_rules_that_hide_nothing_fixed(port):
+    subprocess.run(["git", "init", "-q", str(port.root)], check=True)
+    _pair(port, HIDDEN % ("ciao", "a"), HIDDEN % ("salve", "a"), {"timestamps": True})
+    line = port.report(_accepted())[1]["approval_lines"][0]
+    code, data = port.report(_accepted(_approve(port, line)))
+    assert code == 0 and "DIFFERENCE_ACCEPTED" in codes(data), data
+
+
+def test_acceptance_needs_the_repetition_that_finds_hidden_values(port):
+    """Se il nuovo non riparte non si sa quali valori nascosti siano fissi."""
+    port.keys["timeout_s"] = 2
+    _pair(port, HIDDEN % ("ciao", "a"), HIDDEN % ("salve", "a"), {"timestamps": True})
+    new = (port.root / "new.py").read_text(encoding="utf-8")
+    (port.root / "new.py").write_text("import os, time\n" + new.replace(
+        "d = json.load(sys.stdin)", "d = json.load(sys.stdin)\np = 'visto' + d['u'][0]\n"
+        "if os.path.exists(p): time.sleep(9)\nopen(p, 'w').close()"), encoding="utf-8")
+    code, data = port.harness("--normalize", "r.yaml")
+    assert data["cases"] == {"different": 3}, data
+    code, data = port.report(_accepted())
+    assert code == 1 and "CLASSIFICATION_INVALID" in codes(data) and data["approval_lines"] == []
