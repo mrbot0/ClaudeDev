@@ -64,7 +64,7 @@ def _emit(result: Result) -> None:
     data = json.dumps(result.to_dict(), ensure_ascii=False, default=str)
     out = sys.stdout
     try:
-        out.buffer.write((data + "\n").encode("utf-8"))
+        out.buffer.write((data + "\n").encode("utf-8", "replace"))  # un surrogato isolato -> ?
         out.buffer.flush()
     except AttributeError:  # stdout senza buffer binario (es. cattura dei test)
         out.write(data + "\n")

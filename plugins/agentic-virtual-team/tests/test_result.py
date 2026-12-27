@@ -1,5 +1,8 @@
 import argparse
 import json
+import subprocess
+import sys
+from pathlib import Path
 
 from avt.errors import AvtError
 from avt.result import Detail, Result, Status, run_cli
@@ -122,3 +125,14 @@ def test_non_serializable_extra_does_not_crash(capsys):
                    argv=[])
     out = json.loads(capsys.readouterr().out)
     assert code == 0 and out["p"] == str(Path("a/b"))
+
+
+def test_lone_surrogate_still_gives_json():
+    lib = str(Path(__file__).resolve().parent.parent / "lib")
+    program = (f"import sys, argparse; sys.path.insert(0, {lib!r})\n"
+               "from avt.result import Result, Status, run_cli\n"
+               "sys.exit(run_cli('demo', '1', argparse.ArgumentParser(),"
+               " lambda a: Result('demo', '1', Status.FAIL, 'nome \\ud800 fine'), argv=[]))")
+    done = subprocess.run([sys.executable, "-c", program], capture_output=True)
+    assert done.returncode == 1
+    assert json.loads(done.stdout.decode("utf-8"))["summary"] == "nome ? fine"
