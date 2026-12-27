@@ -6,7 +6,7 @@ import os
 import re
 from pathlib import Path
 
-from avt import inputs, normalize, piiscan
+from avt import commits, inputs, normalize, piiscan
 from avt.errors import AvtError
 from avt.locking import atomic_write_text
 from avt.redact import redact
@@ -26,10 +26,18 @@ _SECRET_NAME = re.compile(r"(?i)cookie|sess(?:ion)?[_-]?id|\Asid\Z|authorization
 _PROBE = "a8f3e2b19c7d6e5f"
 _LIST_NAME = re.compile(r"[\w.:$-]{1,64}")  # in una lista: un nome, non una frase
 # il nome accanto al valore dentro un testo, anche tra virgolette o protette da `\\`
-_NAMED_IN_TEXT = re.compile(r"""(?i)(?:cookie|sess(?:ion)?[_-]?id|\bsid|authorization|credential)[\w-]*"""
-                            r"""[\\"']*\s*[:=]\s*[\\"']*[^\s"'*\\]""")
+_NAMED_IN_TEXT = re.compile(r"""(?i)(?:cookie|sess(?:ion)?[_-]?id|\bsid|authorization|credential)"""
+                            r"""(?:[\w-]{41}|[\w-]{0,40}[\\"']*\s*[:=]\s*[\\"']*[^\s"'*\\])""")
+# parti dei nomi che `_is_secret_name` può riconoscere: evitano di provare ogni parola di un'uscita
+_STEMS = re.compile(r"(?i)pass|pwd|secret|token|sig|key|pin|auth|cookie|sess|sid|credential|ordine")
+_WORD = re.compile(r"[\w.$-]+")
+# dopo il nome, sulla stessa riga, comincia e finisce un valore semplice
+_VALUE_HERE = re.compile(r"""[\\"']*[ \t]*[:=][ \t]*(?:\\?"[^"\n]*"|'[^'\n]*'|[^\s"'\[{|>\\&*])""")
+_COVERED = re.compile(r"""[\\"']*[ \t]*[:=][ \t]*[\\"']*\*\*\*""")
+MAX_NAMES = 200
+MAX_SCAN = 1_000_000
 MAX_VISIBLE = 100_000
-_NOT_SHOWN = "(può contenere un segreto: non mostrato)"
+NOT_SHOWN = "(può contenere un segreto: non mostrato)"
 _NAME_FIELDS, _VALUE_FIELDS = ("name", "key", "header", "nome", "chiave"), ("value", "valore")
 _LABELS = {"iban": "IBAN", "tax_code": "CF", "card": "CARTA", "phone": "TEL"}
 
@@ -180,10 +188,41 @@ def visible(text: str) -> str:
         clean = cleaner.tree(normalize.parse_json(text))
         if cleaner.keys:
             text = normalize.dump(clean)
+        if any(may_hide_secret(leaf) for leaf in _texts(clean)):
+            return NOT_SHOWN
     except (ValueError, RecursionError):  # non è JSON, o non si può riscrivere
         pass
     text = redact(text)
-    return _NOT_SHOWN if _NAMED_IN_TEXT.search(text) else text
+    return NOT_SHOWN if _NAMED_IN_TEXT.search(text) else text
+
+
+def _texts(node):
+    """I testi in un albero JSON, anche dentro un testo che è JSON a sua volta."""
+    if isinstance(node, (dict, list)):
+        for child in node.values() if isinstance(node, dict) else node:
+            yield from _texts(child)
+    elif isinstance(node, str):
+        inner = _json_inside(node)
+        if inner is None:
+            yield node
+        else:
+            yield from _texts(inner)
+
+
+def may_hide_secret(text: str) -> bool:
+    """`text`, che non è JSON, nomina un segreto il cui valore può stare altrove: su un'altra riga, in una lista, in
+    una tabella. Falso se accanto a ogni nome c'è un valore semplice, e `redact` lo copre."""
+    if not _STEMS.search(text):
+        return False
+    words = {m.group() for m in _WORD.finditer(text) if _STEMS.search(m.group())}
+    if len(words) > MAX_NAMES or len(text) > MAX_SCAN:
+        return True
+    cleaner = Anonymizer()
+    names = {word for word in words if cleaner._is_secret_name(word)}
+    if not names or ("\n" not in text.strip() and not any(c in text for c in '{[<"')):
+        return False  # una riga di sola prosa la pulisce già `visible`
+    return any(m.group() in names and not rest.match(where, m.end())
+               for where, rest in ((text, _VALUE_HERE), (redact(text), _COVERED)) for m in _WORD.finditer(where))
 
 
 def _stable(value: str) -> str:
@@ -194,6 +233,18 @@ def _stable(value: str) -> str:
             break
         value = clean
     return value
+
+
+def _not_ignored(root: Path, path: Path, shown: str) -> list[Detail]:
+    """L'avviso se git metterebbe `path` in un commit. Senza git, o fuori da un repository, non c'è nulla da dire."""
+    try:
+        asked = commits.git(root, "check-ignore", "-q", "--", str(path))
+    except AvtError:
+        return []
+    if asked.returncode != 1:
+        return []
+    return [Detail("FOLDER_NOT_IGNORED", "warning", "git non lo ignora: un `git add -A` lo mette in un commit. "
+                   "Aggiungilo a `.gitignore` prima di continuare", clip(shown))]
 
 
 def _json_inside(value: str):
@@ -256,9 +307,11 @@ def _target(root: Path, out: str) -> Path:
 
 def capture(root: Path, source: str, out: str) -> tuple[str, dict, list[Detail]]:
     """(stato, conti, rilievi). Scrive i casi in `out` solo con esito `pass`."""
-    _, text = inputs.read_text(root, source, label="Registrazione", missing_code="INPUT_NOT_FOUND", errors="strict")
+    recording, text = inputs.read_text(root, source, label="Registrazione", missing_code="INPUT_NOT_FOUND",
+                                       errors="strict")
     folder = _target(root, out)
     details = CappedDetails()
+    details.extend([*_not_ignored(root, recording, source), *_not_ignored(root, folder / "case-0001.txt", out)])
     cleaner = Anonymizer()
     cases: dict[str, str] = {}  # contenuto -> estensione: due casi uguali non provano di più
     records, blocked, ignored = 0, 0, False

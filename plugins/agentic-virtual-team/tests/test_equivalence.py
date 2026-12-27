@@ -657,3 +657,332 @@ def test_acceptance_needs_the_repetition_that_finds_hidden_values(port):
     assert data["cases"] == {"different": 3}, data
     code, data = port.report(_accepted())
     assert code == 1 and "CLASSIFICATION_INVALID" in codes(data) and data["approval_lines"] == []
+
+
+# ---------------------------------------------------------------- stato di un modulo, per il gate della wave
+
+def _standing(port, module="m"):
+    found = equivalence.standing(port.root, module)
+    if found is None:
+        return None
+    assert (found.code, found.severity, found.where) == ("EQUIVALENCE_NOT_PROVEN", "error", module)
+    return found.message
+
+
+def _classify(port, entries):
+    path = equivalence.classes_path(port.root, "m")
+    assert path == area_path(port.root, "stato") / "porting" / "m.classi.yaml"
+    path.write_text(yaml.safe_dump({"module": "m", "differences": entries}), encoding="utf-8")
+
+
+def test_standing_follows_the_report(port):
+    subprocess.run(["git", "init", "-q", str(port.root)], check=True)
+    port.code()
+    port.config()
+    message = _standing(port)
+    assert "mai confrontato" in message and "diff-harness.py --module m" in message
+    assert port.harness()[0] == 0 and _standing(port) is None
+    port.code(new=WRONG)
+    message = _standing(port)
+    assert "risultati vecchi" in message and "è cambiato il codice" in message
+    assert message.count("diff-harness.py") == 1 and "diff-harness.py --module m --inputs casi" in message
+
+    assert port.harness()[0] == 1
+    message = _standing(port)
+    assert "3 differenze aperte" in message and "diff-report.py" in message and "m.classi.yaml" in message
+    _classify(port, [{"cases": ["c1.txt", "c2.txt"], "class": "bug nel nuovo", "reason": "raddoppia male"}])
+    message = _standing(port)
+    assert "1 differenza aperta" in message and "2 casi con un bug nel nuovo" in message
+    _classify(port, _accepted())
+    message = _standing(port)
+    assert "approvazione" in message and "diff-report.py" in message
+    line = port.report(_accepted())[1]["approval_lines"][0]
+    _classify(port, _accepted(_approve(port, line)))
+    assert _standing(port) is None
+    equivalence.classes_path(port.root, "m").write_text("x: [", encoding="utf-8")
+    assert "diff-report.py" in _standing(port)
+
+
+def test_standing_says_why_a_comparison_proves_nothing(port):
+    port.code("import manca_del_tutto\n", "import manca_del_tutto\n")
+    port.harness()
+    message = _standing(port)
+    assert "Il vecchio non riesce" in message and "diff-harness.py --module m --inputs casi" in message
+    port.cases("1", "2")
+    text = "import sys\nprint(len(sys.stdin.read()) * 0)\n"
+    port.code(text, text)
+    port.harness()
+    _classify(port, [{"cases": ["c1.txt"], "class": "bug del vecchio conservato", "reason": "nota"}])
+    assert "sempre la stessa uscita" in _standing(port)  # la nota sul bug conservato non è il motivo
+
+
+def test_standing_never_raises_and_never_runs_the_programs(port, monkeypatch):
+    port.code()
+    (port.root / "r.yaml").write_text("whitespace: true\n", encoding="utf-8")
+    assert port.harness("--normalize", "r.yaml")[0] == 0
+    monkeypatch.setattr(equivalence, "_execute", None)
+    assert _standing(port) is None
+    assert "altro" in _standing(port, "altro")
+    for name in ("../m", "", "a b"):
+        assert _standing(port, name)
+    results = equivalence.results_path(port.root, "m")
+    good = results.read_text(encoding="utf-8")
+    port.keys["old"] = [sys.executable, "old.py", "--altro"]
+    port.config()
+    assert "--normalize r.yaml" in _standing(port)
+    del port.keys["old"]
+    (results.parent / "n.json").write_text(good, encoding="utf-8")
+    path = area_path(port.root, "config") / "project.yaml"
+    module = {"old": [sys.executable, "old.py"], "new": [sys.executable, "new.py"]}
+    path.write_text(yaml.safe_dump({"schema_version": 1, "porting": {"modules": {"m": module, "n": module}}}),
+                    encoding="utf-8")
+    assert "altro modulo" in _standing(port, "n")  # risultati copiati da `m`
+    for text in ("{", "[]", '{"schema_version": 1}'):
+        results.write_text(text, encoding="utf-8")
+        assert "diff-harness.py --module m" in _standing(port)
+    for text in ("porting: {modules: {m: {old: 3}}}", "porting: x", ": : :", ""):
+        path.write_text(text, encoding="utf-8")
+        assert _standing(port)
+    path.unlink()
+    assert _standing(port)
+
+
+# ---------------------------------------------------------------- tutte le differenze di un caso
+
+def _record(monkeypatch, tmp_path, old, new, rules=None, stderr=False):
+    """Il record di un caso senza avviare programmi: `old` e `new` danno (codice, stdout, stderr) a ogni avvio."""
+    runs = {"old": 0, "new": 0}
+
+    def execute(root, command, case, module):
+        side = command[0]
+        runs[side] += 1
+        value = {"old": old, "new": new}[side]
+        value = value(runs[side]) if callable(value) else value
+        if value is None:
+            return equivalence.Execution(problem="non finisce")
+        code, out, err = value if isinstance(value, tuple) else (0, value, "")
+        return equivalence.Execution(code, out.encode(), err.encode())
+
+    monkeypatch.setattr(equivalence, "_execute", execute)
+    monkeypatch.setattr(equivalence, "_CLOCK_S", 0)
+    module = equivalence.Module("m", ["old"], ["new"], compare_stderr=stderr)
+    harness = equivalence._Harness(tmp_path, module, (["old"], ["new"]),
+                                   normalize.parse_rules(rules or {}, 1e-9, "r"))
+    record = harness.case(tmp_path)
+    assert equivalence._coherent({"case": "c", "input": "x", **record}, stderr), record
+    return record, runs
+
+
+def _pretty(value):
+    return json.dumps(value, indent=1) + "\n"
+
+
+@pytest.mark.parametrize("old, new, rules, where, count, others", [
+    ("a\nb\nc\nd\ne\nf\n", "a\nB\nC\nd\ne\nF\n", None, "riga 2, colonna 1", 3, ["riga 3", "riga 6"]),
+    ("a\nb\nc\n", "a\nx\nb\nc\n", None, "riga 2", 1, []),  # una riga in più non sposta le altre
+    ("1\n2\n3\n4\n", "5\n6\n7\n8\n", None, "riga 1, colonna 1", 4, ["righe 2-4"]),
+    (_pretty({"a": 1, "b": 2, "c": [1, 2]}), _pretty({"a": 2, "b": 2, "c": [1, 3], "d": 0}), None, "/d", 3, ["/a", "/c/1"]),
+    ('{"a": 1, "b": 2}', '{"a": 2, "b": 3}', {"timestamps": ["/x"]}, "/a", 2, ["/b"]),
+    ('{"r": [1, 2, 3], "z": 1}', '{"r": [1, 9, 2, 3], "z": 2}', {"timestamps": ["/x"]}, "/r/1", 2, ["/z"]),
+    ('{"r": [1, 2, 3, 4], "z": 1}', '{"r": [4, 9, 8, 1], "z": 2}', {"unordered": ["/r"]}, "/r/*", 3, ["/r/* (altri 1)", "/z"]),
+    ('{"r": [1.5, 2.5], "z": 1.5}', '{"r": [2.5, 1.50000000000001, 7], "z": 2.5}',
+     {"unordered": ["/r"], "float_tolerance": True}, "/r/*", 2, ["/z"]),
+    ("\n".join("abcdefgh"), "\n".join("aXcXeXgX"), None, "riga 2, colonna 1", 4, ["riga 4", "riga 6", "riga 8"]),
+    ("\n".join("a.b.c.d.e.f.g.h"), "\n".join("A.B.C.D.E.F.G.H"), None, "riga 1, colonna 1", 8,
+     ["riga 3", "riga 5", "riga 7", "riga 9", "riga 11", "…"])])
+def test_every_difference_of_a_case_is_counted(monkeypatch, tmp_path, old, new, rules, where, count, others):
+    record, _ = _record(monkeypatch, tmp_path, old, new, rules)
+    assert record["status"] == "different"
+    assert (record["where"], record["count"], record["others"]) == (where, count, others)
+
+
+def test_exit_code_does_not_hide_the_output(monkeypatch, tmp_path):
+    record, _ = _record(monkeypatch, tmp_path, (0, "a\n", "x"), (3, "b\n", "y"), stderr=True)
+    assert record["where"] == "codice d'uscita" and record["old_text"] == "0" and record["new_text"] == "3"
+    assert record["count"] == 3 and record["others"] == ["riga 1, colonna 1", "stderr, riga 1, colonna 1"]
+
+
+def test_same_json_written_differently(monkeypatch, tmp_path):
+    record, _ = _record(monkeypatch, tmp_path, '{"a": 1, "b": 2}\n', '{"b": 2, "a": 1}\n')
+    assert record["count"] == 1 and "stesso contenuto JSON" in record["where"] and '"b"' in record["new_text"]
+
+
+def test_other_differences_reach_who_writes_the_question(port):
+    subprocess.run(["git", "init", "-q", str(port.root)], check=True)
+    code = "import sys, json\nn = int(sys.stdin.read())\nprint(json.dumps({}))\n"
+    port.code(code.format('{"saluto": "ciao", "n": n, "totale": n * 2}'),
+              code.format('{"saluto": "salve", "n": n, "totale": n * 3}'))
+    _, data = port.harness()
+    assert [(d["count"], d["others"]) for d in data["differences"]] == [(2, ["/totale"])] * 3
+    assert any(d["code"] == "OUTPUT_DIFFERS" and "3 casi hanno più di una differenza" in d["message"]
+               for d in data["details"])
+    _, data = port.report()
+    assert all("/totale" in d["message"] and "un'altra differenza" in d["message"]
+               for d in data["details"] if d["code"] == "DIFFERENCE_OPEN")
+    _, data = port.report(_accepted())
+    shown = data["approval_differences"]
+    assert [item["line"] for item in shown] == data["approval_lines"] and shown[0]["omitted"] == 0
+    assert [(c["case"], c["where"], c["count"], c["others"]) for c in shown[0]["cases"]] == [
+        (f"c{i}.txt", "/saluto", 2, ["/totale"]) for i in (1, 2, 3)]
+    code, data = port.report(_accepted(_approve(port, data["approval_lines"][0])))
+    assert code == 0 and any("6 differenze" in d["message"] and "/totale" in d["message"]
+                             for d in data["details"] if d["code"] == "DIFFERENCE_ACCEPTED"), data
+
+
+def test_counting_differences_is_linear():
+    start = time.monotonic()
+    for old, new, rules in (
+            ("a\n" * 200_000, "b\n" * 200_001, {}),
+            (json.dumps(list(range(150_000))), json.dumps([-1, *range(1, 150_001)]), {}),
+            (json.dumps(list(range(150_000))), json.dumps(list(range(1, 150_000))), {"whitespace": True})):
+        parsed = normalize.parse_rules(rules, 1e-9, "r")
+        found = normalize.survey(*(normalize.prepare(x.encode(), parsed) for x in (old, new)), parsed)
+        assert found.count and len(found.places) <= normalize.MAX_PLACES + 2
+    assert time.monotonic() - start < 15
+
+
+# ---------------------------------------------------------------- che cosa copre un sì
+
+def _refused(port, *words):
+    code, data = port.report(_accepted())
+    messages = [d["message"] for d in data["details"] if d["code"] == "CLASSIFICATION_INVALID"]
+    assert code == 1 and len(messages) == 3 and data["approval_lines"] == [], data
+    assert all(word in message for message in messages for word in words), messages
+
+
+def test_acceptance_does_not_cover_another_clock(port):
+    """L'ora locale al posto di quella UTC non passa insieme a un testo cambiato."""
+    _pair(port, '{"saluto": "ciao", "u": d["u"], "t": now()}', '{"saluto": "salve", "u": d["u"], "t": now(2)}',
+          {"timestamps": True})
+    _refused(port, "120 minuti")
+
+
+def test_acceptance_needs_a_new_that_repeats_itself(port):
+    port.code(new="import sys, os\nprint(sys.stdin.read(), os.urandom(8).hex())\n")
+    assert port.harness()[0] == 1
+    _refused(port, "non è stabile")
+
+
+def test_refusal_on_text_says_how_to_get_out(port):
+    port.cases("1", "2", "3")
+    text = "import sys\nprint(sys.stdin.read(), '{}')\nprint('scade {}')\n"
+    port.code(text.format("ciao", "2024-01-01T10:00:00"), text.format("salve", "2024-02-01T10:00:00"))
+    (port.root / "r.yaml").write_text("timestamps: true\n", encoding="utf-8")
+    port.harness("--normalize", "r.yaml")
+    _refused(port, "fissi", "nei due programmi", "JSON")
+
+
+@pytest.mark.parametrize("new, runs, refused", [
+    ("b\n", {"old": 2, "new": 2}, None), (lambda n: "b\n" if n == 1 else None, {"old": 2, "new": 2}, "ripetuto"),
+    (lambda n: f"b{n}\n", {"old": 2, "new": 2}, "stabile"), (lambda n: "a\n" if n == 1 else "b\n", {"old": 2, "new": 2}, "stabile")])
+def test_new_is_repeated_before_a_difference_can_be_accepted(monkeypatch, tmp_path, new, runs, refused):
+    record, done = _record(monkeypatch, tmp_path, "a\n", new)
+    assert record["status"] == "different" and done == runs
+    reason = equivalence._refusal(record)
+    assert (reason is None) if refused is None else (refused in reason)
+
+
+def test_new_repeats_within_the_tolerance(monkeypatch, tmp_path):
+    new = lambda n: json.dumps({"a": 2, "x": 1.5 + n * 1e-13})  # noqa: E731
+    record, _ = _record(monkeypatch, tmp_path, '{"a": 1, "x": 1.5}', new, {"float_tolerance": True})
+    assert record["status"] == "different" and equivalence._refusal(record) is None
+
+
+# ---------------------------------------------------------------- segreti nelle differenze
+
+_NESTED = [lambda s: {"n": 1, "h": [{"name": "Cookie", "value": s}]}, lambda s: {"n": 1, "password": [s]},
+           lambda s: {"h": ["Cookie", s]}, lambda s: {"session_id": {"a": 1, "id": s}},
+           lambda s: {"x": 'risposta: {"h": [["Cookie", "%s"]]}' % s}, lambda s: {"x": f"Password:\n{s}"},
+           lambda s: [{"value": s, "name": "X-Api-Key"}], lambda s: {"h": {"Cookie": {"valori": [s]}}}]
+
+
+@pytest.mark.parametrize("wrap", [
+    lambda text: (text, text), lambda text: (text, "errore\n"), lambda text: (f"risposta: {text}fine\n",) * 2,
+    lambda text: (text.replace("\n", "").replace("  ", ""),) * 2, lambda text: (text, text.replace("\n", ""))])
+@pytest.mark.parametrize("shape", _NESTED)
+def test_secret_named_on_another_line_is_not_shown(monkeypatch, tmp_path, shape, wrap):
+    old, new = wrap(_pretty(shape("Qw3rTy77")))[0], wrap(_pretty(shape(SECRET_VALUE)))[1]
+    for pair in ((old, new), (new, old)):
+        record, _ = _record(monkeypatch, tmp_path, *pair)
+        assert record["status"] == "different"
+        assert SECRET_VALUE not in json.dumps(record) and "Qw3rTy77" not in json.dumps(record), record
+
+
+@pytest.mark.parametrize("old, new", [
+    ("utente mario\nPassword:\nQw3rTy77\n", f"utente mario\nPassword:\n{SECRET_VALUE}\n"),
+    ("password:\n  - Qw3rTy77\n", f"password:\n  - {SECRET_VALUE}\n"),
+    ("utente;password\nmario;Qw3rTy77\n", f"utente;password\nmario;{SECRET_VALUE}\n"),
+    ('LOG {"h":[["Cookie","Qw3rTy77"]]}\n', 'LOG {"h":[["Cookie","%s"]]}\n' % SECRET_VALUE),
+    ('{"h":[["Cookie","Qw3rTy77"]]}\n{"n":1}\n', '{"h":[["Cookie","%s"]]}\n{"n":1}\n' % SECRET_VALUE)])
+def test_secret_beside_its_name_in_a_text_is_not_shown(monkeypatch, tmp_path, old, new):
+    record, _ = _record(monkeypatch, tmp_path, old, new)
+    assert SECRET_VALUE not in json.dumps(record) and "Qw3rTy77" not in json.dumps(record), record
+    assert "non mostrato" in record["old_text"]
+
+
+@pytest.mark.parametrize("old, new, texts", [
+    (_pretty({"n": 1, "password": "Qw3rTy77"}), _pretty({"n": 2, "password": "Qw3rTy77"}), ("1", "2")),
+    (_pretty({"h": ["Cookie", "x"], "totale": 3}), _pretty({"h": ["Cookie", "x"], "totale": 4}), ("3", "4")),
+    ("totale 3\ntoken: abc123\n", "totale 4\ntoken: abc123\n", ("totale 3", "totale 4")),
+    ("riga\ntotale 3\n", "riga\ntotale 4\n", ("totale 3", "totale 4")),
+    ("errore: token scaduto\n", "errore: token non valido\n", ("errore: token scaduto", "errore: token non valido")),
+    ('{"n": 1}\n{"token": "abc"}\n', '{"n": 2}\n{"token": "abc"}\n', ('{"n": 1}', '{"n": 2}')),
+    (_pretty({"n": 1}), "errore\n", ("{", "errore"))])
+def test_what_cannot_be_a_secret_is_shown(monkeypatch, tmp_path, old, new, texts):
+    record, _ = _record(monkeypatch, tmp_path, old, new)
+    assert (record["old_text"], record["new_text"]) == texts
+    assert "Qw3rTy77" not in json.dumps(record)
+
+
+def test_value_named_only_on_the_other_side_is_not_shown(monkeypatch, tmp_path):
+    """Il nuovo ha perso il nome accanto al valore: da solo non sembrerebbe un segreto."""
+    old, new = json.dumps({"x": 'r: ["pin", "Qw3rTy77"]'}), json.dumps({"x": [32, "Qw3rTy77"]})
+    for pair in ((old, new), (new, old)):
+        record, _ = _record(monkeypatch, tmp_path, *pair)
+        assert record["where"] == "/x" and "Qw3rTy77" not in json.dumps(record), record
+    old, new = {"x": [["pin", "Qw3rTy77"]]}, {"x": [[32, "Zk9vQ2rT"]]}  # l'elemento si mostra intero
+    record, _ = _record(monkeypatch, tmp_path, json.dumps(old), json.dumps(new), {"unordered": ["/x"]})
+    assert record["where"] == "/x/*" and SECRET_VALUE not in json.dumps(record), record
+
+
+def test_personal_data_is_searched_in_what_is_shown(monkeypatch, tmp_path):
+    """Un segreto lungo, una volta coperto, porta nel testo mostrato ciò che gli stava dopo."""
+    old = f"token={'x' * 6000} mario@acme.it a\n"
+    record, _ = _record(monkeypatch, tmp_path, old, old.replace(" a\n", " b\n"))
+    assert "acme" not in json.dumps(record) and "dati personali" in record["old_text"]
+
+
+# ---------------------------------------------------------------- messaggi
+
+@pytest.mark.parametrize("old", ["node prove/ordine_n.js", ["node prove/ordine_n.js"]])
+def test_command_written_as_one_text(port, old):
+    port.code()
+    port.keys["old"] = old
+    code, data = port.harness()
+    assert code == 2 and codes(data) == {"CONFIG_INVALID"}
+    assert "`[node, prove/ordine_n.js]`" in data["details"][0]["message"]
+
+
+def test_new_that_always_fails_is_said(port):
+    port.code(new="import manca_del_tutto\n")
+    code, data = port.harness()
+    assert code == 1 and "OUTPUT_DIFFERS" in codes(data)
+    said = [d for d in data["details"] if "fallisce in tutti i casi" in d["message"]]
+    assert len(said) == 1 and "a mano" in said[0]["message"]
+    assert any("fallisce in tutti i casi" in d["message"] for d in port.report()[1]["details"])
+    assert "fallisce in tutti i casi" in _standing(port)
+    port.code(new="import sys\nn = int(sys.stdin.read())\nprint(n * 2)\nsys.exit(n > 1)\n")
+    assert not any("tutti i casi" in d["message"] for d in port.harness()[1]["details"])
+
+
+@pytest.mark.parametrize("body", ["print(json.dumps({'n': n}, indent=1))", "print(n)"])
+def test_line_ends_alone_do_not_raise_the_alarm(port, body):
+    """Su Windows Python scrive CRLF e Node LF: se l'avviso esce sempre, si impara a ignorarlo."""
+    code = "import sys, json\nsys.stdout.reconfigure(newline='{}')\nn = int(sys.stdin.read())\n"
+    port.code(*(code.format(end) + body + "\n" for end in ("\\r\\n", "\\n")))
+    (port.root / "r.yaml").write_text("whitespace: true\n", encoding="utf-8")
+    code, data = port.harness("--normalize", "r.yaml")
+    assert code == 0 and data["rules"].get("whitespace"), data
+    messages = [d["message"] for d in data["details"]]
+    assert not any("nascondano una differenza vera" in m for m in messages)
+    assert any("3 casi" in m and "fine riga" in m for m in messages)  # ma si dichiara

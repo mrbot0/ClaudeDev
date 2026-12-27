@@ -1,5 +1,7 @@
 """Registrazioni ripulite prima di diventare casi (Q13)."""
 import json
+import subprocess
+import time
 
 import pytest
 
@@ -183,3 +185,26 @@ def test_final_check_reads_names_in_a_list(project_root, monkeypatch):
     monkeypatch.setattr(inputcapture.Anonymizer, "leftovers", lambda self, node, name="": node)
     status, _, details = inputcapture.capture(project_root, "reg.jsonl", "casi")
     assert status == "fail" and [d.code for d in details] == ["PII_NOT_REMOVED"]
+
+
+def test_looking_for_names_is_linear():
+    from avt import inputcapture
+    for text in ("cookie" * 15_000, "cookie-" * 13_000, "token" + "a" * 90_000, "cookie" + "'" * 90_000):
+        start = time.monotonic()
+        inputcapture.visible(text)
+        inputcapture.may_hide_secret(text)
+        assert time.monotonic() - start < 2, text[:20]
+    assert "Zk9vQ2rT" not in inputcapture.visible("cookie_" + "x" * 60 + ": Zk9vQ2rT")
+
+
+def test_recording_that_git_would_commit_is_declared(capture, project_root):
+    lines = [{"input": "a@example.com"}]
+    assert "FOLDER_NOT_IGNORED" not in codes(capture(lines, out="uno")[1])  # non è un repository
+    subprocess.run(["git", "init", "-q", str(project_root)], check=True)
+    code, data, files = capture(lines, out="due")
+    found = [d for d in data["details"] if d["code"] == "FOLDER_NOT_IGNORED"]
+    assert code == 0 and {d["where"] for d in found} == {"reg.jsonl", "due"}
+    assert all(d["severity"] == "warning" and "git add" in d["message"] for d in found)
+    assert files["case-0001.txt"] == "a@example.com"  # un dominio riservato agli esempi non è di nessuno
+    (project_root / ".gitignore").write_text("reg.jsonl\n/tre/\n", encoding="utf-8")
+    assert "FOLDER_NOT_IGNORED" not in codes(capture(lines, out="tre")[1])

@@ -20,6 +20,8 @@ from avt.text import clip
 MAX_PATHS = 50
 MAX_SEGMENTS = 20
 MAX_DEPTH = 100
+MAX_PLACES = 5  # posti elencati di un caso, oltre al primo
+ABSENT = object()  # da questo lato non c'è
 MAX_LOOSE_ITEMS = 300  # elementi senza ordine da abbinare con la tolleranza: il costo è quadratico
 MAX_WORK = 2_000_000  # confronti per coppia di uscite: le liste senza ordine annidate li moltiplicano
 MAX_TOLERANCE = Decimal("0.001")
@@ -319,11 +321,8 @@ def seconds(value: str) -> float | None:
 
 @dataclass
 class Comparison:
-    where: str | None = None  # None: uguali
-    old: str = ""
-    new: str = ""
+    where: str | None = None  # il posto della prima differenza; None: uguali
     tolerated: int = 0  # numeri diversi accettati dalla tolleranza
-    chain: list = field(default_factory=list)  # (contenitore, chiave o indice) dal valore diverso alla radice
 
 
 class _Trees:
@@ -331,7 +330,6 @@ class _Trees:
         self.tolerance = tolerance
         self.tolerated = 0
         self.work = 0
-        self.chain: list = []
 
     def _spend(self, amount: int) -> None:
         self.work += amount
@@ -356,63 +354,54 @@ class _Trees:
         self.tolerated += 1
         return True
 
-    def diff(self, a, b, path: str = "") -> tuple | None:
-        """(percorso, vecchio, nuovo) della prima differenza."""
+    def diff(self, a, b, path: str = "") -> str | None:
+        """Il posto della prima differenza."""
         self._spend(1)
+        here = path or "/"
         if type(a) is not type(b):
-            return path, a, b
+            return here
         if isinstance(a, Number):
-            return None if self.number(a.text, b.text) else (path, a, b)
+            return None if self.number(a.text, b.text) else here
         if isinstance(a, Bag):
-            return self._bags(a, b, path)
+            return here if len(a) != len(b) else f"{path}/*" if self.unmatched(a, b, stop=True)[0] else None
         if isinstance(a, dict):
-            for key in a:
-                if key not in b:
-                    self.chain.append((a, key))
-                    return f"{path}/{key}", a[key], "(assente)"
-            for key in b:
-                if key not in a:
-                    self.chain.append((b, key))
-                    return f"{path}/{key}", "(assente)", b[key]
+            missing = next((key for x, y in ((a, b), (b, a)) for key in x if key not in y), None)
+            if missing is not None:
+                return f"{path}/{missing}"
             pairs = ((key, a[key], b[key]) for key in a)
         elif isinstance(a, list):
             if len(a) != len(b):
-                return path, f"({len(a)} elementi)", f"({len(b)} elementi)"
+                return here
             pairs = ((i, x, y) for i, (x, y) in enumerate(zip(a, b)))
         else:
-            return None if a == b else (path, a, b)
-        for key, x, y in pairs:
-            found = self.diff(x, y, f"{path}/{key}")
-            if found:
-                self.chain += [(a, key), (b, key)]
-                return found
-        return None
+            return None if a == b else here
+        return next((found for key, x, y in pairs if (found := self.diff(x, y, f"{path}/{key}"))), None)
 
-    def _bags(self, a: Bag, b: Bag, path: str) -> tuple | None:
-        """Prima si tolgono le coppie identiche; con la tolleranza ogni elemento rimasto ne vuole uno suo."""
-        if len(a) != len(b):
-            return path, f"({len(a)} elementi)", f"({len(b)} elementi)"
-        one, two = [(dump(x, canonical=True), x) for x in a], [(dump(y, canonical=True), y) for y in b]
+    def unmatched(self, a: Bag, b: Bag, stop: bool = False) -> tuple[list, list]:
+        """Gli elementi, con il loro indice, che non hanno un compagno nell'altra lista. Prima si tolgono le coppie
+        identiche; con la tolleranza ogni elemento rimasto ne vuole uno suo. `stop`: basta il primo."""
+        one = [(dump(x, canonical=True), (i, x)) for i, x in enumerate(a)]
+        two = [(dump(y, canonical=True), (i, y)) for i, y in enumerate(b)]
         self._spend(sum(len(t) for t, _ in one + two) // 10)
         common = Counter(t for t, _ in one) & Counter(t for t, _ in two)
         left_a, left_b = self._without(one, common), self._without(two, common)
-        if not left_a:
-            return None
-        if self.tolerance is None:
-            return f"{path}/*", left_a[0], left_b[0]
-        if len(left_a) > MAX_LOOSE_ITEMS:
+        if self.tolerance is None or not left_a or not left_b:
+            return left_a, left_b
+        if max(len(left_a), len(left_b)) > MAX_LOOSE_ITEMS:
             raise NotComparable(f"oltre {MAX_LOOSE_ITEMS} elementi senza ordine da abbinare con la tolleranza")
-        for x in left_a:
-            for i, y in enumerate(left_b):
+        alone = []
+        for item in left_a:
+            for k, other in enumerate(left_b):
                 before = self.tolerated
-                if self.diff(x, y) is None:
-                    del left_b[i]
+                if self.diff(item[1], other[1]) is None:
+                    del left_b[k]
                     break
                 self.tolerated = before
-                self.chain.clear()
             else:
-                return f"{path}/*", x, left_b[0]
-        return None
+                alone.append(item)
+                if stop:
+                    break
+        return alone, left_b
 
     @staticmethod
     def _without(items: list, common: Counter) -> list:
@@ -425,29 +414,176 @@ class _Trees:
         return out
 
 
-def _show(value) -> str:
-    return value if isinstance(value, str) and value.startswith("(") else dump(value)
-
-
 def compare(old: Prepared, new: Prepared, rules: Rules) -> Comparison:
-    """La prima differenza tra due uscite normalizzate; `NotComparable` se non si può dire."""
+    """Il posto della prima differenza tra due uscite normalizzate; `NotComparable` se non si può dire."""
     if old.raw == new.raw:
         return Comparison()
     if old.is_json and new.is_json:
         trees = _Trees(rules.float_tolerance)
-        found = trees.diff(old.tree, new.tree)
-        if found is None:
-            return Comparison(tolerated=trees.tolerated)
-        return Comparison(found[0] or "/", _show(found[1]), _show(found[2]), chain=trees.chain)
+        return Comparison(trees.diff(old.tree, new.tree), trees.tolerated)
     if old.is_json != new.is_json:
-        return Comparison("formato", "JSON" if old.is_json else "testo", "JSON" if new.is_json else "testo")
+        return Comparison("formato")
     if old.text == new.text:
         return Comparison()
     one, two = old.text.split("\n"), new.text.split("\n")
-    for i, (a, b) in enumerate(zip(one, two), 1):
-        if a != b:
-            column = next((n for n, (x, y) in enumerate(zip(a, b), 1) if x != y), min(len(a), len(b)) + 1)
-            return Comparison(f"riga {i}, colonna {column}", a, b)
-    short = min(len(one), len(two))
-    return Comparison(f"riga {short + 1}", *("\n".join(x[short:short + 1]) if len(x) > short else "(assente)"
-                                            for x in (one, two)))
+    return Comparison(_line(one, two, _same_ends(one, two, str.__eq__)[0]))
+
+
+# ---------------------------------------------------------------- tutte le differenze
+
+@dataclass
+class Survey:
+    """Quante differenze ci sono tra due uscite, dove stanno le prime, e i due valori della prima."""
+    count: int = 0
+    places: list = field(default_factory=list)  # il primo e altri MAX_PLACES, poi "…"
+    old: object = None
+    new: object = None
+    kind: str = ""  # della prima: "fixed" (parole nostre), "tree" (valori JSON), "text" (righe)
+    context: tuple = ()  # "tree": (contenitore, chiave o indice) fino al valore; "text": le due uscite intere
+
+    def add(self, place: str, old, new, kind: str, context: tuple = (), times: int = 1) -> None:
+        if not self.count:
+            self.old, self.new, self.kind, self.context = old, new, kind, context
+        self.count += times
+        if len(self.places) <= MAX_PLACES:
+            self.places.append(place)
+        elif self.places[-1] != "…":
+            self.places.append("…")
+
+
+def survey(old: Prepared, new: Prepared, rules: Rules, found: Survey | None = None, prefix: str = "") -> Survey:
+    """Aggiunge a `found` le differenze tra due uscite, in tempo lineare. Se l'uscita è JSON si contano i valori, anche
+    quando il verdetto è sul testo; altrimenti le righe, tolte quelle uguali all'inizio e alla fine: non è un `diff`,
+    in mezzo una riga in più ne sposta altre."""
+    found = found or Survey()
+    if _identical(old, new):
+        return found
+    before = found.count
+    if old.is_json and new.is_json:
+        _Walk(rules.float_tolerance, found, prefix).start(old.tree, new.tree)
+        return found
+    if old.is_json != new.is_json:
+        found.add(f"{prefix}formato", *("JSON" if side.is_json else "testo" for side in (old, new)), "fixed")
+    else:
+        one, two = _container(old.text), _container(new.text)
+        if one is not None and two is not None:
+            _Walk(None, found, prefix).start(one, two)
+            if found.count == before:
+                _lines(old.text, new.text, found, prefix, " (stesso contenuto JSON, scritto in modo diverso)")
+            return found
+    _lines(old.text, new.text, found, prefix)
+    return found
+
+
+def _identical(old: Prepared, new: Prepared) -> bool:
+    return old.raw == new.raw or (not old.is_json and not new.is_json and old.text == new.text)
+
+
+def _container(text: str):
+    """L'oggetto o la lista JSON che `text` è per intero, `None` se non lo è."""
+    try:
+        tree = parse_json(text)
+    except ValueError:
+        return None
+    level, depth = [tree], 0
+    while level and depth <= MAX_DEPTH:
+        level = [child for node in level if isinstance(node, (dict, list))
+                 for child in (node.values() if isinstance(node, dict) else node)]
+        depth += 1
+    return tree if isinstance(tree, (dict, list)) and not level else None
+
+
+def _same_ends(a: list, b: list, same) -> tuple[int, int]:
+    """Quanti elementi sono uguali all'inizio e, dei rimanenti, alla fine."""
+    short = min(len(a), len(b))
+    head = next((i for i in range(short) if not same(a[i], b[i])), short)
+    tail = next((i for i in range(short - head) if not same(a[-1 - i], b[-1 - i])), short - head)
+    return head, tail
+
+
+def _line(one: list, two: list, at: int) -> str:
+    if at >= min(len(one), len(two)):
+        return f"riga {at + 1}"
+    a, b = one[at], two[at]
+    column = next((n for n, (x, y) in enumerate(zip(a, b), 1) if x != y), min(len(a), len(b)) + 1)
+    return f"riga {at + 1}, colonna {column}"
+
+
+def _lines(old: str, new: str, found: Survey, prefix: str, only_first: str = "") -> None:
+    one, two = old.split("\n"), new.split("\n")
+    head, tail = _same_ends(one, two, str.__eq__)
+    ends = len(one) - tail, len(two) - tail
+    here = [side[head] if head < end else ABSENT for side, end in zip((one, two), ends)]
+    found.add(prefix + (_line(one, two, head) if ABSENT not in here else f"riga {head + 1}") + only_first,
+              *here, "text", (old, new))
+    if only_first:
+        return
+    start = None
+    for i in range(head + 1, max(ends) + 1):
+        if i < max(ends) and (i >= min(ends) or one[i] != two[i]):
+            start = i if start is None else start
+        elif start is not None:
+            found.add(f"{prefix}riga {i}" if start == i - 1 else f"{prefix}righe {start + 1}-{i}", ABSENT, ABSENT, "text",
+                      times=i - start)
+            start = None
+
+
+class _Walk(_Trees):
+    """Tutte le differenze tra due alberi."""
+
+    def __init__(self, tolerance: Decimal | None, found: Survey, prefix: str) -> None:
+        super().__init__(tolerance)
+        self.found, self.prefix = found, prefix
+        self.above: list[tuple] = []
+
+    def start(self, a, b) -> None:
+        try:
+            self.walk(a, b, "")
+        except NotComparable:
+            self._put("(il resto non è contato: troppe liste senza ordine)", ABSENT, ABSENT)
+
+    def _put(self, place: str, old, new, *sides: tuple, times: int = 1) -> None:
+        self.found.add(f"{self.prefix}{place}", old, new, "tree", () if self.found.count else (*self.above, *sides), times)
+
+    def walk(self, a, b, path: str) -> None:
+        self._spend(1)
+        if type(a) is not type(b):
+            self._put(path or "/", a, b)
+        elif isinstance(a, Bag):
+            self._loose(a, b, path)
+        elif isinstance(a, dict):
+            for key in a:
+                if key not in b:
+                    self._put(f"{path}/{key}", a[key], ABSENT, (a, key))
+            for key in b:
+                if key not in a:
+                    self._put(f"{path}/{key}", ABSENT, b[key], (b, key))
+            for key in a:
+                if key in b:
+                    self._down(a, b, key, path)
+        elif isinstance(a, list):
+            head, tail = _same_ends(a, b, lambda x, y: self.diff(x, y) is None) if len(a) != len(b) else (0, 0)
+            end_a, end_b = len(a) - tail, len(b) - tail
+            for i in range(head, max(end_a, end_b)):
+                if i >= end_b:
+                    self._put(f"{path}/{i}", a[i], ABSENT, (a, i))
+                elif i >= end_a:
+                    self._put(f"{path}/{i}", ABSENT, b[i], (b, i))
+                else:
+                    self._down(a, b, i, path)
+        elif not (self.number(a.text, b.text) if isinstance(a, Number) else a == b):
+            self._put(path or "/", a, b)
+
+    def _down(self, a, b, key, path: str) -> None:
+        self.above += [(a, key), (b, key)]
+        self.walk(a[key], b[key], f"{path}/{key}")
+        del self.above[-2:]
+
+    def _loose(self, a: Bag, b: Bag, path: str) -> None:
+        left = self.unmatched(a, b)
+        times = max(map(len, left))
+        if times:
+            first = [items[0] if items else (None, ABSENT) for items in left]
+            self._put(f"{path}/*", first[0][1], first[1][1], (a, first[0][0]), (b, first[1][0]))
+        if times > 1:
+            self._put(f"{path}/* (altri {times - 1})", ABSENT, ABSENT, times=times - 1)

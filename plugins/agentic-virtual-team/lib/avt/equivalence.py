@@ -30,7 +30,7 @@ from avt.result import Detail
 from avt.text import CappedDetails, clip
 from avt.walk import bounded_walk
 
-RESULTS_VERSION = 4
+RESULTS_VERSION = 5
 MAX_CASES = 5000
 MAX_SOURCE_ENTRIES = 10_000
 MAX_OUTPUT = 2 * 1024 * 1024
@@ -38,11 +38,9 @@ CASE_TIMEOUT_S = 10
 MAX_CASE_TIMEOUT_S = 600
 TOTAL_TIMEOUT_S = 1800.0
 MAX_SHOWN = 200  # differenze di cui si conserva il testo
-_UNKNOWN = "?"  # il nuovo non si è ripetuto: non si sa quali valori nascosti siano fissi
 _CLOCK_S = 1.1  # due avvii più vicini di così possono scrivere lo stesso secondo
 _CLOCK_GAP_S = 60  # due orari più lontani di così, oltre alla durata delle esecuzioni, non sono la stessa ora
 _STOP_AFTER = 5  # casi iniziali in cui il vecchio non parte o non finisce: inutile proseguire
-_EXCERPT = 5000
 _MODULE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 _MODULE_KEYS = {"old", "new", "compare_stderr", "timeout_s", "sources"}
 _NOT_SOURCES = {".git", ".team-memory", "node_modules", "__pycache__", ".pytest_cache"}
@@ -205,6 +203,10 @@ def _programs(root: Path, module: Module) -> tuple[list[str], list[str]]:
     for side, command in (("old", module.old), ("new", module.new)):
         exe = tools.resolve(command[0], root)
         if exe is None:
+            if len(command) == 1 and len(command[0].split()) > 1:
+                shown = clip(redact(", ".join(command[0].split())))
+                raise _invalid(f"porting.modules.{module.name}.{side}: il comando è un testo solo, serve una lista: "
+                               f"`[{shown}]`")
             raise NotRun("TOOL_NOT_INSTALLED", f"porting.modules.{module.name}.{side}: {clip(command[0])} non trovato")
         full = [exe, *command[1:]]
         try:
@@ -311,8 +313,8 @@ def _binding(root: Path, module: Module, cases: dict, rules: normalize.Rules) ->
             "rules": _sha(rules.text())}, skipped
 
 
-_BINDING_LABELS = {"commands": "i comandi", "sources": "il codice", "inputs": "gli ingressi",
-                   "rules": "le regole di normalizzazione"}
+_CHANGED = {"commands": "sono cambiati i comandi", "sources": "è cambiato il codice",
+            "inputs": "sono cambiati gli ingressi", "rules": "sono cambiate le regole di normalizzazione"}
 
 
 # ---------------------------------------------------------------- esecuzione
@@ -366,12 +368,35 @@ class _Side:
 
 _FIXED_ONE_SIDE = ("una regola di normalizzazione nasconde un valore che da un lato è fisso e dall'altro no, o che è "
                    "fisso ma diverso, o in un altro posto: togli la regola da quel valore, o generalo allo stesso modo")
+_WAY_OUT = ("Se l'uscita è testo, dove una regola non vale per un posto solo: rendi fissi ora e casuale nei due programmi, o "
+            "fai stampare JSON")
+_NEW_BROKEN = "Il nuovo fallisce in tutti i casi: prova il comando a mano"
 _SILENT = "entrambi danno un'uscita diversa da zero senza scrivere nulla su stdout: il motivo non è confrontato"
 
 
 def _same(case: dict, name: str) -> bool:
     one, two = case["runs"]["old1"], case["runs"][name]
     return one["exit"] == two["exit"] and (one["out"] == two["out"] or name in case["tolerated"])
+
+
+def _differing(case: dict) -> str:
+    """L'esecuzione del nuovo che il caso `different` mostra: la prima diversa dal vecchio."""
+    return next(name for name in ("new1", "new2", "new3") if not _same(case, name))
+
+
+def _refusal(case: dict) -> str | None:
+    """Perché un sì a questa differenza coprirebbe anche ciò che l'utente non vede; `None` se non è così."""
+    runs, first = case["runs"], case["runs"]["new1"]
+    again = [name for name in ("new2", "new3") if name in runs]
+    if not again or any("problem" in runs[name] for name in again):
+        return "il nuovo non si è ripetuto: non si sa se dà sempre questa uscita. Trova perché non finisce"
+    if any(runs[name] != first and f"new1/{name}" not in case["tolerated"] for name in again):
+        return ("il nuovo non è stabile: sullo stesso ingresso dà uscite diverse. Rendi fissi ora e casuale, o "
+                "correggilo, e ripeti il confronto")
+    if case["fixed"][0] != case["fixed"][1]:
+        return ("una regola di normalizzazione nasconde un valore fisso che tra vecchio e nuovo è diverso o ha un altro "
+                f"posto. Togli la regola da quel valore e ripeti il confronto. {_WAY_OUT}")
+    return f"{case['gap']}. {_WAY_OUT}" if case.get("gap") else None
 
 
 def classify(case: dict, compare_stderr: bool) -> tuple[str, str | None]:
@@ -407,30 +432,29 @@ class _Harness:
         self.commands = dict(zip(("old", "new"), commands))
         self.counts: Counter = Counter()
         self.as_json = self.tolerated = self.only_normalized = self.hidden = self.shown = self.variable_keys = self.seen_json = 0
-        self.loose = self.loose_uuids = self.no_distance = 0
+        self.loose = self.loose_uuids = self.no_distance = self.line_ends = 0
 
     def _diff(self, a: _Side, b: _Side) -> normalize.Comparison:
         if a.run.code != b.run.code:
-            return normalize.Comparison("codice d'uscita", str(a.run.code), str(b.run.code))
+            return normalize.Comparison("codice d'uscita")
         found = normalize.compare(a.out, b.out, self.rules)
         if found.where is None and a.err is not None:
-            tolerated = found.tolerated
-            found = normalize.compare(a.err, b.err, self.rules)
-            found.tolerated += tolerated
-            if found.where is not None:
-                found.where = f"stderr, {found.where}"
+            err = normalize.compare(a.err, b.err, self.rules)
+            found.tolerated += err.tolerated
+            if err.where is not None:
+                found.where = f"stderr, {err.where}"
         return found
 
     def case(self, path: Path) -> dict:
         """Vecchio, nuovo, vecchio, nuovo: la seconda volta si vede uno stato lasciato in giro, e un ordine
-        casuale che coincide una volta sola. Si smette appena l'esito è deciso."""
+        casuale che coincide una volta sola. Il nuovo si ripete anche dopo una differenza, perché chi la accetta non
+        accetti un'uscita che cambia a ogni avvio o un valore nascosto da una regola."""
         record: dict = {"runs": {}, "tolerated": [], "fixed": ["", ""]}
         sides: dict[str, _Side] = {}
-        shown: dict = {}
         start = first_end = time.monotonic()  # inizio del caso, fine della prima esecuzione del nuovo
 
-        def look(name: str) -> bool:
-            """Un'esecuzione, solo registrata; falso se non finisce."""
+        def step(name: str) -> bool:
+            """Un'esecuzione, confrontata con la prima del vecchio; falso se non finisce o è diversa."""
             run = _execute(self.root, self.commands[name[:3]], path, self.module)
             if run.problem:
                 record["runs"][name] = {"problem": run.problem}
@@ -438,20 +462,12 @@ class _Harness:
             side = _Side(run, normalize.prepare(run.out, self.rules),
                          normalize.prepare(run.err, self.rules) if self.module.compare_stderr else None)
             sides[name], record["runs"][name] = side, side.record()
-            return True
-
-        def step(name: str) -> bool:
-            """Un'esecuzione, confrontata con la prima del vecchio; falso se l'esito è deciso."""
-            if not look(name):
-                return False
             if name == "old1":
                 return True
             found = self._diff(sides["old1"], sides[name])
             if found.where is not None:
                 if name.startswith("old"):
                     record["reason"] = self._mask(found.where)
-                elif not shown:
-                    shown.update(self._shown(found))
                 return False
             if record["runs"][name]["out"] != record["runs"]["old1"]["out"]:
                 record["tolerated"].append(name)
@@ -473,25 +489,28 @@ class _Harness:
         try:
             # il nuovo gira prima della seconda volta del vecchio, ma un vecchio instabile si dichiara per primo
             if step("old1"):
-                # con una differenza che si vede il nuovo si ripete solo se le regole tolgono qualcosa: chi accetta
-                # la differenza non deve accettare anche un valore nascosto
-                again = step if step("new1") else look
+                step("new1")
                 first_end = time.monotonic()
-                hidden = "new1" in sides and bool(sides["old1"].values() or sides["new1"].values())
-                if step("old2") and "new1" in sides and (again is step or hidden):
-                    record["fixed"] = ["", _UNKNOWN if hidden else ""]
-                    again("new2")
+                if step("old2") and "new1" in sides:
+                    step("new2")
                     if "new2" in sides:
                         record["fixed"] = fixed_shas()
                         if record["fixed"][0] != record["fixed"][1]:  # forse solo due avvii nello stesso secondo
                             time.sleep(max(0.0, _CLOCK_S - (time.monotonic() - first_end)))
-                            if step("old3") and (again("new3") or "new3" in sides):
-                                record["fixed"] = fixed_shas()
-                    if classify(record, self.module.compare_stderr)[0] == "equal":
-                        far = self._clock_gap(sides["old1"].values() - fixed("old"),
+                            if step("old3"):
+                                step("new3")
+                                if "new3" in sides:
+                                    record["fixed"] = fixed_shas()
+                        gap = self._clock_gap(sides["old1"].values() - fixed("old"),
                                               sides["new1"].values() - fixed("new"), first_end - start)
-                        if far:
-                            record["unsure"] = far
+                        status = classify(record, self.module.compare_stderr)[0]
+                        if gap and status in ("equal", "different"):
+                            record["unsure" if status == "equal" else "gap"] = gap
+                        if status == "different":
+                            record["tolerated"] += [
+                                f"new1/{name}" for name in ("new2", "new3") if name in sides
+                                and record["runs"][name] != record["runs"]["new1"]
+                                and self._diff(sides["new1"], sides[name]).where is None]
         except normalize.NotComparable as exc:
             record["unsure"] = str(exc)
         status, reason = classify(record, self.module.compare_stderr)
@@ -499,7 +518,7 @@ class _Harness:
         if reason:
             record["reason"] = reason
         if status == "different":
-            record.update(shown)
+            record.update(self._shown(sides["old1"], sides[_differing(record)]))
         self._observe(sides, status)
         return record
 
@@ -539,28 +558,63 @@ class _Harness:
         if status != "equal":
             return
         raw = [(sides[name].run.out, sides[name].run.err) for name in ("old1", "new1", "old2")]
-        if raw[0] != raw[1]:
+        ends = [[text.replace(b"\r\n", b"\n") for text in pair] for pair in raw]
+        if raw[0] != raw[1] and ends[0] == ends[1]:
+            self.line_ends += 1
+        elif raw[0] != raw[1]:
             self.only_normalized += 1
             self.as_json += old.out.is_json
             self.hidden += raw[0] == raw[2]
 
-    def _shown(self, found: normalize.Comparison) -> dict:
+    def _shown(self, a: _Side, b: _Side) -> dict:
+        """Dove sono diversi, quante differenze ci sono, e i due valori della prima se non possono essere segreti."""
+        found = normalize.Survey()
+        if a.run.code != b.run.code:
+            found.add("codice d'uscita", str(a.run.code), str(b.run.code), "fixed")
+        normalize.survey(a.out, b.out, self.rules, found)
+        if a.err is not None:
+            normalize.survey(a.err, b.err, self.rules, found, "stderr, ")
+        places = [self._mask(place) for place in found.places]
         self.shown += 1
-        if self.shown > MAX_SHOWN:
-            return {"where": "(testo non conservato)", "old_text": "", "new_text": ""}
-        cleaner = inputcapture.Anonymizer()
-        secret = any(cover is not None for node, key in found.chain
-                     for place, _, cover in cleaner.children(node) if place == key)
-        old, new = (inputcapture.SECRET if secret and text != "(assente)" else self._mask(text)
-                    for text in (found.old, found.new))
-        return {"where": self._mask(found.where), "old_text": old, "new_text": new}
+        old, new = self._values(found) if self.shown <= MAX_SHOWN else ("(testo non conservato)", "")
+        return {"where": places[0], "old_text": old, "new_text": new, "count": found.count, "others": places[1:]}
+
+    def _values(self, found: normalize.Survey) -> list[str]:
+        hidden = None
+        if found.kind == "tree":
+            cleaner = inputcapture.Anonymizer()
+            if any(cover is not None for node, key in found.context
+                   for place, _, cover in cleaner.children(node) if place == key):
+                hidden = inputcapture.SECRET
+        elif found.kind == "text" and any(map(inputcapture.may_hide_secret, found.context)):
+            hidden = inputcapture.NOT_SHOWN
+        if found.kind == "fixed":
+            return [found.old, found.new]
+        clean = [None if value is normalize.ABSENT else hidden or self._clean(
+            normalize.dump(value) if found.kind == "tree" else value) for value in (found.old, found.new)]
+        both = [text for text in clean if text is not None]
+        # il nome può esserci solo da un lato: allora l'altro valore, da solo, non sembra un segreto
+        if inputcapture.NOT_SHOWN in both or (
+                found.kind == "tree" and len({text.count(inputcapture.SECRET) for text in both}) > 1):
+            clean = [None if text is None else inputcapture.NOT_SHOWN for text in clean]
+        return ["(assente)" if text is None else self._cut(text) for text in clean]
 
     @staticmethod
-    def _mask(text: str) -> str:
-        text = text.encode("utf-8", "replace").decode("utf-8")
-        if piiscan.find(redact(text[:_EXCERPT])):
-            return "(contiene dati personali: non mostrato)"
-        return clip(inputcapture.visible(text)[:_EXCERPT])
+    def _clean(text: str) -> str:
+        return inputcapture.visible(text.encode("utf-8", "replace").decode("utf-8"))
+
+    @staticmethod
+    def _cut(clean: str) -> str:
+        """I dati personali si cercano in ciò che si mostrerebbe: pulito, e non ancora tagliato."""
+        return "(contiene dati personali: non mostrato)" if piiscan.find(clean) else clip(clean)
+
+    def _mask(self, text: str) -> str:
+        return self._cut(self._clean(text))
+
+    def used(self) -> dict:
+        """Le regole attive e quante volte hanno tolto qualcosa. In un JSON gli spazi non si contano."""
+        return {key: self.tolerated if key == "float_tolerance" else self.counts[key] or (
+            "attiva" if key == "whitespace" and self.seen_json else 0) for key in self.rules.used()}
 
     def notes(self) -> list[str]:
         """Ciò che un esito positivo non dimostra."""
@@ -579,6 +633,8 @@ class _Harness:
             used = [f"{key} {count}" for key, count in sorted(self.counts.items())]
             out.append(f"Tolto dal confronto (sostituzioni nel vecchio): {', '.join(used) or 'nulla'}; numeri diversi "
                        f"accettati da float_tolerance: {self.tolerated}")
+        if self.line_ends:
+            out.append(f"In {self.line_ends} casi cambia solo la fine riga (CRLF o LF), che le regole non confrontano")
         if self.loose:
             out.append(f"{self.loose} orari o UUID stanno in liste senza ordine (`unordered`): sono confrontati come "
                        "insieme, per campo. Due valori scambiati tra un elemento e l'altro della lista non si vedono")
@@ -612,6 +668,11 @@ def _unread(skipped: list[Detail]) -> int:
 
 def results_path(root: Path, module: str) -> Path:
     return paths.area_path(root, "stato") / "porting" / f"{module}.json"
+
+
+def classes_path(root: Path, module: str) -> Path:
+    """Dove sta il file delle classificazioni che `standing` legge."""
+    return results_path(root, module).with_name(f"{module}.classi.yaml")
 
 
 def run(root: Path, name: str, inputs_arg: str, normalize_arg: str | None) -> tuple[str, dict, list[Detail]]:
@@ -649,7 +710,7 @@ def run(root: Path, name: str, inputs_arg: str, normalize_arg: str | None) -> tu
     status, details = judge(data)
     totals = Counter(c["status"] for c in cases)
     extra = {"results": path.relative_to(root).as_posix(), "cases": {s: totals[s] for s in _STATUSES if totals[s]},
-             "rules": dict(sorted(harness.counts.items())), "tolerated_numbers": harness.tolerated,
+             "rules": harness.used(), "tolerated_numbers": harness.tolerated,
              "differences": [_public(c) for c in cases if c["status"] == "different"][:MAX_SHOWN]}
     capped = CappedDetails()
     capped.extend([*details, *skipped, *skipped_sources, *folder_notes])
@@ -657,7 +718,16 @@ def run(root: Path, name: str, inputs_arg: str, normalize_arg: str | None) -> tu
 
 
 def _public(case: dict) -> dict:
-    return {"case": clip(case["case"]), **{k: case[k] for k in ("where", "old_text", "new_text")}}
+    return {"case": clip(case["case"]), **{k: case[k] for k in ("where", "old_text", "new_text", "count", "others")}}
+
+
+def _others(case: dict) -> str:
+    """Le differenze del caso oltre alla prima, per un messaggio."""
+    more = case["count"] - 1
+    if more < 1:
+        return ""
+    return (". Nello stesso caso c'è un'altra differenza: " if more == 1 else
+            f". Nello stesso caso ci sono altre {more} differenze: ") + ", ".join(case["others"])
 
 
 # ---------------------------------------------------------------- giudizio
@@ -688,7 +758,11 @@ def judge(data: dict, *, differences: bool = True) -> tuple[str, list[Detail]]:
     failed = False
     if by["different"] and differences:
         failed = True
-        add("OUTPUT_DIFFERS", "error", f"{len(by['different'])} casi diversi su {len(cases)}: {_names(by['different'])}")
+        many = sum(c["count"] > 1 for c in by["different"])
+        add("OUTPUT_DIFFERS", "error", f"{len(by['different'])} casi diversi su {len(cases)}: {_names(by['different'])}"
+            + (f". {many} casi hanno più di una differenza" if many else ""))
+    if by["different"] and all(c["runs"]["new1"].get("exit", 1) != 0 for c, _ in ran if "new1" in c["runs"]):
+        add("RUN_FAILED", "error" if differences else "warning", _NEW_BROKEN)
     if by["new_failed"]:
         failed = True
         add("RUN_FAILED", "error", f"Il nuovo non finisce in {len(by['new_failed'])} casi: "
@@ -713,8 +787,8 @@ def judge(data: dict, *, differences: bool = True) -> tuple[str, list[Detail]]:
     if data["skipped"]:
         add("RUN_INCOMPLETE", "warning", f"{data['skipped']} voci della cartella dei casi non sono state lette")
     if data["changed_during_run"]:
-        labels = ", ".join(_BINDING_LABELS.get(k, "?") for k in data["changed_during_run"])
-        add("RESULT_STALE", "warning", f"Durante l'esecuzione sono cambiati {labels}: ripeti il confronto")
+        changed = ", ".join(_CHANGED.get(k, "?") for k in data["changed_during_run"])
+        add("RESULT_STALE", "warning", f"Durante l'esecuzione {changed}: ripeti il confronto")
     distinct = len({c["input"] for c in cases})
     if len({(old["exit"], old["out"]) for _, old in ran}) == 1 and (
             len({c["input"] for c, _ in ran}) > 1 or all(old["empty"] for _, old in ran)):
@@ -741,7 +815,7 @@ def judge(data: dict, *, differences: bool = True) -> tuple[str, list[Detail]]:
 
 _CASE_FIELDS = {"case": str, "input": str, "status": str, "runs": dict}
 _RUN_CASE_FIELDS = {"tolerated": list, "fixed": list}
-_SHOWN_FIELDS = {"where": str, "old_text": str, "new_text": str}
+_SHOWN_FIELDS = {"where": str, "old_text": str, "new_text": str, "count": int, "others": list}
 _RUNS = ("old1", "old2", "old3", "new1", "new2", "new3")
 _DATA_FIELDS = {"module": str, "inputs": str, "normalize": (str, type(None)), "binding": dict, "skipped": int,
                 "changed_during_run": list, "minimum": (int, float), "compare_stderr": bool, "notes": list,
@@ -762,14 +836,15 @@ def _coherent(case, compare_stderr: bool) -> bool:
             _has(r, {"problem": str}) or _has(r, {"exit": int, "out": str, "empty": bool})
             for r in case["runs"].values())):
         return False
-    if any(not isinstance(case[key], str) for key in ("reason", "unsure") if key in case):
+    if any(not isinstance(case[key], str) for key in ("reason", "unsure", "gap") if key in case):
         return False
     try:
         status, reason = classify(case, compare_stderr)
     except KeyError:
         return False
     return status == case["status"] and (not reason or reason == case.get("reason")) and (
-        status != "different" or _has(case, _SHOWN_FIELDS))
+        status != "different" or (_has(case, _SHOWN_FIELDS) and all(isinstance(place, str) for place in case["others"])
+                                  and case["count"] > 0 and (case["count"] > 1) == bool(case["others"])))
 
 
 def _load_results(root: Path, arg: str) -> dict:
@@ -795,9 +870,9 @@ def _stale(root: Path, data: dict) -> tuple[list[str], list[Detail]]:
     rules = normalize.load_rules(root, data["normalize"], params["porting.float_tolerance"])
     cases, skipped = list_cases(root, data["inputs"])
     now, skipped_sources = _binding(root, module, cases, rules)
-    changed = [label for key, label in _BINDING_LABELS.items() if data["binding"].get(key) != now[key]]
+    changed = [label for key, label in _CHANGED.items() if data["binding"].get(key) != now[key]]
     if not changed and _cases_sha((c["case"], c["input"]) for c in data["cases"]) != now["inputs"]:
-        changed = ["l'elenco dei casi"]
+        changed = ["è cambiato l'elenco dei casi"]
     if not changed and rules.float_tolerance is None and any(c.get("tolerated") for c in data["cases"]):
         raise AvtError("INPUT_INVALID", "Risultati modificati: numeri accettati senza la regola float_tolerance",
                        status="fail")
@@ -842,7 +917,7 @@ def acceptance_line(module: str, cases: list[dict]) -> str:
     content = []
     for case in cases:
         old = case["runs"]["old1"]
-        new = next(case["runs"][n] for n in ("new1", "new2", "new3") if not _same(case, n))
+        new = case["runs"][_differing(case)]
         content.append([case["case"], case["input"], old["exit"], old["out"], new["exit"], new["out"]])
     content.sort()
     return f"accept difference: {module} sha256:{_sha(content)}"
@@ -874,7 +949,7 @@ def report(root: Path, results: str, classification: str | None) -> tuple[str, d
         return "not_run", {}, [exc.detail]
     if stale:
         return "not_run", {"module": data["module"]}, [Detail(
-            "RESULT_STALE", "warning", f"Dopo l'esecuzione sono cambiati {', '.join(stale)}: ripeti diff-harness.py")]
+            "RESULT_STALE", "warning", f"Dopo l'esecuzione {', '.join(stale)}: ripeti diff-harness.py")]
     classes = _load_classes(root, classification, data["module"]) if classification is not None else {}
     status, base = judge(data, differences=False)
     details = CappedDetails()
@@ -913,10 +988,9 @@ def report(root: Path, results: str, classification: str | None) -> tuple[str, d
         if case["status"] != "different":
             continue
         item = classes.get(name, {"class": None})
-        if item["class"] == ACCEPTED and case["fixed"][0] != case["fixed"][1]:
-            error("CLASSIFICATION_INVALID", "Non si può accettare: oltre alla differenza che si vede, una regola di "
-                  "normalizzazione nasconde un valore fisso che tra vecchio e nuovo è diverso o ha un altro posto, o "
-                  "il nuovo non si è ripetuto. Togli la regola da quel valore e ripeti il confronto", name)
+        if item["class"] == ACCEPTED and _refusal(case):
+            error("CLASSIFICATION_INVALID", f"Non si può accettare, oltre alla differenza che si vede: {_refusal(case)}",
+                  name)
         elif item["class"] == ACCEPTED:
             accepted.setdefault(item["approval"], []).append(case)
         elif item["class"] == BUG_NEW:
@@ -925,21 +999,95 @@ def report(root: Path, results: str, classification: str | None) -> tuple[str, d
         elif item["class"] is None:
             totals["open"] += 1
             error("DIFFERENCE_OPEN", f"Differenza non classificata, {clip(case['where'])}: "
-                  f"{clip(case['old_text'])} -> {clip(case['new_text'])}", name)
-    lines = []
+                  f"{clip(case['old_text'])} -> {clip(case['new_text'])}{_others(case)}", name)
+    lines, shown = [], []
     for approval, group in accepted.items():
         line = acceptance_line(data["module"], group)
         lines.append(line)
+        shown.append({"line": line, "cases": [_public(c) for c in group[:MAX_SHOWN]],
+                      "omitted": max(len(group) - MAX_SHOWN, 0)})
         problem = _consent(root, approval, line)
         if problem:
             failed = True
             details.add(problem)
         else:
             totals["accepted"] += len(group)
-            details.add(Detail("DIFFERENCE_ACCEPTED", "warning", f"{len(group)} differenze accettate dall'utente con "
-                               f"{approval}: {_names(group)}"))
+            details.add(Detail("DIFFERENCE_ACCEPTED", "warning", f"{len(group)} casi diversi accettati dall'utente con "
+                               f"{approval}, {sum(c['count'] for c in group)} differenze in tutto: " + "; ".join(
+                                   f"{clip(c['case'], 60)} ({', '.join([c['where'], *c['others']])})" for c in group[:5])
+                               + ("; …" if len(group) > 5 else "")))
     details.extend([*base, *skipped])
     extra = {"module": data["module"], "cases": len(cases), "different": sum(
         c["status"] == "different" for c in cases.values()), "classes": dict(sorted(totals.items())),
-        "approval_lines": lines}
+        "approval_lines": lines, "approval_differences": shown}
     return ("fail" if failed else status), extra, details.result()
+
+
+# ---------------------------------------------------------------- stato di un modulo
+
+_NOT_A_REASON = {"DIFFERENCE_ACCEPTED", "CLASSIFICATION_UNUSED", "OLD_BUG_PRESERVED"}
+
+
+def standing(root: Path, module: str) -> Detail | None:
+    """`None` se il rapporto di `module` è `pass` adesso, altrimenti il motivo e il comando da rilanciare. Legge solo
+    i risultati e le classificazioni al loro posto fisso: non esegue i programmi e non solleva."""
+    try:
+        problem = _not_proven(Path(os.path.abspath(root)), module)
+    except NotRun as exc:
+        problem = exc.detail.message
+    except AvtError as exc:
+        problem = exc.message
+    except (OSError, ValueError, TypeError, RecursionError) as exc:
+        problem = f"controllo non riuscito ({type(exc).__name__})"
+    return None if problem is None else Detail("EQUIVALENCE_NOT_PROVEN", "error",
+                                               f"Equivalenza non dimostrata: {' '.join(problem.split())}", clip(module))
+
+
+def _not_proven(root: Path, name: str) -> str | None:
+    load_module(root, name)
+    path, classes = results_path(root, name), classes_path(root, name)
+    results = path.relative_to(root).as_posix()
+    if not path.exists():
+        return f"mai confrontato. Lancia {_harness_command(name, None)}"
+    chosen = classes.relative_to(root).as_posix()
+    report_again = f"diff-report.py --results {results} --classification {chosen}"
+    try:
+        status, extra, details = report(root, results, chosen if classes.exists() else None)
+    except AvtError as exc:
+        again = report_again if exc.code == "CLASSIFICATION_INVALID" or chosen in exc.message \
+            else _harness_command(name, path)
+        return f"{exc.message.rstrip('.')}. Rilancia {again}"
+    if extra.get("module") != name:
+        return f"i risultati sono di un altro modulo. Rilancia {_harness_command(name, None)}"
+    if status == "pass":
+        return None
+    if any(d.message == _NEW_BROKEN for d in details):
+        return f"{_NEW_BROKEN}, poi {_harness_command(name, path)}"
+    first = next((d for d in details if d.code not in _NOT_A_REASON), None)
+    totals = extra.get("classes", {})
+    opened, bugs = totals.get("open", 0), totals.get("bug_new", 0)
+    reasons = [text for count, text in (
+        (opened, "1 differenza aperta" if opened == 1 else f"{opened} differenze aperte"),
+        (bugs, "1 caso con un bug nel nuovo" if bugs == 1 else f"{bugs} casi con un bug nel nuovo")) if count]
+    if reasons and not bugs:
+        return f"{reasons[0]}. Classificale in {chosen}, poi {report_again}"
+    if not reasons and first:
+        stale = first.code == "RESULT_STALE"
+        reasons = [("risultati vecchi, " if stale else "") + first.message.split(": ripeti ")[0].rstrip(".")]
+        if first.code.startswith(("APPROVAL_", "CLASSIFICATION_")):
+            return f"{reasons[0]}. Rilancia {report_again}"
+    return f"{' e '.join(reasons)}. Rilancia {_harness_command(name, path)}"
+
+
+def _harness_command(module: str, results: Path | None) -> str:
+    """Il comando con gli argomenti dell'ultima esecuzione, se il file dei risultati li dice ancora."""
+    found = {}
+    if results is not None:
+        try:
+            found = json.loads(results.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            pass
+    found = found if isinstance(found, dict) else {}
+    cases, rules = found.get("inputs"), found.get("normalize")
+    return (f"diff-harness.py --module {module} --inputs {clip(cases) if isinstance(cases, str) else '<cartella-dei-casi>'}"
+            + (f" --normalize {clip(rules)}" if isinstance(rules, str) else ""))

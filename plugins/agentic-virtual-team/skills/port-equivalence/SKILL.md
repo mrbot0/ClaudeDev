@@ -9,7 +9,7 @@ user-invocable: false
 
 ## Quando usare questa skill
 
-Dopo ogni modulo portato, prima della revisione del task. La precarica `PortEquivalenceVerifier`. Risponde a una domanda sola: sugli stessi ingressi, il nuovo si comporta come il vecchio? Il rischio non è un falso allarme, è un falso "equivalente": per ogni esito positivo chiediti che cosa non è stato confrontato, e scrivilo.
+Una volta per wave, quando i task della wave sono finiti e prima dei revisori della wave; di nuovo dopo ogni correzione. La precarica `PortEquivalenceVerifier`. Risponde a una domanda sola: sugli stessi ingressi, il nuovo si comporta come il vecchio? Il rischio non è un falso allarme, è un falso "equivalente": per ogni esito positivo chiediti che cosa non è stato confrontato, e scrivilo.
 
 ## Harness
 
@@ -28,7 +28,7 @@ porting:
       timeout_s: 10               # facoltativa, per una esecuzione, fino a 600
 ```
 
-- I comandi girano nella radice del progetto. Dichiara sempre `sources`, con una lista non vuota per lato: senza, si controllano solo i file nominati dai comandi e una libreria modificata dopo il confronto non si vede. Lo script non sa se le cartelle sono quelle giuste: `NOT_COMPARED` ripete che cosa copre l'impronta, controllalo. In `sources` metti le cartelle del codice, non la radice: un file di log o di classificazioni al loro interno farebbe risultare vecchi i risultati. `.git`, `.team-memory`, `node_modules` e `__pycache__` non si contano.
+- Un comando è una lista, un elemento per argomento: `[node, prove/ordine.js]`, non `node prove/ordine.js`. I comandi girano nella radice del progetto. Dichiara sempre `sources`, con una lista non vuota per lato: senza, si controllano solo i file nominati dai comandi e una libreria modificata dopo il confronto non si vede. Lo script non sa se le cartelle sono quelle giuste: `NOT_COMPARED` ripete che cosa copre l'impronta, controllalo. In `sources` metti le cartelle del codice, non la radice: un file di log o di classificazioni al loro interno farebbe risultare vecchi i risultati. `.git`, `.team-memory`, `node_modules` e `__pycache__` non si contano.
 - Un modulo che è una libreria vuole un piccolo programma per lato: legge il caso, chiama la funzione, stampa il risultato in JSON, esce con un codice diverso da zero se la funzione segnala un errore. I due programmi fanno solo questo: niente arrotondamenti, ordinamenti o `catch` che cambino l'esito. Se stanno in una cartella a parte, `sources` nomina comunque il codice del modulo; i programmi, nominati dai comandi, sono già coperti:
 
 ```yaml
@@ -77,9 +77,9 @@ Tre fonti, tutte e tre: servono almeno `porting.inputs_per_module` ingressi dist
 2. **Generati** da proprietà dell'ingresso (tipi, intervalli, lunghezze), con un seme fisso scritto nel rapporto.
 3. **Casi limite**, scelti dalle insidie della coppia di linguaggi: vuoto, zero, negativo, `-0.0`, intero oltre 2^53, molti decimali, testo non ASCII, chiavi mancanti e nulle, liste vuote e con doppioni, date al cambio dell'ora, ingressi che devono fallire.
 
-La registrazione è un file JSONL dentro la radice, una riga `{"input": <testo o JSON>}` per caso. Contiene dati veri: tienila in una cartella che git ignora e chiedi a chi l'ha fornita quando va eliminata.
+La registrazione è un file JSONL dentro la radice, una riga `{"input": <testo o JSON>}` per caso. Contiene dati veri: tienila in una cartella che git ignora e chiedi a chi l'ha fornita quando va eliminata. `FOLDER_NOT_IGNORED` dice che la registrazione o la cartella dei casi finirebbe in un commit con `git add -A`: aggiungila a `.gitignore` prima di continuare.
 
-- Email, telefoni, IBAN, codici fiscali, carte e segreti diventano segnaposto; lo stesso valore ha sempre lo stesso.
+- Email, telefoni, IBAN, codici fiscali, carte e segreti diventano segnaposto; lo stesso valore ha sempre lo stesso. Le email `@example.com`, `.org`, `.net` e sui domini `.test`, `.example`, `.invalid` restano: sono riservati agli esempi, nessuna persona può averne una.
 - `secret_keys` elenca le chiavi il cui valore è diventato `***` (o `0`, se era un numero), con il conteggio. Leggilo: una chiave innocua dal nome sospetto (`authorization_amount`, `mysql_args`) perde il suo valore, e quel campo va provato con casi generati.
 - **Un segnaposto non è un valore valido.** `IBAN-1` fa prendere a entrambi il ramo dell'errore: per i campi con un controllo di validità aggiungi casi generati con valori sintetici validi.
 - Nomi, indirizzi, testo codificato e segreti senza un nome accanto (per esempio `["mysql", "-pX"]`) non si riconoscono: leggi i casi prima di usarli.
@@ -130,6 +130,7 @@ Quattro avvii per caso: con 200 casi conta alcuni minuti e avvialo in background
 
 Come leggere gli esiti che non sono `pass`:
 
+- `RUN_FAILED` con "il nuovo fallisce in tutti i casi": quasi mai è una differenza da classificare. Prova il comando a mano con un caso.
 - `RUN_FAILED` con `not_run`: il vecchio non riesce in nessun caso, o non finisce in alcuni. Di solito manca una dipendenza: prova il comando a mano con un caso.
 - `OLD_NOT_STABLE`: il vecchio cambia uscita sullo stesso ingresso. Trova che cosa varia (ora, casuale, stato lasciato da un avvio) e fermalo; la regola di normalizzazione è la seconda scelta.
 - `NOT_COMPARED` con casi non confrontabili: il messaggio dice il motivo. Il più comune: i due lati falliscono senza scrivere nulla su stdout. Stampa l'errore, o usa `compare_stderr`.
@@ -139,6 +140,8 @@ Come leggere gli esiti che non sono `pass`:
 
 Per ogni differenza trova la causa nel codice, non solo il sintomo. Casi con la stessa causa stanno nella stessa voce.
 
+Un caso può avere più differenze: `where` è la prima, `count` dice quante sono, `others` elenca il posto di altre cinque (`…` se non bastano). La classe vale per il caso intero, quindi guardale tutte prima di sceglierla: se una è un bug, il caso è `bug nel nuovo`. Sul testo si contano le righe, e una riga in più può spostarne altre. Un valore che può essere un segreto non si mostra: leggilo eseguendo i due comandi, e non copiarlo nel rapporto.
+
 | Classe | Quando | Esito |
 |---|---|---|
 | `bug nel nuovo` | il nuovo non fa ciò che fa il vecchio: è il caso normale | sempre `fail`; diventa un rilievo `critical` (dati, denaro, sicurezza) o `important` e torna a chi ha portato il modulo |
@@ -146,6 +149,8 @@ Per ogni differenza trova la causa nel codice, non solo il sintomo. Casi con la 
 | `accettata` | l'utente vuole il comportamento nuovo, anche se corregge un bug | passa solo con la sua approvazione |
 
 "Il nuovo è più corretto" non basta: chi usa il modulo può dipendere dal bug. Lo decide l'utente. Nel dubbio la classe è `bug nel nuovo`.
+
+Scrivi le classificazioni in `.team-memory/stato/porting/<modulo>.classi.yaml`, accanto ai risultati: è lì che le cerca il gate della wave (`EQUIVALENCE_NOT_PROVEN` se il rapporto non è `pass`).
 
 ```yaml
 module: fattura
@@ -160,15 +165,23 @@ differences:
 ```
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/skills/port-equivalence/scripts/diff-report.py" --root "${CLAUDE_PROJECT_DIR}" --results .team-memory/stato/porting/<modulo>.json --classification <classi.yaml>
+python "${CLAUDE_PLUGIN_ROOT}/skills/port-equivalence/scripts/diff-report.py" --root "${CLAUDE_PROJECT_DIR}" --results .team-memory/stato/porting/<modulo>.json --classification .team-memory/stato/porting/<modulo>.classi.yaml
 ```
 
-Per una differenza accettata lancia prima il comando senza `approval`: `approval_lines` contiene la riga `accept difference: <modulo> sha256:<impronta>`. Riportala identica nel tuo rapporto, con vecchia e nuova uscita: `ProjectReporter` la mette da sola su una riga nella domanda di un'`APR` di tipo `action`. Tu non crei e non registri approvazioni. L'impronta copre insieme tutti i casi che citano la stessa `APR`: se un'uscita o l'elenco cambia, serve un sì nuovo. Finché l'impronta è la stessa il sì resta valido, anche dopo un commit. Un nuovo che non finisce non ha un'uscita da accettare: può essere solo `bug nel nuovo`. Il sì vale per ciò che l'utente vede: se nello stesso caso una regola nasconde anche un valore fisso diverso, la differenza non si può accettare (`CLASSIFICATION_INVALID`) finché non togli la regola da quel valore.
+Per una differenza accettata lancia prima il comando senza `approval`: `approval_lines` contiene la riga `accept difference: <modulo> sha256:<impronta>`. Riportala identica nel tuo rapporto, con ciò che `approval_differences` elenca accanto: vecchia e nuova uscita, `count` e **tutte** le altre differenze di ogni caso. L'impronta copre l'uscita intera, quindi un sì vale anche per quelle: se `others` finisce con `…`, esegui i due comandi e completa l'elenco. `ProjectReporter` la mette da sola su una riga nella domanda di un'`APR` di tipo `action`. Tu non crei e non registri approvazioni. L'impronta copre insieme tutti i casi che citano la stessa `APR`: se un'uscita o l'elenco cambia, serve un sì nuovo. Finché l'impronta è la stessa il sì resta valido, anche dopo un commit. Un nuovo che non finisce non ha un'uscita da accettare: può essere solo `bug nel nuovo`.
+
+Il sì vale per ciò che l'utente vede. Una differenza non si può accettare (`CLASSIFICATION_INVALID`, con il motivo) se nello stesso caso:
+
+- il nuovo, ripetuto, dà un'altra uscita o non finisce;
+- una regola nasconde un valore fisso che tra i due lati è diverso o sta in un altro posto;
+- un orario che cambia a ogni avvio non è la stessa ora dai due lati.
+
+Togli la regola da quel valore. In un'uscita di testo una regola vale per tutta l'uscita, e una riga in più sposta gli orari: rendi fissi ora e casuale nei due programmi, o fai stampare JSON.
 
 ## Rapporto
 
 1. Esito, comandi, numero di casi per fonte, seme dei generati.
-2. Differenze per causa: classe, un caso di esempio con vecchia e nuova uscita, file e riga.
+2. Differenze per causa: classe, un caso di esempio con vecchia e nuova uscita, file e riga. Per quelle da accettare, tutte le differenze di ogni caso.
 3. **Non confrontato**: tutti i messaggi `NOT_COMPARED`, `FEW_INPUTS` e `FILE_SKIPPED`, più ciò che sai tu (effetti su file e database, percorsi del codice senza un caso, concorrenza, prestazioni).
 4. Regole usate, con il motivo di ognuna. Se un avviso dice che una regola copre una differenza stabile del vecchio, spiega perché è innocua.
 
@@ -178,7 +191,7 @@ Per una differenza accettata lancia prima il comando senza `approval`: `approval
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `input-capture.py --source F --out D` | ripulisce una registrazione e scrive un file per caso; `D` è nuova o vuota | `PII_NOT_REMOVED`, `INPUT_INVALID`, `OUTPUT_EXISTS`, `INPUT_TOO_LARGE`, `INPUT_NOT_FOUND`, `INPUT_OUTSIDE_ROOT` (`fail`, non scrive nulla); `NO_FILES` (`not_run`); `NAMES_NOT_CHECKED` (avviso); `FIELDS_IGNORED` (nota) |
+| `input-capture.py --source F --out D` | ripulisce una registrazione e scrive un file per caso; `D` è nuova o vuota | `PII_NOT_REMOVED`, `INPUT_INVALID`, `OUTPUT_EXISTS`, `INPUT_TOO_LARGE`, `INPUT_NOT_FOUND`, `INPUT_OUTSIDE_ROOT` (`fail`, non scrive nulla); `NO_FILES` (`not_run`); `NAMES_NOT_CHECKED`, `FOLDER_NOT_IGNORED` (avvisi); `FIELDS_IGNORED` (nota) |
 | `diff-harness.py --module M --inputs D [--normalize R]` | esegue i casi, confronta stdout e codice d'uscita, scrive i risultati | `OUTPUT_DIFFERS`, `RUN_FAILED` se è il nuovo (`fail`); `RUN_FAILED` se è il vecchio, `OLD_NOT_STABLE`, `INPUT_NOT_EXERCISED`, `RUN_INCOMPLETE`, `RESULT_STALE`, `NO_FILES`, `NO_CHECKS_CONFIGURED`, `TOOL_NOT_INSTALLED` (`not_run`); `FEW_INPUTS`, `NOT_COMPARED`, `FILE_SKIPPED`, `FOLDER_NOT_IGNORED` (avvisi; `not_run` se un caso non si può leggere o confrontare); `CONFIG_INVALID`, `ARGS_INVALID` (`error`) |
 | `diff-report.py --results F [--classification C]` | ricalcola l'esito con le classificazioni | `DIFFERENCE_OPEN`, `PORT_BUG`, `CLASSIFICATION_INVALID`, `APPROVAL_NOT_FOUND`, `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `APPROVAL_MISMATCH`, `INPUT_INVALID` (`fail`); `RESULT_STALE` e i `not_run` di `diff-harness.py`; `DIFFERENCE_ACCEPTED`, `CLASSIFICATION_UNUSED` (avvisi); `OLD_BUG_PRESERVED` (nota) |
 
