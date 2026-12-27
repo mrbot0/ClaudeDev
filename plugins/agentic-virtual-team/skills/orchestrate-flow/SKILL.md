@@ -123,6 +123,7 @@ Dopo ogni agente leggi il `summary` e agisci prima di proseguire:
 
 - **Blocco di domande per l'utente** (stato `NEEDS_CONTEXT`): chiedi all'utente in un solo messaggio, poi rilancia lo stesso agente (`enqueue` e `start`) con le risposte nel prompt.
 - **Richiesta di un'approvazione** (`SCAN_NEEDS_APPROVAL`, `MAJOR_NEEDS_APPROVAL`, un'installazione): avvia `ProjectReporter` con la domanda e le righe da copiare identiche; crea una voce `APR` di tipo `action` e ne restituisce l'ID. Presenta il messaggio, registra la risposta con `approval.py record` e, se è un sì, rilancia l'agente con l'ID nel prompt. Con `reject` rilancialo dicendogli di proseguire senza quell'azione.
+- **Avvisi di deprecazione** nel report o nei controlli di livello 2-3: dillo a `QualityLead`, che passa `--tags deprecated_use` a `route-reviewers.py`.
 - **Lavoro chiesto a un altro agente** (dati di prova a `TestData`, un ambiente a `DevEnvironment`): metti in coda quell'agente, poi rilancia chi lo ha chiesto con `--depends-on` sul nuovo task e il percorso del risultato nel prompt.
 - **Messaggi o annunci per altri agenti** ("tramite il manager"): copiali nei prompt degli agenti interessati. Non esiste ancora un comando per scrivere in bacheca (lacuna G8): non inventarne uno.
 - **Decisioni da registrare** riportate da agenti senza `Bash` (per esempio `DevilsAdvocate`): registrale tu con `memory.py decision-add` leggendo la voce da stdin:

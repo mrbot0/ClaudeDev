@@ -2,7 +2,7 @@ schema_version: 1
 rules:
   - match: {any_code: true}
     reviewers: [BestPracticeIdiomatic, TestingRegression, SecuritySAST]
-  - match: {content_patterns: ["for ", "while ", "recurs"]}
+  - match: {algorithmic_change: true, tags: [algorithm]}  # tag: task marcati dal WavePlanner
     reviewers: [InductionAlgorithmic]
   - match: {content_patterns: ["async ", "await ", "Thread", "Lock", "goroutine", "synchronized"]}
     reviewers: [ResourceConcurrency]
@@ -11,6 +11,8 @@ rules:
   - match: {globs: ["**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.css", "**/*.scss"]}
     reviewers: [AccessibilityUX, Localization]
     optional_reviewers: [PlaywrightTest]                 # solo se i test browser sono richiesti
+  - match: {globs: ["**/locales/**", "**/locale/**", "**/i18n/**", "**/lang/**", "**/translations/**", "**/*.arb", "**/*.po"]}
+    reviewers: [Localization]
   - match: {globs: ["**/package.json", "**/package-lock.json", "**/pyproject.toml", "**/uv.lock", "**/poetry.lock", "**/requirements*.txt", "**/pom.xml", "**/build.gradle*", "**/*.csproj", "**/Cargo.toml", "**/Cargo.lock", "**/go.mod", "**/go.sum"]}
     before: [DependencyManager]
     reviewers: [KnowledgeSecurity, IntegrationDependencies]
@@ -18,7 +20,7 @@ rules:
     reviewers: [IntegrationDependencies]
   - match: {content_patterns: ["json.", "protobuf", "avro", "encode(", "decode(", "struct.pack"]}
     reviewers: [DataEncodingFormat]
-  - match: {content_patterns: ["ctypes", "cffi", "wasm", "JNI", "import \"C\""]}
+  - match: {content_patterns: ["ctypes", "cffi", "wasm", "WebAssembly.", "JNI", "System.loadLibrary", "import \"C\"", "extern \"C\"", "extern \"system\"", "#[no_mangle]", "pyo3", "#[pyfunction]", "#[pymodule]", "pybind11", "napi", "Napi::", "node_api.h", "DllImport", "LibraryImport"]}
     reviewers: [LanguageInteroperability]
   - match: {globs: [".github/workflows/**", ".gitlab-ci.yml", "azure-pipelines.yml", "**/Dockerfile", "**/*.tf", "**/k8s/**", "**/helm/**"]}
     reviewers: [CICDRelease]
@@ -30,5 +32,8 @@ rules:
     reviewers: [ArchitectureDesignPattern]
   - match: {public_api_changed: true}
     reviewers: [DocAPIContract]
-  - match: {deprecated_apis: true}
+  - match:
+      deprecated_apis: true
+      tags: [deprecated_use]                             # test o compilatore segnalano un'API deprecata
+      content_patterns: ["utcnow(", "utcfromtimestamp(", "pkg_resources", "distutils", "new Buffer(", "componentWillMount", "componentWillReceiveProps", "componentWillUpdate", "ReactDOM.render(", "findDOMNode", "new Integer(", "ioutil."]
     reviewers: [LegacyModernization]

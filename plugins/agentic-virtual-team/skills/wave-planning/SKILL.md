@@ -64,7 +64,7 @@ Fino a 5 casi che i test rischiano di non coprire (intervalli invertiti, importi
 
 ## Task con cicli e algoritmi
 
-Marca i task che contengono cicli, ricorsioni o algoritmi su collezioni. Chi li implementa applica `induction-method` e mette nel report invariante, caso base, passo e complessità.
+Marca i task che contengono cicli, ricorsioni o algoritmi su collezioni con la riga `**Tag:** algorithm` nella scheda: `QualityLead` la passa a `route-reviewers.py --tags` e attiva `InductionAlgorithmic` anche quando il diff da solo non lo mostra (una riga cambiata dentro un ciclo già presente, un confine). Chi li implementa applica `induction-method` e mette nel report invariante, caso base, passo e complessità.
 
 ## Autoverifica
 

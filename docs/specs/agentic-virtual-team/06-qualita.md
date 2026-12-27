@@ -222,28 +222,28 @@ Checklist = competenze dell'agente nella spec v4.1.0 (§4). Attivazione = righe 
 
 | Agente | Skill propria | Si attiva per | Adattatori deterministici | Modelli (min–predefinito–max) | Categoria QSI |
 |---|---|---|---|---|---|
-| `InductionAlgorithmic` | `review-algorithms` | cicli, ricorsione, algoritmi su collezioni | `guardrail-check.py`, benchmark, test property-based | sonnet–opus–opus | Algorithmic Correctness & Efficiency |
+| `InductionAlgorithmic` | `review-algorithms` | cicli annidati, ricerche dentro un ciclo, ricorsione; tag `algorithm` | `guardrail-check.py`, benchmark, test property-based | sonnet–opus–opus | Algorithmic Correctness & Efficiency |
 | `SecuritySAST` | `review-security-sast` | qualsiasi codice | `semgrep-adapter.py`, `gitleaks-adapter.py` (3.4); CodeQL e Bandit senza adattatore | sonnet–sonnet–opus | Security & Vulnerability |
 | `BestPracticeIdiomatic` | `review-best-practices` | qualsiasi codice | linter del linguaggio, regole del catalogo delle buone pratiche, `practice-rule.py` | haiku–haiku–sonnet | Idiomatic Code & Integrations |
-| `IntegrationDependencies` | `review-integrations` | manifest, client HTTP/gRPC, integrazioni | `deps-check.py`, `advisories.py`, `resilience-lint.py` | haiku–sonnet–opus | Idiomatic Code & Integrations |
-| `ArchitectureDesignPattern` | `review-architecture` | nuovi moduli, cambi di dipendenze tra moduli | regole sulle dipendenze tra moduli, `trace-matrix.py` | sonnet–opus–opus | Architectural Cohesion & Simplicity |
-| `ResourceConcurrency` | `review-concurrency` | thread, async, lock, code | rilevatori di race condition | sonnet–sonnet–opus | Resource & Concurrency Safety |
+| `IntegrationDependencies` | `review-integrations` | manifest, client HTTP/gRPC, integrazioni | `deps-check.py`, `resilience-lint.py`, `contract-test.py` | haiku–sonnet–opus | Idiomatic Code & Integrations |
+| `ArchitectureDesignPattern` | `review-architecture` | nuovi moduli, cambi di dipendenze tra moduli | `import-rules.py`, `trace-matrix.py` | sonnet–opus–opus | Architectural Cohesion & Simplicity |
+| `ResourceConcurrency` | `review-concurrency` | thread, async, lock, code | rilevatori di race condition del linguaggio, se presenti | sonnet–sonnet–opus | Resource & Concurrency Safety |
 | `TestingRegression` | `regression-testing` | qualsiasi codice | `run-checks.py` (livelli 2 e 3), copertura, confronto prima/dopo | haiku–sonnet–opus | Testability & Edge Cases |
-| `DocAPIContract` | `doc-api-sync` | API pubbliche, docstring | diff OpenAPI, lint delle docstring | haiku–haiku–sonnet | Documentation & Localization |
+| `DocAPIContract` | `doc-api-sync` | API pubbliche, docstring | `api-breaking.py`, `openapi-lint.py` | haiku–haiku–sonnet | Documentation & Localization |
 | `KnowledgeSecurity` | `review-known-vulnerabilities` | manifest e lockfile | `advisories.py` | sonnet–sonnet–opus | Security & Vulnerability |
-| `DataEncodingFormat` | `review-data-encoding` | serializzazione, encoding, binari | validatori di schema | haiku–sonnet–opus | Cross-Platform & Interoperability |
-| `LanguageInteroperability` | `review-interop` | FFI, WASM, JNI, cgo | controlli ABI | sonnet–opus–opus | Cross-Platform & Interoperability |
+| `DataEncodingFormat` | `review-data-encoding` | serializzazione, encoding, binari | `message-schema.py` | haiku–sonnet–opus | Cross-Platform & Interoperability |
+| `LanguageInteroperability` | `review-interop` | FFI, `extern "C"`, PyO3, N-API, WASM, JNI, cgo | controlli ABI | sonnet–opus–opus | Cross-Platform & Interoperability |
 | `DebuggingRCA` | `root-cause-analysis` | flusso `fix`; fallimenti senza causa chiara | riproduzione con test che fallisce | sonnet–sonnet–opus | — (supporto) |
 | `RefactoringSynthesizer` | `patch-synthesis` | fine di ogni wave e flusso `review` | `dedupe-findings.py`, compilazione, formattazione, test, `plan-drift.py` | sonnet–opus–opus | — (supporto) |
-| `PRGitOps` | `pr-gitops` | consegna (pull request) | `gh`/`glab`, commitlint | haiku–haiku–sonnet | GitOps, CI/CD & Maintainability |
-| `GitBranchConflict` | `branch-conflicts` | conflitti di merge | strumenti di merge di git | sonnet–sonnet–opus | — (supporto) |
-| `CICDRelease` | `review-cicd` | pipeline, Dockerfile, Terraform, Kubernetes | actionlint, tflint/checkov, hadolint, calcolo SemVer | haiku–haiku–sonnet | GitOps, CI/CD & Maintainability |
-| `PerformanceProfiling` | `review-performance` | componenti `hot_path`, requisiti di prestazione | profiler, benchmark, Chrome DevTools MCP | sonnet–sonnet–opus | Database & Performance |
-| `DatabaseOptimizer` | `review-database` | SQL, ORM, migrazioni | `EXPLAIN` su database di test, `migration-safety.py` | sonnet–sonnet–opus | Database & Performance |
-| `AccessibilityUX` | `review-accessibility` | HTML, JSX/TSX, Vue, CSS | axe-core, Lighthouse, `contrast.py` | haiku–haiku–sonnet | Compliance, Privacy & Accessibility |
-| `Localization` | `review-localization` | interfacce con testi | controllo delle chiavi i18n, messaggi ICU | haiku–haiku–sonnet | Documentation & Localization |
+| `PRGitOps` | `pr-gitops` | consegna (pull request) | `commit-lint.py`, `approval.py check`, `gh`/`glab` | haiku–haiku–sonnet | GitOps, CI/CD & Maintainability |
+| `GitBranchConflict` | `branch-conflicts` | conflitti di merge | `conflict-check.py`, git | sonnet–sonnet–opus | — (supporto) |
+| `CICDRelease` | `review-cicd` | pipeline, Dockerfile, Terraform, Kubernetes | `cicd-lint.py` (actionlint, hadolint, tflint, checkov), `semver-bump.py` | haiku–haiku–sonnet | GitOps, CI/CD & Maintainability |
+| `PerformanceProfiling` | `review-performance` | componenti `hot_path`, requisiti di prestazione | profiler, benchmark, traccia del browser chiesta tramite il manager | sonnet–sonnet–opus | Database & Performance |
+| `DatabaseOptimizer` | `review-database` | SQL, ORM, migrazioni | `explain-read.py` su un piano già salvato, `migration-safety.py` | sonnet–sonnet–opus | Database & Performance |
+| `AccessibilityUX` | `review-accessibility` | HTML, JSX/TSX, Vue, CSS | `contrast.py`; axe-core e Lighthouse se il progetto li ha | haiku–haiku–sonnet | Compliance, Privacy & Accessibility |
+| `Localization` | `review-localization` | interfacce con testi, file di lingua | `i18n-check.py` | haiku–haiku–sonnet | Documentation & Localization |
 | `ComplianceRegulatory` | `review-compliance` | componenti `pii` o `payments` | `pii-scan.py`, Presidio | sonnet–sonnet–opus | Compliance, Privacy & Accessibility |
-| `LegacyModernization` | `review-legacy` | API deprecate, versioni vecchie | scanner di deprecazioni, migrazioni automatiche | sonnet–opus–opus | GitOps, CI/CD & Maintainability |
+| `LegacyModernization` | `review-legacy` | API deprecate note, `deprecat` nel codice, tag `deprecated_use` | avvisi di test e compilatore | sonnet–opus–opus | GitOps, CI/CD & Maintainability |
 | `ContextKnowledge` | file 02 | — | — | — | — |
 | `ModelBudgetMeta` | file 01 | — | — | — | — |
 

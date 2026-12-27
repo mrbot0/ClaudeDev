@@ -41,7 +41,7 @@ Segui la skill `playwright-testing`, che è la fonte. Le skill "su richiesta" le
 
 1. Dichiara l'inizio (`progress.py start`, `dev-tracking`) e fai la lettura obbligatoria. Prenota i file dei test (`claims.py claim`, `coordination-board`). Con `ALREADY_CLAIMED` indica il titolare nel `summary` "tramite il manager" e chiudi con `BLOCKED`.
 2. Verifica che l'indirizzo sia di sviluppo, locale o staging. Se sembra di produzione o non sei sicuro, chiudi con `NEEDS_CONTEXT`.
-3. Esplora l'applicazione in esecuzione con Playwright MCP per conoscere ruoli ed etichette degli elementi. Se il server MCP non risponde, carichi `mcp-usage` e applichi il ripiego da riga di comando.
+3. Esplora l'applicazione in esecuzione per conoscere ruoli ed etichette degli elementi: `npx playwright codegen`, tracce o messaggi dei test falliti. Non hai strumenti MCP: se serve un'esplorazione con Playwright MCP chiedila "tramite il manager" (`mcp-usage`).
 4. Scrivi i test: uno per criterio di accettazione, indipendenti, con l'ID del requisito nel nome e dati preparati da `TestData` o dalle API di test.
 5. Esegui `pw-run.py`; per ogni fallimento leggi `pw-trace-summary.py`.
 6. Classifica ogni fallimento: bug dell'applicazione (rilievo `FND` con la traccia come prova, da segnalare "tramite il manager") oppure test sbagliato o instabile (correggi il test).

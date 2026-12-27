@@ -20,7 +20,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/reviewer-routing/scripts/route-reviewers.py
 ```
 
 - `--diff` è il pacchetto di revisione del task (`review-package.py`, skill `wave-execution`).
-- `--tags` porta i marchi dell'architettura (per esempio `pii`, `payments`).
+- `--tags` porta i marchi dell'architettura (`pii`, `payments`, `hot_path`) e quelli del task: `algorithm` se è nella scheda, `deprecated_use` se test o compilatore hanno mostrato `DeprecationWarning`, `[deprecation]` o `[removal]`. Un tag scritto male non dà errore: controllalo.
 - `--req-categories` porta le categorie degli `NFR` del task (per esempio `prestazioni`).
 - `--browser-tests` si passa solo se i test browser sono richiesti: i revisori `optional_reviewers` della tabella (per esempio `PlaywrightTest`) entrano in `reviewers`; senza il flag restano in `optional`.
 - `reviewers` è la lista ordinata per priorità e poi per regola, con `priority` e gli indici delle regole che hanno attivato ciascun revisore. `before` elenca gli agenti da eseguire prima e si restituisce ogni volta che la sua regola scatta. `optional` elenca i revisori opzionali non attivati.
@@ -29,9 +29,12 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/reviewer-routing/scripts/route-reviewers.py
   - `any_code`: un file non cancellato e non binario la cui estensione (senza maiuscole) non è di documentazione, immagine o dati (`.md`, `.markdown`, `.txt`, `.rst`, `.adoc`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.ico`, `.webp`, `.pdf`, `.csv`): qualsiasi linguaggio conta come codice, anche un file senza estensione.
   - `new_modules`: il diff aggiunge un file che apre un modulo (`__init__.py`, `index.ts`, `index.js`, `mod.rs`, `go.mod`, `package.json`, `pyproject.toml`, `Cargo.toml`).
   - `public_api_changed`: una riga aggiunta o tolta, fuori dai file di test, che inizia con `def <lettera>`, `class <Maiuscola>`, `export ` o `public `, oppure un file toccato sotto `**/openapi*` o `.team-memory/progetto/contratti/**`.
-  - `deprecated_apis`: una riga aggiunta che contiene `deprecat` (senza distinguere le maiuscole).
+  - `algorithmic_change`: le righe aggiunte in un file di codice, esclusi test e dati, mostrano cicli annidati, un ciclo senza limite noto, una ricerca o un ordinamento dentro un ciclo, ricorsione o strutture come `heapq`. È un'euristica: nel dubbio scatta, anche con una riga oltre 2000 caratteri.
+  - `deprecated_apis`: una riga aggiunta che contiene `deprecat` (senza distinguere le maiuscole), fuori dai file di documentazione.
   - `tags` e `requirements_category`: si confrontano con `--tags` e `--req-categories`.
 - `ROUTING_INVALID`: la tabella non è valida. Fermati e dichiaralo.
+
+Se il diff aggiunge import verso un altro modulo ma non un modulo nuovo, la tabella non chiama `ArchitectureDesignPattern`. Lancia tu `import-rules.py` (skill `review-architecture`): costa poco, e se segnala un ciclo o una violazione di strato aggiungi quel revisore. Non serve un ruling.
 
 ## 2. Priorità
 

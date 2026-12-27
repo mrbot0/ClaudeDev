@@ -9,7 +9,7 @@ user-invocable: false
 
 ## Quando usare questa skill
 
-Quando hai uno o più server MCP assegnati, o stai per chiederne l'uso: browser, documentazione delle librerie, GitHub, database, cloud, design, ricerca web, archivi documentali, osservabilità, gestione del lavoro.
+Quando ti serve un dato o una misura che passa da un server MCP, o quando sei la sessione principale e la esegui: browser, documentazione delle librerie, GitHub, database, cloud, design, ricerca web, archivi documentali, osservabilità, gestione del lavoro.
 
 ## Le sei regole
 
@@ -20,24 +20,30 @@ Quando hai uno o più server MCP assegnati, o stai per chiederne l'uso: browser,
 5. **Ripiego.** Se un server non risponde, usa l'alternativa da riga di comando (per esempio `gh`, `npx playwright`). Se non esiste, scrivi nel report che il controllo non è stato fatto. Non dedurre mai l'esito.
 6. **Configurazione.** `DevEnvironment` elenca i server richiesti dal progetto e verifica che rispondano prima della prima wave.
 
-## Quali server per quale agente
+## Chi chiede e chi esegue
 
-| Uso | Esempi di server | Agenti |
-|---|---|---|
-| Console, rete, prestazioni, screenshot | Chrome DevTools MCP | `PlaywrightTest`, `FrontendEngineer`, `AccessibilityUX`, `WebPerformanceSEO`, `DebuggingRCA`, `PerformanceProfiling` |
-| Chrome reale dell'utente | Claude in Chrome | `BrowserOperator`; `PlaywrightTest` e `FrontendEngineer` solo su richiesta |
-| Esplorare l'app, registrare flussi, test | Playwright MCP | `PlaywrightTest`, `E2EQuality`, `PrototypingAgent` |
-| API aggiornate delle librerie | Context7 | `TechnologyAdvisor`, `KnowledgeCurator`, sviluppatori |
-| PR, issue, CI | GitHub, GitLab | `PRGitOps`, `GitBranchConflict`, `SupportTriage`, `CICDRelease` |
-| Schema, `EXPLAIN`, dati di prova (solo database di test) | PostgreSQL, Prisma | `DatabaseOptimizer`, `DataEngineer`, `DatabasePorting`, `DomainModeling` |
-| Documentazione dei provider, piani, stato in sola lettura | Terraform, AWS, GCP, Azure | `CloudPlatformEngineer`, `InfrastructureProvisioning`, `CloudCostFinOps`, `DeploymentOrchestrator` |
-| Design e componenti | Figma | `UXDesign`, `FrontendEngineer` |
-| Ricerca e lettura di pagine web | Firecrawl | `ContextKnowledge`, `DocumentIngestion`, `KnowledgeCurator` |
-| Documenti del progetto | Google Drive, SharePoint | `DocumentIngestion` |
-| Errori, metriche, log | Sentry, Grafana | `ObservabilitySRE`, `IncidentResponse`, `DebuggingRCA` |
-| Sincronizzare task e wave con il tracker | Jira, Linear | `EngineeringManager`, `DevelopmentLead`, `SupportTriage` |
+**Nessun agente del team chiama direttamente un server MCP.** Ogni scheda ha un elenco `tools` chiuso senza strumenti MCP, compresa quella di `EngineeringManager`. Gli strumenti MCP li può avere solo la **sessione principale normale**, quella in cui un comando del team ha caricato le skill del manager, se l'utente ha collegato il server. Avviata con `--agent agentic-virtual-team:engineering-manager` la sessione ha l'elenco chiuso della scheda: la misura non si può fare.
 
-Se il tuo nome non è nella riga di un server, non usarlo. In un team di agenti i membri in-process ignorano `mcpServers` e caricano i server del progetto: la regola 1 vale lo stesso.
+1. **L'agente chiede** nel `summary`, "tramite il manager": che cosa misurare, su quale ambiente di prova, con quali condizioni, quale dato gli serve indietro.
+2. **La sessione principale esegue**, se ha lo strumento e l'ambiente non è di produzione, e passa il risultato all'agente nel rilancio, come dato.
+3. **Se lo strumento non c'è**, si usa il ripiego. Se manca anche quello, il controllo è dichiarato non fatto.
+
+| Misura o dato | Server (esempi) | Chi lo chiede | Ripiego senza MCP |
+|---|---|---|---|
+| Traccia di prestazioni, console, rete, Lighthouse | Chrome DevTools MCP | `PerformanceProfiling`, `AccessibilityUX`, `FrontendEngineer`, `PlaywrightTest`, `DebuggingRCA`, `WebPerformanceSEO` | una traccia fornita dall'utente; Lighthouse o axe se il progetto li ha già |
+| Ruoli ed etichette dell'app, flussi da registrare | Playwright MCP | `PlaywrightTest`, `E2EQuality`, `PrototypingAgent` | `npx playwright codegen`, tracce dei test |
+| Piano `EXPLAIN`, schema, dati di prova (solo database di test) | PostgreSQL, Prisma | `DatabaseOptimizer`, `DataEngineer`, `DatabasePorting`, `DomainModeling` | un piano JSON salvato, letto con `explain-read.py` (skill `review-database`) |
+| Chrome reale dell'utente | Claude in Chrome | `BrowserOperator`; altri solo su richiesta dell'utente | nessuno |
+| API aggiornate delle librerie | Context7 | `TechnologyAdvisor`, `KnowledgeCurator`, sviluppatori | documentazione nel progetto o già installata |
+| PR, issue, CI | GitHub, GitLab | `PRGitOps`, `GitBranchConflict`, `SupportTriage`, `CICDRelease` | `gh`, `glab` |
+| Documentazione dei provider, piani, stato in sola lettura | Terraform, AWS, GCP, Azure | `CloudPlatformEngineer`, `InfrastructureProvisioning`, `CloudCostFinOps`, `DeploymentOrchestrator` | la riga di comando del provider, in sola lettura |
+| Design e componenti | Figma | `UXDesign`, `FrontendEngineer` | file esportati dall'utente |
+| Ricerca e lettura di pagine web | Firecrawl | `ContextKnowledge`, `DocumentIngestion`, `KnowledgeCurator` | `WebSearch` e `WebFetch`, solo per chi li ha in `tools` |
+| Documenti del progetto | Google Drive, SharePoint | `DocumentIngestion` | copie locali fornite dall'utente |
+| Errori, metriche, log | Sentry, Grafana | `ObservabilitySRE`, `IncidentResponse`, `DebuggingRCA` | estratti forniti dall'utente |
+| Sincronizzare task e wave con il tracker | Jira, Linear | `EngineeringManager`, `DevelopmentLead`, `SupportTriage` | nessuno: si dichiara non fatto |
+
+Alcuni nomi della tabella sono agenti non ancora installati. Se il tuo nome non è nella riga di un server, non chiederlo.
 
 ## Verifica prima di usare
 

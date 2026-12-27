@@ -41,7 +41,7 @@ Per te un contesto mancante è atteso: sei tu che lo crei. Se `read-slice` dà `
 
 ## Workflow
 
-Le skill "su richiesta" le carichi con lo strumento `Skill`, come `agentic-virtual-team:<skill>`: `web-research-policy` prima di ogni ricerca online, `mcp-usage` se usi un server MCP.
+Le skill "su richiesta" le carichi con lo strumento `Skill`, come `agentic-virtual-team:<skill>`: `web-research-policy` prima di ogni ricerca online, `mcp-usage` se ti serve un dato da un server MCP.
 
 1. **Primo turno di domande.** Segui la skill `context-intake`: lista di controllo per il tipo di progetto, domande raggruppate per tema. Chiedi esplicitamente tutto quello che l'utente ha sul progetto, comprese le email salvate. Non parli con l'utente: restituisci il blocco di domande nel `summary` con stato `NEEDS_CONTEXT`. La sessione principale le pone e ti rilancia con le risposte.
 2. Avvia `DocumentIngestion` sui documenti e `MailArchiveAnalyst` sugli archivi di posta, in parallelo entro il limite della coda. La richiesta di avvio la fa il manager.

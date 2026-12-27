@@ -924,6 +924,8 @@ Il nucleo non dichiara ancora server MCP: usa il ripiego da riga di comando (reg
 | **Osservabilità** (es. Sentry, Grafana) | errori, metriche, log | `ObservabilitySRE`, `IncidentResponse`, `DebuggingRCA` |
 | **Gestione del lavoro** (es. Jira, Linear) | sincronizzare task e wave con il tracker dell'utente (opzionale) | `EngineeringManager`, `DevelopmentLead`, `SupportTriage` |
 
+La colonna "Agenti" indica chi **chiede** la misura: le schede hanno un elenco `tools` chiuso senza strumenti MCP, quindi la esegue la sessione principale, se l'utente ha collegato il server (skill `mcp-usage`).
+
 Regole:
 1. **Minimo privilegio**: ogni agente riceve solo i server che gli servono, in sola lettura di default. Le scritture (aprire una PR, scrivere su un database, rilasciare) spettano solo all'agente proprietario e rispettano la decisione 16.1 sulla produzione.
 2. **Credenziali**: vengono da variabili d'ambiente o da autorizzazioni OAuth fatte dall'utente (con `/mcp`). Non stanno mai in prompt, memoria o diario. Gli agenti non si autenticano al posto dell'utente.

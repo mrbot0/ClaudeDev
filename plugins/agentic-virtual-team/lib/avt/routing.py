@@ -21,7 +21,26 @@ NON_CODE_EXTENSIONS = frozenset({".md", ".markdown", ".txt", ".rst", ".adoc", ".
                                  ".jpeg", ".gif", ".svg", ".ico", ".webp", ".pdf", ".csv"})
 _API_LINE = re.compile(r"^(?:def [A-Za-z]|class [A-Z]|export |public )")
 
-_BOOL_KEYS = ("any_code", "new_modules", "public_api_changed", "deprecated_apis")
+# File di dati: contano come codice per gli altri revisori, ma non contengono algoritmi.
+DATA_EXTENSIONS = frozenset({".json", ".yaml", ".yml", ".toml", ".lock", ".xml", ".ini", ".cfg",
+                             ".css", ".scss", ".po", ".pot", ".arb", ".properties"})
+MAX_LINE = 2000  # oltre, la riga (minificata o generata) non si legge: nel dubbio scatta
+_COMMENT = ("#", "//", "/*", "* ", "*/", "<!--")
+_ENDLESS = re.compile(r"\W*(?:\w+:\s*)?(?:while|until|loop)\b")
+_LOOP = re.compile(r"\W*(?:\w+:\s*)?(?:async\s+)?(?:for|foreach)\b"
+                   r"|.*?\.(?:forEach|map|filter|flatMap|reduce|some|every)\(")
+_SCAN = re.compile(r"\.(?:includes|indexOf|index|count|contains|find|findIndex|pop|insert|shift"
+                   r"|unshift|splice|remove|sort)\(|\bsorted\(|\[1:\]")
+_STRUCTURE = re.compile(r"\b(?:heapq|bisect|deque|lru_cache|PriorityQueue)\b|recurs")
+_FOR = re.compile(r"\bfor\b")
+_IN = re.compile(r"\bin\b")
+_CALL = re.compile(r"\b(\w+)\(")
+_DEF = re.compile(r"\b(?:def|function|func|fn|fun)\s+(?:\([^)]{0,80}\)\s*)?(\w+)")
+_NOT_NAMES = frozenset({"if", "for", "foreach", "while", "switch", "catch", "function", "return",
+                        "using", "lock", "synchronized", "match", "super"})
+
+_BOOL_KEYS = ("any_code", "new_modules", "public_api_changed", "deprecated_apis",
+              "algorithmic_change")
 _LIST_KEYS = ("content_patterns", "globs", "tags", "requirements_category")
 _RULE_KEYS = ("match", "reviewers", "before", "optional_reviewers")
 
@@ -82,6 +101,87 @@ def _is_test(path: str) -> bool:
     return globs.match_any(TEST_GLOBS, path)
 
 
+def _definition(line: str, previous: str) -> str | None:
+    """Nome della funzione definita dalla riga: parola chiave, oppure `nome(...) {` (anche con la
+    graffa a capo, come in C#)."""
+    if match := _DEF.search(line):
+        return match[1]
+    head = previous if line == "{" else line if line.endswith("{") else ""
+    match = _CALL.search(head)
+    if match is None or match[1] in _NOT_NAMES or head[match.start() - 1:match.start()] == ".":
+        return None
+    return match[1]
+
+
+def _algorithmic(lines: list[str]) -> bool:
+    loops: list[int] = []  # rientri dei cicli aperti
+    functions: list[tuple[int, str]] = []  # rientro e nome delle funzioni aperte
+    names: dict[str, int] = {}  # gli stessi nomi, contati
+    previous, after_loop = "", False
+    for raw in lines:
+        if len(raw) > MAX_LINE:
+            return True
+        line = raw.strip()
+        if not line or line.startswith(_COMMENT):
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        if line[0] not in "{})]":  # una parentesi di chiusura non chiude il blocco prima di sé
+            while loops and loops[-1] >= indent:
+                loops.pop()
+            while functions and functions[-1][0] >= indent:
+                name = functions.pop()[1]
+                names[name] -= 1
+        if _ENDLESS.match(line) or _STRUCTURE.search(line):
+            return True
+        fors, ins = len(_FOR.findall(line)), len(_IN.findall(line))
+        loop = _LOOP.match(line) is not None
+        # `.map(...)` a capo dopo `xs.filter(...)`: cicli in fila, non uno dentro l'altro
+        chained = line[0] == "." and after_loop and previous[-1] not in "{(>"
+        if fors >= 2 or (fors and ins > fors) or (loop and loops and not chained):
+            return True  # due cicli, o un ciclo con una ricerca `in`, sulla stessa riga o annidati
+        if (loop or loops) and (_SCAN.search(line) or (ins and not fors)):
+            return True  # scansione, ordinamento o ricerca `in` a ogni giro
+        if loop:
+            loops.append(indent)
+        calls = _CALL.findall(line)
+        if "super" not in line and any(names.get(c) for c in calls):
+            return True
+        name = _definition(line, previous)
+        if name is not None:
+            if line != "{" and calls.count(name) > 1:
+                return True  # definizione e chiamata a sé stessa sulla stessa riga
+            functions.append((indent, name))
+            names[name] = names.get(name, 0) + 1
+        previous, after_loop = line, loop
+    return False
+
+
+def algorithmic_change(changes: list[FileChange]) -> bool:
+    """Vero se le righe aggiunte sembrano contenere un algoritmo: cicli annidati, cicli senza
+    limite noto, una ricerca o un ordinamento dentro un ciclo, ricorsione, code e memoizzazione.
+    È un'euristica sul testo, lineare nella dimensione del diff; nel dubbio scatta.
+
+    Non vede, e per questi casi serve il tag `algorithm`:
+    - una riga aggiunta o cambiata dentro un ciclo già presente: il diff porta qui solo le righe
+      aggiunte, non il contesto;
+    - un ciclo semplice sbagliato (valore iniziale, confine, ultimo elemento);
+    - un ciclo che chiama una funzione costosa, la ricorsione tra due funzioni e quella di una
+      funzione senza graffa né parola chiave sulla riga (funzioni freccia, firme su più righe);
+    - una riga tolta: un controllo o una condizione di uscita eliminati;
+    - il codice nei file di test, di documentazione e di dati.
+    """
+    for change in changes:
+        if change.unparsed:
+            return True
+        suffix = PurePosixPath(change.path).suffix.lower()
+        if (change.status == "deleted" or change.binary or _is_test(change.path)
+                or suffix in NON_CODE_EXTENSIONS or suffix in DATA_EXTENSIONS):
+            continue
+        if _algorithmic(change.added):
+            return True
+    return False
+
+
 class _Facts:
     """Fatti sul diff, calcolati una volta sola e solo se una regola li chiede."""
 
@@ -114,7 +214,14 @@ class _Facts:
         return False
 
     def deprecated_apis(self) -> bool:
-        return any("deprecat" in line.lower() for c in self.changes for line in c.added)
+        # la documentazione che parla di deprecazioni non usa API deprecate
+        return any("deprecat" in line.lower() for c in self.changes
+                   if c.unparsed
+                   or PurePosixPath(c.path).suffix.lower() not in NON_CODE_EXTENSIONS
+                   for line in c.added)
+
+    def algorithmic_change(self) -> bool:
+        return algorithmic_change(self.changes)
 
     def flag(self, key: str) -> bool:
         if key not in self._cache:

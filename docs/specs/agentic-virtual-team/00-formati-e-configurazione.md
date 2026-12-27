@@ -1356,7 +1356,7 @@ schema_version: 1
 rules:
   - match: {any_code: true}
     reviewers: [BestPracticeIdiomatic, TestingRegression, SecuritySAST]
-  - match: {content_patterns: ["for ", "while ", "recurs"]}
+  - match: {algorithmic_change: true, tags: [algorithm]}  # tag: task marcati dal WavePlanner
     reviewers: [InductionAlgorithmic]
   - match: {content_patterns: ["async ", "await ", "Thread", "Lock", "goroutine", "synchronized"]}
     reviewers: [ResourceConcurrency]
@@ -1365,6 +1365,8 @@ rules:
   - match: {globs: ["**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.css", "**/*.scss"]}
     reviewers: [AccessibilityUX, Localization]
     optional_reviewers: [PlaywrightTest]                 # solo se i test browser sono richiesti
+  - match: {globs: ["**/locales/**", "**/locale/**", "**/i18n/**", "**/lang/**", "**/translations/**", "**/*.arb", "**/*.po"]}
+    reviewers: [Localization]
   - match: {globs: ["**/package.json", "**/package-lock.json", "**/pyproject.toml", "**/uv.lock", "**/poetry.lock", "**/requirements*.txt", "**/pom.xml", "**/build.gradle*", "**/*.csproj", "**/Cargo.toml", "**/Cargo.lock", "**/go.mod", "**/go.sum"]}
     before: [DependencyManager]
     reviewers: [KnowledgeSecurity, IntegrationDependencies]
@@ -1372,7 +1374,7 @@ rules:
     reviewers: [IntegrationDependencies]
   - match: {content_patterns: ["json.", "protobuf", "avro", "encode(", "decode(", "struct.pack"]}
     reviewers: [DataEncodingFormat]
-  - match: {content_patterns: ["ctypes", "cffi", "wasm", "JNI", "import \"C\""]}
+  - match: {content_patterns: ["ctypes", "cffi", "wasm", "WebAssembly.", "JNI", "System.loadLibrary", "import \"C\"", "extern \"C\"", "extern \"system\"", "#[no_mangle]", "pyo3", "#[pyfunction]", "#[pymodule]", "pybind11", "napi", "Napi::", "node_api.h", "DllImport", "LibraryImport"]}
     reviewers: [LanguageInteroperability]
   - match: {globs: [".github/workflows/**", ".gitlab-ci.yml", "azure-pipelines.yml", "**/Dockerfile", "**/*.tf", "**/k8s/**", "**/helm/**"]}
     reviewers: [CICDRelease]
@@ -1384,7 +1386,10 @@ rules:
     reviewers: [ArchitectureDesignPattern]
   - match: {public_api_changed: true}
     reviewers: [DocAPIContract]
-  - match: {deprecated_apis: true}
+  - match:
+      deprecated_apis: true
+      tags: [deprecated_use]                             # test o compilatore segnalano un'API deprecata
+      content_patterns: ["utcnow(", "utcfromtimestamp(", "pkg_resources", "distutils", "new Buffer(", "componentWillMount", "componentWillReceiveProps", "componentWillUpdate", "ReactDOM.render(", "findDOMNode", "new Integer(", "ioutil."]
     reviewers: [LegacyModernization]
 ```
 
@@ -1401,7 +1406,10 @@ Una regola ha le chiavi `match`, `reviewers`, `before`, `optional_reviewers`; un
 | `requirements_category` | una delle categorie è passata con `--req-categories` |
 | `new_modules` | è aggiunto un file `__init__.py`, `index.ts`, `index.js`, `mod.rs`, `go.mod`, `package.json`, `pyproject.toml` o `Cargo.toml` |
 | `public_api_changed` | fuori dai test cambia una riga che inizia con `def <lettera>`, `class <Maiuscola>`, `export ` o `public `, oppure è toccato un file `**/openapi*` o di `progetto/contratti/` |
-| `deprecated_apis` | una riga aggiunta contiene `deprecat`, senza distinguere maiuscole |
+| `deprecated_apis` | una riga aggiunta contiene `deprecat`, senza distinguere maiuscole, fuori dai file di documentazione, immagine, PDF o CSV |
+| `algorithmic_change` | le righe aggiunte in un file di codice, esclusi test e dati, mostrano cicli annidati, un ciclo senza limite noto, una ricerca o un ordinamento dentro un ciclo, ricorsione o strutture come `heapq`. È un'euristica: nel dubbio scatta, anche con una riga oltre 2000 caratteri. |
+
+Tag del task, oltre a quelli dei componenti: `algorithm` (scheda del task, `WavePlanner`) e `deprecated_use` (avviso di deprecazione da test o compilatore).
 
 - Un percorso illeggibile nel diff vale come corrispondenza: nel dubbio il revisore entra.
 - `before` elenca gli agenti da eseguire prima dei revisori.
