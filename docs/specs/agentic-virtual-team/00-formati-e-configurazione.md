@@ -1509,7 +1509,7 @@ user_approvals:                      # punti [A] (protetti: si possono solo aggi
 - `terraform` associa a ogni ambiente la sua cartella; due ambienti con la stessa cartella o lo stesso stato danno `CONFIG_INVALID`.
 - `restore` ha due liste di argomenti: il ripristino e la verifica. Ricevono il backup in `AVT_BACKUP`.
 - `pipelines` elenca i lavori di ogni file: un lavoro in nessuna lista è `JOB_NOT_CLASSIFIED`. Un `pass` vale quanto la classificazione, che conferma l'utente.
-- `release.non_production`: nel dubbio un ambiente è di produzione. Non lo sono solo i nomi noti (`dev`, `test`, `qa`, `staging`, `preprod`, `local` e simili) e quelli elencati qui dall'utente; lo è comunque chi ha lo stesso indirizzo di una produzione. L'ambiente delle prove di rilascio si chiama `staging`.
+- `release.non_production`: nel dubbio un ambiente è di produzione. Non lo sono solo i nomi noti (`dev`, `test`, `qa`, `staging`, `preprod`, `local` e simili) e quelli elencati qui dall'utente; lo è comunque chi ha lo stesso indirizzo di una produzione. L'ambiente delle prove di rilascio si chiama `staging`. La stessa regola vale per rilasci, piani Terraform, prove di carico, di ripristino e di migrazione.
 
 **Bersaglio del livello 4 (`--target`)**: è il nome di una voce di `environments`. È rifiutato con `TARGET_NOT_ALLOWED` se:
 - si chiama `production` o ha lo stesso host e la stessa porta della produzione (80 e 443 valgono come una sola; gli indirizzi locali valgono come un solo host; un IPv6 che contiene un IPv4 vale come quell'IPv4), oppure l'indirizzo della produzione non è leggibile;

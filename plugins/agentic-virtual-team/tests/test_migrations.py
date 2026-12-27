@@ -120,7 +120,7 @@ def test_dryrun_shell_string_is_invalid(migration_project, run_script):
       "production": "https://b.example.com"}, "staging", "PRODUCTION_TARGET"),
     # nel dubbio si rifiuta
     ({"staging": "http://localhost:1", "production": None}, "staging", "TARGET_NOT_ALLOWED"),
-    ({**ENVS, "db": "postgres://u:segretissima@db/x"}, "db", "TARGET_NOT_ALLOWED"),
+    ({**ENVS, "test-db": "postgres://u:segretissima@db/x"}, "test-db", "TARGET_NOT_ALLOWED"),
     ({"staging": "https://staging.example.test"}, "staging", "TARGET_NOT_ALLOWED"),
 ])
 def test_dryrun_refuses_target(migration_project, run_script, envs, target, expected):
@@ -140,6 +140,15 @@ def test_dryrun_allows_target(migration_project, envs, target):
     migration_project(envs=envs)
     project = yaml.safe_load(yaml.safe_dump({"environments": envs}))
     migrations.check_target(project, target)
+
+
+def test_dryrun_refuses_a_name_that_does_not_say_test():
+    envs = {**ENVS, "clienti": "https://clienti.example.com", "www": None}
+    with pytest.raises(AvtError) as exc:
+        migrations.check_target({"environments": envs}, "clienti")
+    assert exc.value.code == "PRODUCTION_TARGET" and "release.non_production" in exc.value.message
+    migrations.check_target({"environments": envs, "release": {"non_production": ["clienti"]}}, "clienti")
+    migrations.check_target({"environments": envs}, "staging")  # `www` non ha ancora un indirizzo
 
 
 @pytest.mark.parametrize("name, production", [

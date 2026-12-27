@@ -21,9 +21,9 @@ from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from avt import approvals, checks, config, ignored, inputs, mailbox, tools
-from avt.checks_target import looks_like_production, production_names, read_endpoint
+from avt.checks_target import looks_like_production, read_endpoint
 from avt.errors import AvtError
-from avt.migrations import check_target
+from avt.migrations import check_target, production_envs
 from avt.paths import area_path, rel_posix
 from avt.redact import redact
 from avt.result import Detail
@@ -110,9 +110,11 @@ class _Target:
             self.reasons.append("il workspace non è leggibile, va scelto di nuovo con `terraform workspace select`")
         elif self.workspace not in ("default", env):
             self.reasons.append("il workspace non è quello predefinito né quello dell'ambiente")
-        self.unknown = {name: True for name in production_names(project.get("environments")) if name not in others}
+        self.production = set(production_envs(project))
+        self.unknown = {name: True for name in production_envs(project) if name not in others}
         self.reasons += self._backend_reasons(others)
-        if self.workspace != _NO_WORKSPACE and not any(map(looks_like_production, (env, *self.path.split("/")))):
+        if self.workspace != _NO_WORKSPACE and env not in self.production and not any(
+                map(looks_like_production, self.path.split("/"))):
             self.notes = [Detail("BACKEND_NOT_COMPARED", "warning", f"Lo stato di {clip(name)} non è confrontabile: "
                                  "verifica a mano che non sia lo stesso prima di applicare") for name in self.unknown]
         self.command = tools.plain_command("terraform", project, root)
@@ -121,7 +123,7 @@ class _Target:
     def _backend_reasons(self, others: dict[str, Path]) -> list[str]:
         """Perché lo stato può essere della produzione o di un altro ambiente, senza citare valori. Lo stesso
         stato di un altro ambiente è `CONFIG_INVALID`. In `unknown` restano le produzioni non confrontate."""
-        production = {name for name, folder in others.items() if looks_like_production(name)
+        production = {name for name, folder in others.items() if name in self.production or looks_like_production(name)
                       or any(map(looks_like_production, folder.relative_to(self.root).parts))}
         try:
             own = _saved_state(self.root, self.folder, self.workspace)

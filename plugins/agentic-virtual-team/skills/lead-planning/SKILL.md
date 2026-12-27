@@ -21,7 +21,7 @@ Scegli agenti del tuo gruppo o del pool. L'agente deve esistere ed essere ammess
 
 ### Chi puoi assegnare
 
-Il tuo gruppo, più il pool, `contesto`, `browser` e `studio`. Gruppi propri: `ProductLead` prodotto e business; `ArchitectureLead` architettura; `DevelopmentLead` sviluppo e specialisti; `QualityLead` qualità; `DeliveryLead` rilascio; `PortingLead` porting. Eccezioni: `ArchitectureLead` può assegnare `CloudPlatformEngineer`; `QualityLead` `TechnicalWriter`; `DeliveryLead` `PlaywrightTest` e `OnPremInfrastructure`. Nessun responsabile assegna un altro responsabile né `OversightMonitor`.
+Il tuo gruppo, più il pool, `contesto`, `browser` e `studio`. Gruppi propri: `ProductLead` prodotto e business; `ArchitectureLead` architettura; `DevelopmentLead` sviluppo e specialisti; `QualityLead` qualità; `DeliveryLead` rilascio; `PortingLead` porting. Eccezioni: `ArchitectureLead` può assegnare `CloudPlatformEngineer` e `CloudCostFinOps`; `DevelopmentLead` `CIPipelineEngineer`, `ContainerOrchestration` e `InfrastructureProvisioning`; `QualityLead` `TechnicalWriter` e `SupplyChainSecurity`; `DeliveryLead` `PlaywrightTest`, `DynamicSecurityTesting` e `OnPremInfrastructure`. Nessun responsabile assegna un altro responsabile né `OversightMonitor`.
 
 ## 3. Scegli il tipo di compito, non il modello
 

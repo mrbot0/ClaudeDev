@@ -242,4 +242,5 @@ Se uno script manca o dà `not_run`, dichiaralo nel report: non è mai un succes
 - `references/flows/feature.md`
 - `references/flows/fix.md`
 - `references/flows/review.md`
+- `references/flows/release.md`
 - `references/flows/ingest-docs.md`

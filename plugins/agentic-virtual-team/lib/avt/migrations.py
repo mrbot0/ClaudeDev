@@ -14,9 +14,9 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from avt import config, inputs, tools
+from avt import config, inputs, releases, tools
 from avt.checks import timeout_from_env
-from avt.checks_target import production_names, read_endpoint, same_service
+from avt.checks_target import looks_like_production, read_endpoint, same_service
 from avt.errors import AvtError
 from avt.openapi import check_argv
 from avt.paths import rel_posix
@@ -38,10 +38,19 @@ def _is_local(host: str) -> bool:
         return False
 
 
+def production_envs(project: dict) -> list:
+    """Le chiavi di `environments` che sono la produzione, o che per nome non se ne distinguono. Un nome
+    ambiguo ancora senza indirizzo non impedisce di lavorare sugli altri."""
+    envs, names = project.get("environments"), releases.production_names(project)
+    return [key for key, value in envs.items() if str(key) in names
+            and (value not in (None, "") or looks_like_production(key))] if isinstance(envs, dict) else []
+
+
 def check_target(project: dict, target: str) -> None:
     """Solleva se `target` non e una voce di `environments` (`ARGS_INVALID`), se e la produzione
     o ne condivide host e porta (`fail` `PRODUCTION_TARGET`), o se la produzione non si puo
-    escludere (`fail` `TARGET_NOT_ALLOWED`). Senza `production` dichiarata passa solo un indirizzo
+    escludere (`fail` `TARGET_NOT_ALLOWED`). Che cosa e la produzione lo dice
+    `releases.production_names`: nel dubbio lo e. Senza `production` dichiarata passa solo un indirizzo
     locale. Gli indirizzi non si ripetono nei messaggi: possono contenere credenziali."""
     envs = project.get("environments")
     if not isinstance(envs, dict) or target not in envs:
@@ -49,11 +58,10 @@ def check_target(project: dict, target: str) -> None:
         raise AvtError("ARGS_INVALID",
                        f"Ambiente sconosciuto: {clip(target)} (environments: {clip(known)})")
     name = clip(target)
-    production = production_names(envs)
+    production = production_envs(project)
     if target in production:
-        raise AvtError("PRODUCTION_TARGET",
-                       f"{name} è un ambiente di produzione: le migrazioni non si provano lì",
-                       status="fail")
+        raise AvtError("PRODUCTION_TARGET", f"{name} è un ambiente di produzione, o il nome non dice che "
+                       "è di prova: se lo è, aggiungilo a release.non_production", status="fail")
     endpoint, reason = read_endpoint(envs[target])
     if endpoint is None:
         raise AvtError("TARGET_NOT_ALLOWED", f"l'URL di {name} non è leggibile, impossibile "

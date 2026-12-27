@@ -103,7 +103,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/data-engineering/scripts/migration-dryrun.p
 - Lo script controlla l'indirizzo scritto in `environments`, non il database a cui il comando si collega davvero: verifica che la configurazione del comando usi `AVT_TARGET`.
 - `--target` non può essere la produzione né un ambiente con lo stesso host e porta. Se `environments.production` non è dichiarato passa solo un indirizzo locale.
 - L'uscita dei comandi nel risultato è la coda, senza credenziali riconoscibili. Se il passo ha `truncated: true` l'uscita superava 2 MiB o era incompleta e la parte finale manca: cerca l'errore nel log del comando.
-- Un ambiente il cui nome contiene `prod`, `prd` o `live` è produzione, tranne le forme intere come `pre-prod` e `non-prod`.
+- Nel dubbio un ambiente è produzione: ne restano fuori i nomi di prova (`dev`, `test`, `qa`, `staging`, `preview`, `local`, `collaudo`, `pre-prod` e simili) e quelli che l'utente dichiara in `release.non_production`.
 - Il ritorno indietro deve annullare tutto ciò che `apply` applica: con `alembic downgrade -1` serve una sola migrazione in attesa.
 - Se l'applicazione fallisce il ritorno indietro non parte, perché potrebbe annullare una migrazione precedente: ripristina l'ambiente prima di riprovare. Ogni comando ha al massimo 900 secondi (`AVT_CHECK_TIMEOUT_S` lo cambia): avvia le prove lunghe in background.
 

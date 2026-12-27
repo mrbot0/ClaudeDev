@@ -325,6 +325,17 @@ def test_production_under_another_name(infra, monkeypatch):
     assert tf.calls == []
 
 
+def test_a_name_that_does_not_say_test_is_production(infra, monkeypatch):
+    envs = {"clienti": "https://clienti.example.com", "production": "https://app.example.com"}
+    folders = {"clienti": STAGING, "production": PRODUCTION}
+    tf = Terraform(monkeypatch)
+    _config(infra, folders, environments=envs)
+    assert _refused(_plan, infra, "clienti") == "PLAN_NEEDS_APPROVAL" and tf.calls == []
+    _config(infra, folders, environments=envs, release={"non_production": ["clienti"]})
+    Terraform(monkeypatch, plan=(2, [_change("a.b", "create"), _summary(1)]))
+    assert "apply_line" not in _plan(infra, "clienti", save=True)[1]["plan"]
+
+
 def test_approval_for_one_workspace_only(infra, monkeypatch):
     Terraform(monkeypatch, plan=(0, [_summary()]))
     monkeypatch.setenv("TF_WORKSPACE", "staging")  # lo stesso nome dell'ambiente
