@@ -19,7 +19,7 @@ Quando il flusso arriva a un punto in cui l'utente deve decidere (approvazione) 
 | `action` | ogni altra decisione: budget, ripresa del flusso, rischio accettato, scansione completa, aggiornamento major, push, azione irreversibile o con effetti fuori dal progetto | autorizza quell'azione, non chiude la fase: il gate di fase non la conta |
 | `notification` | informazione senza decisione (punti [N]) | presenti e prosegui |
 
-**Il tipo dice che cosa vale il sì.** Un'`approval` non autorizza azioni: `create` rifiuta (`SCHEMA_INVALID`) una domanda `approval` con la riga di un'azione (`budget run: …`, `flow resume: …`, `accept risk: …`, `accept difference: …`, `zap full: …`, `git push: …`, `pr …: …`, `npm: alfa 1.4.0 -> 2.0.0`). Due decisioni sono due voci. Una sola eccezione: `deploy production: <versione> [<ambiente>] sha256:<impronta>`, copiata dalla checklist, sta anche nell'`approval` delle fasi `rilascio` e `rilascio-produzione`, che è il sì alla produzione.
+**Il tipo dice che cosa vale il sì.** Un'`approval` non autorizza azioni: `create` rifiuta (`SCHEMA_INVALID`) una domanda `approval` con la riga di un'azione (`budget run: …`, `flow resume: …`, `accept risk: …`, `accept difference: …`, `skip equivalence: …`, `zap full: …`, `git push: …`, `pr …: …`, `npm: alfa 1.4.0 -> 2.0.0`). Due decisioni sono due voci. Una sola eccezione: `deploy production: <versione> [<ambiente>] sha256:<impronta>`, copiata dalla checklist, sta anche nell'`approval` delle fasi `rilascio` e `rilascio-produzione`, che è il sì alla produzione.
 
 Le approvazioni obbligatorie non si deducono e non si registrano al posto dell'utente.
 

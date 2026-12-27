@@ -170,6 +170,12 @@ def test_name_and_value_in_a_list(capture, value):
     assert ("Host" in text) == ("Host" in json.dumps(value))
 
 
+def test_private_key_split_in_lines_is_covered(capture):
+    value = {"righe": ["-----BEGIN PRIVATE KEY-----", f"MIIEvQ{SID}", "-----END PRIVATE KEY-----"], "n": 1}
+    code, data, cases = capture([{"input": value}])
+    assert code == 0 and SID not in json.dumps([data, cases])
+
+
 def test_sentence_in_a_list_is_not_a_name(capture):
     value = ["non trovo più il cookie", "apri le impostazioni", "Cookie", "token", "resta"]
     code, _, files = capture([{"input": value}])

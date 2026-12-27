@@ -56,7 +56,7 @@ impact: low
 reversible: true
 ```
 
-Campi obbligatori: `subject`, `conflict`, `ruling`, `cost_if_wrong`, `impact` (`high`, `medium` o `low`), `reversible` (vero/falso), più `author` e `status`. Per un passo saltato il `subject` è sempre `salto:<fase>:<agente>`. Nel flusso `port`, un modulo che l'utente ha deciso di chiudere senza la prova di equivalenza ha `subject: salto:equivalenza:<modulo>`.
+Campi obbligatori: `subject`, `conflict`, `ruling`, `cost_if_wrong`, `impact` (`high`, `medium` o `low`), `reversible` (vero/falso), più `author` e `status`. Per un passo saltato il `subject` è sempre `salto:<fase>:<agente>`. Nel flusso `port` un ruling non chiude un modulo senza prova di equivalenza: serve il sì dell'utente alla riga `skip equivalence: <modulo>`.
 
 `cost_if_wrong` è obbligatorio: dice che cosa si perde se la scelta è sbagliata. Registra il ruling:
 

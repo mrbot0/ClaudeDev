@@ -206,6 +206,12 @@ def parse_wave(path: Path) -> Wave:
     return wave
 
 
+def porting_agents(wave: Wave) -> list[str]:
+    """Gli agenti di porting dei task, comunque sia scritto il campo (`` `CodePorting` ``, `CodePorting (opus)`)."""
+    text = " ".join(t.agent or "" for t in wave.tasks.values()).casefold()
+    return [name for name in ("CodePorting", "PlatformPorting", "DatabasePorting") if name.casefold() in text]
+
+
 def port_problem(wave: Wave, port: bool) -> str | None:
     """Nel flusso `port` ogni wave dichiara in `port_modules` i moduli che porta, con i nomi di
     `porting.modules`: senza, nessun gate saprebbe quali confronti pretendere."""
@@ -215,7 +221,7 @@ def port_problem(wave: Wave, port: bool) -> str | None:
                 "oppure scrivi [] se non ne porta") if port else None
     if not isinstance(raw, list) or not all(isinstance(m, str) and m.strip() for m in raw):
         return "port_modules deve essere un elenco di nomi di modulo"
-    if not raw and any((t.agent or "").strip("` ") == "CodePorting" for t in wave.tasks.values()):
+    if not raw and "CodePorting" in porting_agents(wave):
         return "port_modules è vuoto ma un task è di CodePorting: elenca il modulo che porta"
     return None
 

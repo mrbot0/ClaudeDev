@@ -6,7 +6,7 @@ import pytest
 import yaml
 from reqfactory import make_wave, write_wave
 
-from avt import equivalence, flows, phasegate, portgate, waveplan, wavegate
+from avt import approvals, equivalence, flows, phasegate, portgate, waveplan, wavegate
 from avt.errors import AvtError
 from avt.requirements import parse_text
 from avt.result import Detail
@@ -37,9 +37,10 @@ def port(project_root, monkeypatch):
     """Una wave verde nel flusso `port`; `state` dice che cosa risponde l'equivalenza di ogni modulo."""
     _green(project_root, monkeypatch)
     state = {}
-    monkeypatch.setattr(equivalence, "standing", lambda root, module: (
+    monkeypatch.setattr(equivalence, "proof", lambda root, module: (
         None if state.get(module) == "pass" else
-        Detail(MISSING, "error", f"{module}: {state.get(module, 'mai confrontato')}", module)))
+        Detail(MISSING, "error", f"{module}: {state.get(module, 'mai confrontato')}", module),
+        module not in state))
     _flow(project_root)
     return project_root, state
 
@@ -77,26 +78,64 @@ def test_declared_modules_count_even_without_a_recorded_flow(project_root, monke
     assert _found(project_root) == [(MISSING, "error", "ordini")]
 
 
-def test_empty_list_with_a_porting_task_is_refused(port):
+@pytest.mark.parametrize("agent, expected", [
+    ("`CodePorting`", ("WAVE_INVALID", "error", "W03")), ("CodePorting (opus)", ("WAVE_INVALID", "error", "W03")),
+    ("codeporting", ("WAVE_INVALID", "error", "W03")), ("**PlatformPorting**", (MISSING, "warning", "W03")),
+    ("DatabasePorting", (MISSING, "warning", "W03"))])
+def test_empty_list_with_a_porting_task_is_never_silent(port, agent, expected):
     root, _ = port
     path = root / "docs" / "waves" / "wave-03-ordini.md"
     _modules(root, "[]")
     path.write_text(path.read_text(encoding="utf-8").replace(
-        "**Agente:** BackendEngineer", "**Agente:** `CodePorting`", 1), encoding="utf-8")
-    assert _found(root) == [("WAVE_INVALID", "error", "W03")]
+        "**Agente:** BackendEngineer", f"**Agente:** {agent}", 1), encoding="utf-8")
+    assert _found(root) == [expected]
 
 
-def test_module_ruling_is_a_declared_exception(port, run_script):
-    root, _ = port
+def _ask(root, tmp_path, line, answer="approve", kind="action"):
+    message = tmp_path / "domanda.md"
+    message.write_text(f"---\nquestion: |-\n  Chiudo senza prova?\n  {line}\noptions:\n"
+                       "  - {id: approve, label: Si, consequences: Nessuna prova}\n"
+                       "  - {id: reject, label: No, consequences: Resta aperto}\nrecommendation: reject\n---\nx\n",
+                       encoding="utf-8")
+    apr = approvals.create(root, "sviluppo", kind, message)
+    if answer:
+        approvals.record(root, apr, answer)
+    return apr
+
+
+def test_only_the_user_closes_a_module_without_proof(port, tmp_path, run_script):
+    root, state = port
     _modules(root, "[ordini]")
-    _ruling(root, "salto:sviluppo:PortEquivalenceVerifier")  # l'agente manca, l'equivalenza anche
-    assert _found(root) == [(MISSING, "error", "ordini")]
-    _ruling(root, "salto:equivalenza:ordini")
+    refused = [(MISSING, "error", "ordini")]
+    _ruling(root, "salto:sviluppo:PortEquivalenceVerifier")  # un ruling lo scrive il manager: non basta
+    assert _found(root) == refused
+    _ask(root, tmp_path, "skip equivalence: listino")  # un altro modulo
+    _ask(root, tmp_path, "skip equivalence: ordini", answer=None)
+    _ask(root, tmp_path, "skip equivalence: ordini", answer="reject")
+    assert _found(root) == refused
+    with pytest.raises(AvtError, match="kind action"):  # il sì a una fase non porta con sé questa riga
+        _ask(root, tmp_path, "skip equivalence: ordini", kind="approval")
+    apr = _ask(root, tmp_path, "skip equivalence: ordini")
     assert _found(root) == [(MISSING, "warning", "ordini")]
     code, out = run_script(GATE, "--root", str(root), "check", "--wave", "W03")
     assert code == 0 and out["status"] == "pass"
-    assert [d["severity"] for d in out["details"]] == ["warning"] and "ordini" in out["details"][0]["message"]
+    assert [d["severity"] for d in out["details"]] == ["warning"] and apr in out["details"][0]["message"]
     assert "1" in out["summary"]
+    state["ordini"] = "bug nel nuovo"  # il confronto si può fare: il sì di prima non copre ciò che ha trovato
+    assert _found(root) == refused
+    del state["ordini"]
+    _ask(root, tmp_path, "skip equivalence: ordini", answer="reject")  # conta l'ultima risposta
+    assert _found(root) == refused
+
+
+def test_a_yes_from_a_previous_run_does_not_count(port, tmp_path, monkeypatch):
+    root, _ = port
+    _modules(root, "[ordini]")
+    _ask(root, tmp_path, "skip equivalence: ordini")
+    assert _found(root) == [(MISSING, "warning", "ordini")]
+    monkeypatch.setenv("AVT_NOW", "2026-10-18T10:00:00+02:00")
+    _flow(root)
+    assert _found(root) == [(MISSING, "error", "ordini")]
 
 
 def test_acceptance_rechecks_every_wave(port):
@@ -112,6 +151,10 @@ def test_acceptance_rechecks_every_wave(port):
     assert codes() == []
     state["ordini"] = "risultati vecchi"  # una wave successiva ha cambiato il codice comune
     assert codes() == [(MISSING, "ordini")]
+    state["ordini"] = "pass"
+    config = root / ".team-memory" / "config" / "project.yaml"
+    config.write_text(config.read_text(encoding="utf-8") + "porting: {modules: {dimenticato: {}}}\n", encoding="utf-8")
+    assert codes() == [(MISSING, "dimenticato")]  # configurato, ma nessuna wave lo dichiara
 
 
 def test_acceptance_with_an_unreadable_wave_stays_closed(port):

@@ -703,6 +703,37 @@ def test_standing_follows_the_report(port):
     assert "diff-report.py" in _standing(port)
 
 
+def test_only_a_comparison_that_cannot_be_made_is_impossible(port):
+    """Solo allora il sì dell'utente può chiudere il modulo: differenze, bug e risultati vecchi restano errori."""
+    subprocess.run(["git", "init", "-q", str(port.root)], check=True)
+
+    def impossible():
+        found, flag = equivalence.proof(port.root, "m")
+        assert found is not None
+        return flag
+    port.code()
+    port.config()
+    assert impossible()  # mai confrontato
+    port.code(new=WRONG)
+    port.harness()
+    assert not impossible()  # differenze aperte
+    _classify(port, [{"cases": ["c1.txt", "c2.txt", "c3.txt"], "class": "bug nel nuovo", "reason": "x"}])
+    assert not impossible()
+    _classify(port, _accepted())
+    assert not impossible()  # manca solo l'approvazione
+    port.code()
+    assert not impossible()  # risultati vecchi
+    port.code(new="import manca_del_tutto\n")
+    port.harness()
+    assert not impossible()  # il nuovo non parte: non è portato
+    equivalence.classes_path(port.root, "m").unlink()
+    port.code("import manca_del_tutto\n", "import manca_del_tutto\n")
+    port.harness()
+    assert impossible()  # il vecchio non parte più
+    equivalence.results_path(port.root, "m").write_text("{", encoding="utf-8")
+    assert not impossible()
+
+
 def test_standing_says_why_a_comparison_proves_nothing(port):
     port.code("import manca_del_tutto\n", "import manca_del_tutto\n")
     port.harness()
@@ -932,6 +963,29 @@ def test_what_cannot_be_a_secret_is_shown(monkeypatch, tmp_path, old, new, texts
     record, _ = _record(monkeypatch, tmp_path, old, new)
     assert (record["old_text"], record["new_text"]) == texts
     assert "Qw3rTy77" not in json.dumps(record)
+
+
+_BLOCK = ["-----BEGIN PRIVATE KEY-----", "MIIEvQ%s", "-----END PRIVATE KEY-----"]
+
+
+@pytest.mark.parametrize("shape", [
+    "\n".join, lambda rows: _pretty({"chiave": rows}), lambda rows: json.dumps({"testo": "\n".join(rows)}),
+    lambda rows: "log: avvio\n" + "\n".join(rows) + "\nfine\n"])
+@pytest.mark.parametrize("rules", [None, {"whitespace": True}])
+def test_line_of_a_private_key_is_not_shown(monkeypatch, tmp_path, shape, rules):
+    """La riga che cambia, da sola, è un testo qualunque: conta il blocco in cui sta."""
+    old, new = (shape([row % value if "%" in row else row for row in _BLOCK]) for value in ("Qw3rTy77", SECRET_VALUE))
+    record, _ = _record(monkeypatch, tmp_path, old, new, *([rules] if rules else []))
+    assert record["status"] == "different"
+    assert SECRET_VALUE not in json.dumps(record) and "Qw3rTy77" not in json.dumps(record), record
+
+
+def test_command_written_as_text_does_not_show_its_password(port):
+    port.keys["new"] = ["node nuovo.js --password Qw3rTy77 --modo x"]
+    port.code()
+    code, data = port.harness()
+    message = json.dumps(data, ensure_ascii=False)
+    assert code != 0 and "serve una lista" in message and "nuovo.js" in message and "Qw3rTy77" not in message
 
 
 def test_value_named_only_on_the_other_side_is_not_shown(monkeypatch, tmp_path):

@@ -63,7 +63,7 @@ Un ruling attivo `salto:sviluppo:<Agente>` vale come passo eseguito (agente non 
 
 Ogni file di wave dichiara `port_modules` (senza: `WAVE_INVALID`). Per ogni modulo il gate rifà il rapporto di equivalenza sui risultati salvati e sul codice di adesso, senza eseguire i programmi. `EQUIVALENCE_NOT_PROVEN` vuol dire: mai confrontato, risultati più vecchi del codice, differenze aperte o `bug nel nuovo`. Si chiude rifacendo `Wnn-equivalenza`.
 
-Se il confronto è impossibile e l'utente ha deciso di proseguire, un ruling attivo `salto:equivalenza:<modulo>` trasforma l'errore in avviso: il gate passa e l'avviso si riporta all'utente. `salto:sviluppo:PortEquivalenceVerifier` non ha questo effetto.
+Se il confronto è impossibile (mai eseguito, o `not_run` per una causa che non si toglie) e l'utente ha risposto `approve` a una voce `action` con la riga `skip equivalence: <modulo>`, l'errore diventa un avviso: il gate passa e l'avviso si riporta all'utente. Il sì vale per l'esecuzione corrente del flusso. Non copre differenze aperte, `bug nel nuovo` o risultati da rifare. Un ruling non ha questo effetto.
 
 ## Leggere i codici
 

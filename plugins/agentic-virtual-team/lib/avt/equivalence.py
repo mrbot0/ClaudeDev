@@ -204,7 +204,7 @@ def _programs(root: Path, module: Module) -> tuple[list[str], list[str]]:
         exe = tools.resolve(command[0], root)
         if exe is None:
             if len(command) == 1 and len(command[0].split()) > 1:
-                shown = clip(redact(", ".join(command[0].split())))
+                shown = clip(", ".join(redact(command[0]).split()))  # prima si pulisce: divisa, un'opzione perde il valore
                 raise _invalid(f"porting.modules.{module.name}.{side}: il comando è un testo solo, serve una lista: "
                                f"`[{shown}]`")
             raise NotRun("TOOL_NOT_INSTALLED", f"porting.modules.{module.name}.{side}: {clip(command[0])} non trovato")
@@ -1031,24 +1031,32 @@ _NOT_A_REASON = {"DIFFERENCE_ACCEPTED", "CLASSIFICATION_UNUSED", "OLD_BUG_PRESER
 def standing(root: Path, module: str) -> Detail | None:
     """`None` se il rapporto di `module` è `pass` adesso, altrimenti il motivo e il comando da rilanciare. Legge solo
     i risultati e le classificazioni al loro posto fisso: non esegue i programmi e non solleva."""
+    return proof(root, module)[0]
+
+
+def proof(root: Path, module: str) -> tuple[Detail | None, bool]:
+    """`standing`, e se manca la prova perché il confronto non si è potuto fare: solo allora l'utente può chiudere il
+    modulo senza. Una differenza, un bug o un risultato da rifare non sono mai «impossibile»."""
     try:
-        problem = _not_proven(Path(os.path.abspath(root)), module)
+        problem, impossible = _not_proven(Path(os.path.abspath(root)), module)
     except NotRun as exc:
-        problem = exc.detail.message
+        problem, impossible = exc.detail.message, True
     except AvtError as exc:
-        problem = exc.message
+        problem, impossible = exc.message, True
     except (OSError, ValueError, TypeError, RecursionError) as exc:
-        problem = f"controllo non riuscito ({type(exc).__name__})"
-    return None if problem is None else Detail("EQUIVALENCE_NOT_PROVEN", "error",
-                                               f"Equivalenza non dimostrata: {' '.join(problem.split())}", clip(module))
+        problem, impossible = f"controllo non riuscito ({type(exc).__name__})", False
+    if problem is None:
+        return None, False
+    return Detail("EQUIVALENCE_NOT_PROVEN", "error", f"Equivalenza non dimostrata: {' '.join(problem.split())}",
+                  clip(module)), impossible
 
 
-def _not_proven(root: Path, name: str) -> str | None:
+def _not_proven(root: Path, name: str) -> tuple[str | None, bool]:
     load_module(root, name)
     path, classes = results_path(root, name), classes_path(root, name)
     results = path.relative_to(root).as_posix()
     if not path.exists():
-        return f"mai confrontato. Lancia {_harness_command(name, None)}"
+        return f"mai confrontato. Lancia {_harness_command(name, None)}", True
     chosen = classes.relative_to(root).as_posix()
     report_again = f"diff-report.py --results {results} --classification {chosen}"
     try:
@@ -1056,13 +1064,13 @@ def _not_proven(root: Path, name: str) -> str | None:
     except AvtError as exc:
         again = report_again if exc.code == "CLASSIFICATION_INVALID" or chosen in exc.message \
             else _harness_command(name, path)
-        return f"{exc.message.rstrip('.')}. Rilancia {again}"
+        return f"{exc.message.rstrip('.')}. Rilancia {again}", False
     if extra.get("module") != name:
-        return f"i risultati sono di un altro modulo. Rilancia {_harness_command(name, None)}"
+        return f"i risultati sono di un altro modulo. Rilancia {_harness_command(name, None)}", False
     if status == "pass":
-        return None
+        return None, False
     if any(d.message == _NEW_BROKEN for d in details):
-        return f"{_NEW_BROKEN}, poi {_harness_command(name, path)}"
+        return f"{_NEW_BROKEN}, poi {_harness_command(name, path)}", False
     first = next((d for d in details if d.code not in _NOT_A_REASON), None)
     totals = extra.get("classes", {})
     opened, bugs = totals.get("open", 0), totals.get("bug_new", 0)
@@ -1070,13 +1078,15 @@ def _not_proven(root: Path, name: str) -> str | None:
         (opened, "1 differenza aperta" if opened == 1 else f"{opened} differenze aperte"),
         (bugs, "1 caso con un bug nel nuovo" if bugs == 1 else f"{bugs} casi con un bug nel nuovo")) if count]
     if reasons and not bugs:
-        return f"{reasons[0]}. Classificale in {chosen}, poi {report_again}"
+        return f"{reasons[0]}. Classificale in {chosen}, poi {report_again}", False
+    impossible = status == "not_run" and not reasons
     if not reasons and first:
         stale = first.code == "RESULT_STALE"
         reasons = [("risultati vecchi, " if stale else "") + first.message.split(": ripeti ")[0].rstrip(".")]
         if first.code.startswith(("APPROVAL_", "CLASSIFICATION_")):
-            return f"{reasons[0]}. Rilancia {report_again}"
-    return f"{' e '.join(reasons)}. Rilancia {_harness_command(name, path)}"
+            return f"{reasons[0]}. Rilancia {report_again}", False
+        impossible = impossible and not stale
+    return f"{' e '.join(reasons)}. Rilancia {_harness_command(name, path)}", impossible
 
 
 def _harness_command(module: str, results: Path | None) -> str:

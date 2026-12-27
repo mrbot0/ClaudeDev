@@ -176,7 +176,7 @@ def _action_lines():
     from avt import dast, depupdate, oversight, threats
     row = dict.fromkeys(("Elementi", "Categorie", "Minaccia", "P", "I"), "x")
     out = [dast.approval_line("full", "https://s.example.com"), "budget run: 5000000",
-           threats.acceptance_line("M-06", row), "accept difference: ordini sha256:0a1b", "git push: h/a/b ramo 0a1b",
+           threats.acceptance_line("M-06", row), "accept difference: ordini sha256:0a1b", "skip equivalence: ordini", "git push: h/a/b ramo 0a1b",
            "pr merge: h/a/b #12 squash 0a1b", "terraform plan: infra/prod",
            "terraform apply: infra/prod 0a1b", "irreversible migration: 0042 (1.4.0)"]
     out += [depupdate.approval_line(eco, "web", "@a/b", "1.4.0", "2.0.0") for eco in depupdate._NAMES]

@@ -1386,7 +1386,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `OLD_NOT_STABLE`, `INPUT_NOT_EXERCISED`, `RUN_INCOMPLETE` | `not_run` | il vecchio cambia risposta, i casi non provano nulla, corsa interrotta | `diff-harness.py`, `diff-report.py` |
 | `FEW_INPUTS` | avviso | meno casi di `porting.inputs_per_module` | `diff-harness.py`, `diff-report.py` |
 | `NOT_COMPARED` | avviso; `not_run` per i casi non confrontabili | che cosa non è stato confrontato e che cosa copre l'impronta del codice | `diff-harness.py`, `diff-report.py` |
-| `EQUIVALENCE_NOT_PROVEN` | errore nei gate; avviso con il ruling `salto:equivalenza:<modulo>` | un modulo in `port_modules` non ha un'equivalenza valida sul codice di adesso | `wave-gate.py`, `phase-gate.py` |
+| `EQUIVALENCE_NOT_PROVEN` | errore nei gate; avviso con il sì dell'utente a `skip equivalence: <modulo>`, solo se il confronto è impossibile | un modulo in `port_modules` non ha un'equivalenza valida sul codice di adesso | `wave-gate.py`, `phase-gate.py` |
 | `DIFFERENCE_OPEN`, `PORT_BUG`, `CLASSIFICATION_INVALID` | `fail` | differenza senza classe, bug nel nuovo, classe non ammessa o differenza che non si può accettare: una regola nasconde altro, gli orari sono spostati o il nuovo non si ripete uguale | `diff-report.py` |
 | `DIFFERENCE_ACCEPTED`, `CLASSIFICATION_UNUSED` | avviso | differenza accettata dall'utente; classe che non serve più | `diff-report.py` |
 | `OLD_BUG_PRESERVED` | nota | bug del vecchio riprodotto uguale nel nuovo | `diff-report.py` |

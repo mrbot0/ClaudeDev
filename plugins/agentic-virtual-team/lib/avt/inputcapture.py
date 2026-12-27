@@ -30,6 +30,7 @@ _NAMED_IN_TEXT = re.compile(r"""(?i)(?:cookie|sess(?:ion)?[_-]?id|\bsid|authoriz
                             r"""(?:[\w-]{41}|[\w-]{0,40}[\\"']*\s*[:=]\s*[\\"']*[^\s"'*\\])""")
 # parti dei nomi che `_is_secret_name` può riconoscere: evitano di provare ogni parola di un'uscita
 _STEMS = re.compile(r"(?i)pass|pwd|secret|token|sig|key|pin|auth|cookie|sess|sid|credential|ordine")
+_KEY_BLOCK = "PRIVATE KEY-----"
 _WORD = re.compile(r"[\w.$-]+")
 # dopo il nome, sulla stessa riga, comincia e finisce un valore semplice
 _VALUE_HERE = re.compile(r"""[\\"']*[ \t]*[:=][ \t]*(?:\\?"[^"\n]*"|'[^'\n]*'|[^\s"'\[{|>\\&*])""")
@@ -108,6 +109,8 @@ class Anonymizer:
                     cover = paired
                 yield key, value, cover
         elif isinstance(node, list):
+            if secret is None and any(isinstance(v, str) and _KEY_BLOCK in v for v in node):
+                secret = "chiave privata"  # una riga per elemento
             before = None  # `["Cookie", "..."]`: il nome precede il valore, in coppia o in fila
             for i, value in enumerate(node):
                 yield i, value, secret if before is None else before
@@ -212,6 +215,8 @@ def _texts(node):
 def may_hide_secret(text: str) -> bool:
     """`text`, che non è JSON, nomina un segreto il cui valore può stare altrove: su un'altra riga, in una lista, in
     una tabella. Falso se accanto a ogni nome c'è un valore semplice, e `redact` lo copre."""
+    if _KEY_BLOCK in text:
+        return True  # le righe del blocco, da sole, non hanno nulla che le faccia riconoscere
     if not _STEMS.search(text):
         return False
     words = {m.group() for m in _WORD.finditer(text) if _STEMS.search(m.group())}
