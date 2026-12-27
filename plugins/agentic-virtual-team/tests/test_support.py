@@ -274,9 +274,9 @@ def test_many_long_reports_stay_cheap(project_root, vocabulary, size):
     words = ["p" + "".join(chr(97 + n // 26 ** k % 26) for k in range(4)) for n in range(vocabulary)]
     items = [{"id": str(n), "text": " ".join(pick.sample(words, size))} for n in range(support.MAX_REPORTS)]
     name = _reports(project_root, *items, name="s.json")
-    start = time.perf_counter()
+    start = time.process_time()  # tempo di processore: con la macchina carica l'orologio non dice nulla
     support.dedupe(project_root, name, 0.9)
-    assert time.perf_counter() - start < 20
+    assert time.process_time() - start < 20
 
 
 def test_similarity_is_the_exact_share_of_common_words(project_root):
