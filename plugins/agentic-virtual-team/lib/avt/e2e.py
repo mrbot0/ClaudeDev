@@ -45,7 +45,9 @@ _NAMES = (re.compile(r"[\w.-]+"),  # un nome o un numero; poi un IPv6
 _EMAIL = re.compile(r"[\w.+-]+@[\w.-]+")
 _EMAIL_OPTION = re.compile(r"(?i)--(?:(?:test|login|admin)-)?(?:e?mail|user(?:name)?)")
 _REMOTE = {"ssh", "scp", "sftp", "rsync"}  # qui `utente@host` e un host
-_INVISIBLE = re.compile("[\u034f\ufe00-\ufe0f]")  # ignorati nei nomi host, oltre alla categoria Cf
+# caratteri che la risoluzione dei nomi (UTS 46) ignora, oltre alla categoria Cf
+_INVISIBLE = re.compile("[\\u034f\\u180b-\\u180f\\ufe00-\\ufe0f\\U000e0100-\\U000e01ef]")
+_PARAMETERS = re.compile(r"\[.*", re.DOTALL)
 _LAUNCHERS = {"uv", "uvx", "poetry", "pipenv", "pdm", "hatch", "rye", "coverage"}
 _SPACES = re.compile(r"\s+")
 _REPORT = "{report}"
@@ -281,17 +283,20 @@ def _kept_report(root: Path, suite: str) -> Path:
     return target
 
 
+_DROPPED = {"system-out", "system-err", "properties"}
+
+
 def _clean(text: str) -> str:
-    """Il report senza l'uscita dei test ne credenziali. I nomi dei test restano: servono a
-    collegarli ai requisiti. `text` e gia passato da `junit.parse` (niente DTD ne entita)."""
+    """Il report senza uscita dei test, proprieta e credenziali. I nomi dei test restano, tranne i
+    segreti nei parametri `[...]`: servono a collegarli ai requisiti. `text` e gia passato da `junit.parse` (niente DTD ne entita)."""
     root = ElementTree.fromstring(text)
     for parent in list(root.iter()):
         for child in list(parent):
-            if child.tag.rpartition("}")[2] in ("system-out", "system-err"):
+            if child.tag.rpartition("}")[2] in _DROPPED:
                 parent.remove(child)
         for key, value in parent.attrib.items():
-            if key not in ("name", "classname", "file"):
-                parent.set(key, redact(value))
+            parent.set(key, _PARAMETERS.sub(lambda m: redact(m[0]), value)
+                       if key in ("name", "classname", "file") else redact(value))
         parent.text = redact(parent.text) if parent.text else parent.text
         parent.tail = redact(parent.tail) if parent.tail else parent.tail
     return ElementTree.tostring(root, encoding="unicode") + "\n"

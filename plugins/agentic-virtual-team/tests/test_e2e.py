@@ -355,6 +355,8 @@ def test_addresses_in_the_command(project_root, server, monkeypatch, argument, c
     # nomi non ASCII: caratteri invisibili e forma punycode
     ("https://app.example.com", ["--h=app.exam\u00adple.com"], True),
     ("https://app.example.com", ["--h=app.exam\u200bple.com"], True),
+    ("https://app.example.com", ["--h=app.exam\u180bple.com"], True),
+    ("https://app.example.com", ["--h=app.exam\U000e0100ple.com"], True),
     ("https://xn--caff-8oa.example", ["--h=caffè.example"], True),
     ("https://xn--strae-oqa.example", ["--h=straße.example"], True),
     ("https://app.example.com", ["-k", "caffè.spec.ts", "tests/più"], False),
@@ -443,8 +445,8 @@ def test_staging_that_ends_the_production_name():
 
 def test_kept_report_has_no_secrets(project_root, server):
     xml = ('<testsuite tests="1" hostname="h"><properties><property name="token" '
-           'value="Bearer S3gretissima.aaaa"/></properties><testcase classname="a" '
-           'name="REQ-0001 token: scaduto"><failure message="password=S3gretissima">'
+           'value="S3gretissima"/></properties><testcase classname="a" '
+           'name="REQ-0001 token: scaduto[password=S3gretissima]"><failure message="password=S3gretissima">'
            'password=S3gretissima</failure><system-out>S3gretissima</system-out></testcase>'
            '<system-err>S3gretissima</system-err></testsuite>')
     _project(project_root, server.url, _suite(xml, 1))
@@ -452,4 +454,4 @@ def test_kept_report_has_no_secrets(project_root, server):
     kept = (project_root / KEPT).read_text(encoding="utf-8")
     assert "S3gret" not in kept
     case = junit.parse(kept, "x").cases[0]
-    assert case.name == "REQ-0001 token: scaduto" and case.outcome == "failed"
+    assert case.name.startswith("REQ-0001 token: scaduto[") and case.outcome == "failed"
