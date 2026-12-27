@@ -4,7 +4,9 @@ Ogni NFR ha categoria, misura con numero e unità, e metodo di verifica. Gli ese
 
 | Categoria | Misura | Come si verifica |
 |---|---|---|
-| prestazioni | 95° percentile ≤ 300 ms per l'elenco ordini con 50 utenti contemporanei | test di carico in staging |
+| prestazioni | 95° percentile del tempo di risposta ≤ 300 ms con 50 utenti contemporanei | test di carico in staging |
+| prestazioni | Tempo medio di risposta ≤ 200 ms con 50 utenti contemporanei | test di carico in staging |
+| affidabilità | Richieste fallite ≤ 1 % con 50 utenti contemporanei | test di carico in staging |
 | prestazioni | importazione di 10000 righe in ≤ 60 s | test automatico con dati di prova |
 | sicurezza | nessuna vulnerabilità di gravità alta o critica aperta al rilascio | scansione delle dipendenze e analisi statica nella pipeline |
 | sicurezza | blocco dell'account dopo 5 accessi falliti in 10 minuti | test automatico dell'autenticazione |
@@ -15,6 +17,10 @@ Ogni NFR ha categoria, misura con numero e unità, e metodo di verifica. Gli ese
 | manutenibilità | copertura dei test ≥ 80% sulla logica di dominio | rapporto di copertura nella pipeline |
 | portabilità | funziona sugli ultimi 2 rilasci di Chrome, Firefox, Safari | test end-to-end sui browser |
 | conformità | registro degli accessi conservato per 12 mesi | revisione della configurazione |
+
+## Misure da verificare con un test di carico
+
+`load-test.py` confronta da solo una `Misura` scritta su **una riga**: che cosa si misura, poi il limite, poi gli utenti. Ciò che descrive la misura va prima del limite («95° percentile dell'elenco ordini ≤ 300 ms con 50 utenti contemporanei»). Un sottoelenco, un secondo numero o una condizione dopo il limite danno `NFR_NOT_COMPARABLE`: si confronta a mano.
 
 ## Valore di riferimento quando l'utente non sa
 

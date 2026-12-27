@@ -1,10 +1,10 @@
 # Agentic Virtual Team
 
-> **Stato:** sono costruiti 67 agenti sui 99 previsti: il nucleo (26), il gruppo 2A, sviluppo e qualità (12), il gruppo 2B, revisori (18), e il gruppo 2C, contesto, prodotto, architettura e supervisione (11). L'elenco di ciò che manca e l'ordine di costruzione sono nella specifica v5.0.0 (`docs/specs/2026-10-17-software-engineering-team-design.md`, 15.3 e 15.4).
+> **Stato:** sono costruiti 78 agenti sui 99 previsti: il nucleo (26), il gruppo 2A, sviluppo e qualità (12), il gruppo 2B, revisori (18), il gruppo 2C, contesto, prodotto, architettura e supervisione (11), e il gruppo 2D, rilascio e operazioni (11). L'elenco di ciò che manca e l'ordine di costruzione sono nella specifica v5.0.0 (`docs/specs/2026-10-17-software-engineering-team-design.md`, 15.3 e 15.4).
 
 ## Scopo
 
-Plugin `agentic-virtual-team` (sigla AVT). Fase 1A: fondamenta, cioè una libreria Python (`lib/avt`) e sette script a riga di comando che gestiscono memoria condivisa, prenotazione dei file, avanzamento, registro delle ondate, scheduler, scelta del modello e approvazioni dell'utente. Fase 1B: 26 agenti, 44 skill, 15 comandi e un hook di livello 1. Fase 1C-1: nove script del manager (profilo dei flussi, gate di fase, validazione dei piani di assegnazione, controllo dei contratti, brief e pacchetto di revisione dei task, instradamento dei revisori, gate di uscita della wave, budget). Fase 1C-2: 22 script di contesto e conoscenza (lettura e controllo dei documenti, registro delle ricerche, intake, indice del codice, pacchetti di contesto con fette e delta, diario delle decisioni, lezioni, metriche del team). Fase 1C-3: 17 script di prodotto, architettura e pianificazione delle wave (documento dei requisiti, modello C4, ADR, contratti OpenAPI, grafo e dimensione delle wave). Fase 1C-4: 16 script di sviluppo e qualità (rilievi e duplicati, scostamenti dal piano, controllo dei report e delle note di induzione, controllo di eccesso di ingegneria, brief e prova delle regole delle buone pratiche, adattatori Semgrep e gitleaks, quattro script Playwright, peso del bundle) e i livelli 2-4 di `run-checks.py`. Fase 2A: 12 agenti di sviluppo e qualità con 26 script. Fase 2B: 18 revisori con 8 script (regole di importazione, piani di PostgreSQL, contrasto dei colori, file di traduzione, pipeline, versione, messaggi di commit, conflitti). Fase 2C: 11 agenti di contesto, prodotto, architettura e supervisione con 22 script. Gli script non usano input interattivo e scrivono solo nei comandi di scrittura espliciti; non usano la rete, salvo `osv-scanner` al livello 3 di `run-checks.py` (database delle vulnerabilità, sentenza S4) e gli strumenti del livello 4 (`zap-baseline` e `k6` verso un ambiente di `dast_allowlist`, mai `production`; `cosign` se la verifica lo richiede). Quelli del gruppo 2A che la usano sono elencati nella specifica (00 §7.3): registri dei pacchetti, ambienti di prova (mai la produzione) e servizi degli strumenti, come quello di Infracost che riceve i dati delle risorse. Nel gruppo 2C la usano `registry-check.py` (registri pubblici dei pacchetti) ed `eol-check.py` (endoflife.date): mandano solo il nome del pacchetto o del prodotto.
+Plugin `agentic-virtual-team` (sigla AVT). Fase 1A: fondamenta, cioè una libreria Python (`lib/avt`) e sette script a riga di comando che gestiscono memoria condivisa, prenotazione dei file, avanzamento, registro delle ondate, scheduler, scelta del modello e approvazioni dell'utente. Fase 1B: 26 agenti, 44 skill, 15 comandi e un hook di livello 1. Fase 1C-1: nove script del manager (profilo dei flussi, gate di fase, validazione dei piani di assegnazione, controllo dei contratti, brief e pacchetto di revisione dei task, instradamento dei revisori, gate di uscita della wave, budget). Fase 1C-2: 22 script di contesto e conoscenza (lettura e controllo dei documenti, registro delle ricerche, intake, indice del codice, pacchetti di contesto con fette e delta, diario delle decisioni, lezioni, metriche del team). Fase 1C-3: 17 script di prodotto, architettura e pianificazione delle wave (documento dei requisiti, modello C4, ADR, contratti OpenAPI, grafo e dimensione delle wave). Fase 1C-4: 16 script di sviluppo e qualità (rilievi e duplicati, scostamenti dal piano, controllo dei report e delle note di induzione, controllo di eccesso di ingegneria, brief e prova delle regole delle buone pratiche, adattatori Semgrep e gitleaks, quattro script Playwright, peso del bundle) e i livelli 2-4 di `run-checks.py`. Fase 2A: 12 agenti di sviluppo e qualità con 26 script. Fase 2B: 18 revisori con 8 script (regole di importazione, piani di PostgreSQL, contrasto dei colori, file di traduzione, pipeline, versione, messaggi di commit, conflitti). Fase 2C: 11 agenti di contesto, prodotto, architettura e supervisione con 22 script. Fase 2D: 11 agenti di rilascio e operazioni con 26 script; nessuno di questi script rilascia o applica infrastruttura. Gli script non usano input interattivo e scrivono solo nei comandi di scrittura espliciti; non usano la rete, salvo `osv-scanner` al livello 3 di `run-checks.py` (database delle vulnerabilità, sentenza S4) e gli strumenti del livello 4 (`zap-baseline` e `k6` verso un ambiente di `dast_allowlist`, mai `production`; `cosign` se la verifica lo richiede). Quelli del gruppo 2A che la usano sono elencati nella specifica (00 §7.3): registri dei pacchetti, ambienti di prova (mai la produzione) e servizi degli strumenti, come quello di Infracost che riceve i dati delle risorse. Nel gruppo 2C la usano `registry-check.py` (registri pubblici dei pacchetti) ed `eol-check.py` (endoflife.date): mandano solo il nome del pacchetto o del prodotto. Nel gruppo 2D la usano `health-check.py`, `load-test.py` e `restore-drill.py` (ambienti di `project.yaml`; gli ultimi due solo `staging`), `terraform-run.py` e `drift.py` (provider del cloud, in sola lettura), `sbom.py` (registro delle immagini), `sbom-scan.py` (database delle vulnerabilità) e `signature.py` (servizi di firma).
 
 Ogni script stampa su stdout **un solo** JSON con `tool`, `version`, `status`, `summary`, `details`, `duration_ms`. `status` è `pass` | `fail` | `error` | `not_run` con codici di uscita 0 | 1 | 2 | 3. Senza argomenti, o senza radice del progetto, lo script risponde con codice 2 e `ARGS_INVALID` / `ROOT_MISSING`.
 
@@ -18,7 +18,7 @@ Ogni script stampa su stdout **un solo** JSON con `tool`, `version`, `status`, `
 
 ```
 .claude-plugin/plugin.json   manifest del plugin
-agents/                      67 agenti
+agents/                      78 agenti
 hooks/hooks.json             hook di livello 1 (PostToolUse)
 tests/pending-scripts.yaml   script citati dalle skill e non ancora realizzati (oggi vuoto)
 lib/avt/                     libreria condivisa (orario, ID, lock, percorsi, risultati, ...)
@@ -262,7 +262,7 @@ I test non richiedono nessuna di queste librerie. L'OCR non c'è: le pagine PDF 
 
 ## Configurazione del progetto
 
-`flow-profile.py init` crea `.team-memory/config/` con `project.yaml`, `profiles.yaml` e `routing.yaml` (copiati da `skills/orchestrate-flow/templates/`) e `models.yaml` (generato dai valori predefiniti della libreria). Non sovrascrive mai un file esistente: lo lascia e lo segnala con `CONFIG_EXISTS` (`warning`). Dopo un aggiornamento del plugin le regole nuove di `routing.yaml` e `profiles.yaml` non arrivano da sole: confronta i tuoi file con i modelli. In `project.yaml` il campo `name` è il nome della cartella del progetto in kebab-case; `stack` e `checks` restano vuoti e vanno completati (da `DevEnvironment` o dall'utente).
+`flow-profile.py init` crea `.team-memory/config/` con `project.yaml`, `profiles.yaml` e `routing.yaml` (copiati da `skills/orchestrate-flow/templates/`) e `models.yaml` (generato dai valori predefiniti della libreria). Non sovrascrive mai un file esistente: lo lascia e lo segnala con `CONFIG_EXISTS` (`warning`). Dopo un aggiornamento del plugin le regole nuove di `routing.yaml` e `profiles.yaml` non arrivano da sole: confronta i tuoi file con i modelli. Un flusso che nel tuo `profiles.yaml` manca del tutto (per esempio `release`) si legge dal modello del plugin. In `project.yaml` il campo `name` è il nome della cartella del progetto in kebab-case; `stack` e `checks` restano vuoti e vanno completati (da `DevEnvironment` o dall'utente).
 
 `flow-profile.py <flusso> [--fact nome=valore] [--record]` valuta le condizioni `when` dei passi. `<nome>` è un percorso puntato di `project.yaml` (`stack.cloud`) oppure un fatto di esecuzione: `wave`, `smoke_tests_requested`, `architecture_changed`, `browser_tests_requested`. Un fatto si fornisce con `--fact nome=valore` (ripetibile); se non è fornito, la condizione resta `runtime` e la valuta l'`EngineeringManager`. Un nome sconosciuto o un'espressione fuori grammatica dà `CONDITION_INVALID`.
 
@@ -295,6 +295,41 @@ Si lanciano come gli altri, con `--root "${CLAUDE_PROJECT_DIR}"`. I codici di og
 | `skills/oversight/scripts/anomaly-check.py` | `[--wave W01]` | anomalie nel lavoro degli agenti |
 | `skills/oversight/scripts/flow-halt.py` | `set \| status \| clear --approval APR-0001` | ferma il flusso, dice perché, lo sblocca con un sì dell'utente |
 
+### Script del gruppo 2D (rilascio e operazioni)
+
+Codici e limiti di ognuno sono nella sua skill. Nessuno rilascia, applica infrastruttura o cambia un ambiente, salvo `load-test.py` e `restore-drill.py`, che lavorano solo su `staging`.
+
+| Script | Argomenti | Cosa fa |
+|---|---|---|
+| `skills/ci-pipeline/scripts/pipeline-lint.py` | `--path <file o cartella>` | forma della pipeline; per GitHub usa `actionlint` |
+| `skills/ci-pipeline/scripts/secret-refs.py` | `--path <file o cartella> [--docs docs/segreti.md]` | segreti in chiaro o non documentati, produzione senza approvazione |
+| `skills/ci-pipeline/scripts/pipeline-dryrun.py` | `--path <file o cartella>` | prova a secco della piattaforma, se dichiarata nel progetto |
+| `skills/containers-k8s/scripts/manifest-lint.py` | `--path <file o cartella> [--values f]` | Dockerfile, chart e manifest con gli strumenti presenti |
+| `skills/containers-k8s/scripts/k8s-policy.py` | `--manifests <file o cartella>` | utente, limiti, controlli di salute, privilegi, etichette |
+| `skills/infrastructure-as-code/scripts/terraform-run.py` | `validate --env E \| plan --env E [--approval APR] [--save]` | controlla e pianifica, non applica mai; **esegue i provider** |
+| `skills/infrastructure-as-code/scripts/drift.py` | `--env E [--approval APR]` | differenze tra codice e risorse vere |
+| `skills/finops/scripts/cost-diff.py` | `--before a.json --after b.json` | differenza tra due stime di Infracost |
+| `skills/supply-chain/scripts/sbom.py` | `--artifact A [--platform P] [--version V]` | elenco dei componenti, con syft |
+| `skills/supply-chain/scripts/sbom-scan.py` | `--sbom S [--artifact A --version V]` | vulnerabilità note, con osv-scanner 2; **usa la rete** |
+| `skills/supply-chain/scripts/signature.py` | `verify --artifact A --identity I --issuer U [--bundle B]` | firma, con cosign |
+| `skills/release-gate/scripts/release-checklist.py` | `check --env E --version V --artifact A [--approval APR]` | che cosa manca per rilasciare; dà la riga da approvare |
+| `skills/release-gate/scripts/release-record.py` | `start … \| finish --result ok` | ripete la checklist e registra il rilascio |
+| `skills/deployment-strategy/scripts/health-check.py` | `--env E [--endpoints f]` | percorsi di salute dichiarati, solo in lettura |
+| `skills/deployment-strategy/scripts/canary-analysis.py` | `--baseline a.json --canary b.json` | confronta le misure delle due versioni |
+| `skills/deployment-strategy/scripts/rollback-plan-check.py` | `--plan <piano.md> --artifact A` | piano di ritorno completo e provato in staging |
+| `skills/observability-sre/scripts/slo-calc.py` | `--slo <file> --metrics <file>` | obiettivi di servizio e margine di errore rimasto |
+| `skills/observability-sre/scripts/alert-rules.py` | `--rules <file o cartella>` | regole di Prometheus, con un runbook ciascuna |
+| `skills/observability-sre/scripts/load-test.py` | `--script <k6.js> --env staging --thresholds <file>` | prova di carico contro gli NFR |
+| `skills/observability-sre/scripts/restore-drill.py` | `--backup B --env staging` | prova di ripristino con il comando del progetto |
+| `skills/incident-response/scripts/timeline.py` | `--logs <cartella> --from D --to D` | cronologia unica da log diversi, senza segreti |
+| `skills/incident-response/scripts/postmortem-check.py` | `<postmortem.md>` | sezioni, fonti, azioni con responsabile e data |
+| `skills/support-triage/scripts/triage-rules.py` | `--reports <file> --rules <file>` | priorità delle segnalazioni con regole dichiarate |
+| `skills/support-triage/scripts/dedupe.py` | `--reports <file> [--threshold N]` | propone i doppioni, non li unisce |
+| `skills/technical-writing/scripts/docs-lint.py` | `--path <cartella>` | collegamenti, titoli e segreti nella documentazione |
+| `skills/technical-writing/scripts/doc-coverage.py` | `--requirements <file> --docs <cartella>` | requisiti visibili all'utente senza documentazione |
+
+**Mai provati dal vivo** nello sviluppo del plugin (solo con programmi finti che ne imitano l'uscita): syft, osv-scanner, cosign, promtool, k6, infracost, actionlint, hadolint, kubeconform, helm, glab, markdownlint-cli2, tflint, checkov, conftest. Dal vivo sono stati usati `terraform` 1.9.8 e `kubectl`.
+
 ## Variabili d'ambiente
 
 - `AVT_PROJECT_ROOT`: radice del progetto, usata se manca `--root`.
@@ -303,29 +338,30 @@ Si lanciano come gli altri, con `--root "${CLAUDE_PROJECT_DIR}"`. I codici di og
 
 ## Agenti, skill e comandi
 
-### Agenti (67)
+### Agenti (78)
 
 - **Manager**: `engineering-manager` (sessione principale, coordina il team), `project-reporter`, `team-evaluator`. Indipendente dal manager: `oversight-monitor`.
 - **Contesto e conoscenza**: `context-knowledge`, `document-ingestion`, `document-synthesis`, `decision-scribe`, `lessons-learned`, `mail-archive-analyst`, `knowledge-curator`, `risk-register`.
 - **Prodotto**: `product-lead`, `requirements-elicitation`, `requirements-quality`, `ux-design`, `prototyping`, `feature-research`.
 - **Architettura**: `architecture-lead`, `architecture-modeling`, `api-design`, `devils-advocate`, `domain-modeling`, `threat-modeling`, `technology-advisor`, `iac-architect`.
 - **Sviluppo**: `development-lead`, `wave-planner`, `backend-engineer`, `frontend-engineer`, `api-engineer`, `mobile-engineer`, `data-engineer`, `integration-engineer`, `security-engineer`, `cloud-platform-engineer`, `dependency-manager`, `dev-environment`.
+- **Rilascio e operazioni**: `delivery-lead`, `ci-pipeline-engineer`, `infrastructure-provisioning`, `container-orchestration`, `supply-chain-security`, `deployment-orchestrator`, `observability-sre`, `cloud-cost-finops`, `incident-response`, `support-triage`, `technical-writer`.
 - **Qualità e revisori del nucleo**: `quality-lead`, `playwright-test`, `e2e-quality`, `acceptance-traceability`, `dynamic-security-testing`, `test-data`, `best-practice-idiomatic`, `testing-regression`, `security-sast`, `refactoring-synthesizer`, `model-budget-meta`.
 - **Revisori del gruppo 2B**: `induction-algorithmic`, `resource-concurrency`, `performance-profiling`, `language-interoperability`, `legacy-modernization`, `architecture-design-pattern`, `doc-api-contract`, `integration-dependencies`, `knowledge-security`, `data-encoding-format`, `database-optimizer`, `compliance-regulatory`, `accessibility-ux`, `localization`, `cicd-release`, `pr-git-ops`, `git-branch-conflict`, `debugging-rca`.
 
 I cinque revisori `best-practice-idiomatic`, `testing-regression`, `security-sast`, `refactoring-synthesizer` e `model-budget-meta` passeranno al plugin `agentic-virtual-team-review` nella fase 4.
 
-### Skill (86)
+### Skill (97)
 
-`acceptance-traceability`, `api-design`, `api-engineering`, `architecture-design`, `backend-engineering`, `branch-conflicts`, `budget-control`, `cloud-platform`, `context-intake`, `context-pack`, `contract-first`, `coordination-board`, `data-engineering`, `decision-journal`, `dependency-management`, `deterministic-checks`, `dev-environment`, `dev-tracking`, `devils-advocate`, `doc-api-sync`, `document-ingestion`, `document-synthesis`, `domain-modeling`, `dynamic-security-testing`, `e2e-integration-testing`, `external-knowledge`, `feature-research`, `frontend-engineering`, `frontend-libraries`, `iac-architecture`, `induction-method`, `integration-engineering`, `lead-planning`, `lessons-learned`, `mail-analysis`, `mcp-usage`, `mobile-engineering`, `orchestrate-flow`, `overengineering-guardrails`, `oversight`, `patch-synthesis`, `playwright-testing`, `pr-gitops`, `practice-brief`, `project-reporting`, `prototyping`, `regression-testing`, `requirements-elicitation`, `requirements-gate`, `requirements-quality`, `review-accessibility`, `review-algorithms`, `review-architecture`, `review-best-practices`, `review-cicd`, `review-compliance`, `review-concurrency`, `review-data-encoding`, `review-database`, `review-integrations`, `review-interop`, `review-known-vulnerabilities`, `review-legacy`, `review-localization`, `review-performance`, `review-protocol`, `review-security-sast`, `reviewer-routing`, `risk-register`, `root-cause-analysis`, `rulings`, `security-engineering`, `tdd-cycle`, `team-evaluation`, `team-protocol`, `team-scheduler`, `technology-advisory`, `test-data`, `threat-modeling`, `untrusted-content`, `user-checkpoint`, `ux-design`, `wave-execution`, `wave-exit-gate`, `wave-planning`, `web-research-policy`.
+`acceptance-traceability`, `api-design`, `api-engineering`, `architecture-design`, `backend-engineering`, `branch-conflicts`, `budget-control`, `ci-pipeline`, `cloud-platform`, `containers-k8s`, `context-intake`, `context-pack`, `contract-first`, `coordination-board`, `data-engineering`, `decision-journal`, `dependency-management`, `deployment-strategy`, `deterministic-checks`, `dev-environment`, `dev-tracking`, `devils-advocate`, `doc-api-sync`, `document-ingestion`, `document-synthesis`, `domain-modeling`, `dynamic-security-testing`, `e2e-integration-testing`, `external-knowledge`, `feature-research`, `finops`, `frontend-engineering`, `frontend-libraries`, `iac-architecture`, `incident-response`, `induction-method`, `infrastructure-as-code`, `integration-engineering`, `lead-planning`, `lessons-learned`, `mail-analysis`, `mcp-usage`, `mobile-engineering`, `observability-sre`, `orchestrate-flow`, `overengineering-guardrails`, `oversight`, `patch-synthesis`, `playwright-testing`, `pr-gitops`, `practice-brief`, `project-reporting`, `prototyping`, `regression-testing`, `release-gate`, `requirements-elicitation`, `requirements-gate`, `requirements-quality`, `review-accessibility`, `review-algorithms`, `review-architecture`, `review-best-practices`, `review-cicd`, `review-compliance`, `review-concurrency`, `review-data-encoding`, `review-database`, `review-integrations`, `review-interop`, `review-known-vulnerabilities`, `review-legacy`, `review-localization`, `review-performance`, `review-protocol`, `review-security-sast`, `reviewer-routing`, `risk-register`, `root-cause-analysis`, `rulings`, `security-engineering`, `supply-chain`, `support-triage`, `tdd-cycle`, `team-evaluation`, `team-protocol`, `team-scheduler`, `technical-writing`, `technology-advisory`, `test-data`, `threat-modeling`, `untrusted-content`, `user-checkpoint`, `ux-design`, `wave-execution`, `wave-exit-gate`, `wave-planning`, `web-research-policy`.
 
 ### Comandi (15)
 
-Completi (8): `/agentic-virtual-team:new-project [descrizione]`, `feature <funzionalità>`, `fix <bug>`, `review [percorso, ramo o PR]`, `ingest-docs <file o cartelle>`, `mail <cartella di posta salvata>`, `status`, `resume`.
+Completi (9): `/agentic-virtual-team:new-project [descrizione]`, `feature <funzionalità>`, `fix <bug>`, `review [percorso, ramo o PR]`, `release <versione>`, `ingest-docs <file o cartelle>`, `mail <cartella di posta salvata>`, `status`, `resume`.
 
 `flow-profile.py` e `phase-gate.py` sono disponibili (piano 1C-1): `flow-profile.py` restituisce il profilo del flusso, `phase-gate.py` l'esito del gate di ogni fase. Nessun gate viene mai trattato come superato se lo script non lo dice.
 
-Segnaposto (7, `disable-model-invocation: true`, rispondono con un messaggio fisso "non ancora disponibile"): `port`, `release`, `studio`, `business`, `browser`, `calibrate` (auto-ricalibrazione), `local-mode` (piano 1E). Gli agenti dei flussi che il nucleo non contiene vengono dichiarati all'utente e saltati.
+Segnaposto (6, `disable-model-invocation: true`, rispondono con un messaggio fisso "non ancora disponibile"): `port`, `studio`, `business`, `browser`, `calibrate` (auto-ricalibrazione), `local-mode` (piano 1E). Gli agenti dei flussi che il nucleo non contiene vengono dichiarati all'utente e saltati.
 
 ## Hook di livello 1
 

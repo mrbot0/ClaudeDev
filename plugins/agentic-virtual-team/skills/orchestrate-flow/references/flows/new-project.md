@@ -28,9 +28,9 @@ Chiusura: piano valido, notifica data.
 
 ## Fase 4 - sviluppo, per ogni wave (responsabile `DevelopmentLead`)
 1. `ContextKnowledge` invia il contesto della wave; `BestPracticeIdiomatic` prepara il brief delle buone pratiche per ogni linguaggio.
-2. `DevEnvironment` ∥ `CIPipelineEngineer` (non nel nucleo; solo prima wave).
+2. `DevEnvironment` ∥ `CIPipelineEngineer` (solo prima wave).
 3. Sviluppatori in parallelo (al massimo 5, file disgiunti); per ogni task controlli veloci, revisione del task, ciclo di correzione (al massimo 5 giri).
-4. Solo a codice completato: `DependencyManager`, poi sicurezza (`SecuritySAST` ∥ `KnowledgeSecurity` ∥ `SupplyChainSecurity` (non nel nucleo)) ∥ ricerca di bug (`TestingRegression` ∥ `E2EQuality` ∥ `ResourceConcurrency` ∥ `PlaywrightTest` se la wave tocca l'interfaccia web e i test sono richiesti) ∥ revisori dalla tabella.
+4. Solo a codice completato: `DependencyManager`, poi sicurezza (`SecuritySAST` ∥ `KnowledgeSecurity` ∥ `SupplyChainSecurity`) ∥ ricerca di bug (`TestingRegression` ∥ `E2EQuality` ∥ `ResourceConcurrency` ∥ `PlaywrightTest` se la wave tocca l'interfaccia web e i test sono richiesti) ∥ revisori dalla tabella.
 5. `RefactoringSynthesizer` → controllo di uscita della wave.
 6. `ContextKnowledge` reindicizza e pubblica il delta.
 7. Priorità bassa: `DecisionScribe` ∥ `LessonsLearned` ∥ `TeamEvaluator` ∥ `RiskRegister` (`Wnn-rischi`, se ci sono rischi aperti o nuovi).
@@ -39,12 +39,12 @@ Chiusura: piano valido, notifica data.
 Chiusura: gate `wave_exit` (`wave-exit-gate`) con `pass`.
 
 ## Fase 5 - accettazione (responsabile `QualityLead`)
-`AcceptanceTraceability` → `TechnicalWriter` (non nel nucleo) → `DecisionScribe` **[N]**.
+`AcceptanceTraceability` → `TechnicalWriter` → `DecisionScribe` **[N]**.
 
-## Fase 6 - rilascio (responsabile `DeliveryLead`, non nel nucleo)
-`InfrastructureProvisioning` (non nel nucleo) → `ContainerOrchestration` (non nel nucleo) → `SupplyChainSecurity` (non nel nucleo) → `DynamicSecurityTesting` (staging) → `DeploymentOrchestrator` (non nel nucleo; staging) → `PlaywrightTest` (test di fumo, se previsti) → `ObservabilitySRE` (non nel nucleo) → `CloudCostFinOps` (non nel nucleo) → `DecisionScribe` **[A]** → produzione.
+## Fase 6 - rilascio (responsabile `DeliveryLead`)
+`InfrastructureProvisioning` ∥ `ContainerOrchestration` (se servono) → `SupplyChainSecurity` → `DeploymentOrchestrator` (staging) → `DynamicSecurityTesting` (staging) → `PlaywrightTest` (test di fumo, se previsti) → `ObservabilitySRE` → `CloudCostFinOps` (solo se `stack.cloud` non è `none`) → `DecisionScribe` **[A]** → produzione.
 
-Nel nucleo questa fase non è disponibile (mancano `DeliveryLead`, non nel nucleo, e quasi tutti gli agenti di rilascio): dichiaralo all'utente.
+Segui la pagina del flusso `release`, dalla sezione "Fasi", punto 2: controlli, approvazione e produzione sono gli stessi. Con `stack.cloud: none` l'infrastruttura è di `OnPremInfrastructure` (non nel nucleo): dichiaralo.
 
 ## Fine del flusso
 Tutte le fasi chiuse, riepilogo aggiornato, nessuna approvazione in attesa, coda vuota.

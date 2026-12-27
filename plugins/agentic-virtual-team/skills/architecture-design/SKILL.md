@@ -109,7 +109,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/architecture-design/scripts/trace-matrix.py
 
 Esito: **"tutto torna"**, oppure un elenco di **modifiche bloccanti** (vanno fatte) e **miglioramenti consigliati** (facoltativi), ognuno con motivo, requisito collegato e impatto. Non approvi da solo una modifica bloccante: la decide l'utente.
 
-Gli esiti di `ThreatModeling`, `TechnologyAdvisor` e `CloudCostFinOps` arrivano come input dal piano; se uno manca (per esempio perché l'agente non è nel nucleo), scrivi nel rapporto che quel controllo non è stato fatto.
+Gli esiti di `ThreatModeling`, `TechnologyAdvisor` e `CloudCostFinOps` arrivano come input dal piano; se uno manca (per esempio perché il passo è stato saltato), scrivi nel rapporto che quel controllo non è stato fatto.
 
 ## Output
 

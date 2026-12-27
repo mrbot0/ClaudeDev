@@ -17,9 +17,10 @@ LEAD_GROUPS: dict[str, frozenset[str]] = {
 }
 SHARED_GROUPS = frozenset({"pool", "contesto", "browser", "studio"})
 LEAD_EXTRA: dict[str, frozenset[str]] = {
-    "ArchitectureLead": frozenset({"CloudPlatformEngineer"}),
-    "QualityLead": frozenset({"TechnicalWriter"}),
-    "DeliveryLead": frozenset({"PlaywrightTest", "OnPremInfrastructure"}),
+    "ArchitectureLead": frozenset({"CloudPlatformEngineer", "CloudCostFinOps"}),
+    "DevelopmentLead": frozenset({"CIPipelineEngineer", "ContainerOrchestration", "InfrastructureProvisioning"}),
+    "QualityLead": frozenset({"TechnicalWriter", "SupplyChainSecurity"}),
+    "DeliveryLead": frozenset({"PlaywrightTest", "DynamicSecurityTesting", "OnPremInfrastructure"}),
 }
 PROTECTED_TASK_TYPES = frozenset({"design", "final_review"})
 _NEVER_ASSIGNED_GROUPS = frozenset({"manager", "supervisione"})

@@ -79,6 +79,18 @@ NUCLEUS_AGENTS: list[str] = [
     "technology-advisor",
     "threat-modeling",
     "ux-design",
+    # fase 2D
+    "ci-pipeline-engineer",
+    "cloud-cost-finops",
+    "container-orchestration",
+    "delivery-lead",
+    "deployment-orchestrator",
+    "incident-response",
+    "infrastructure-provisioning",
+    "observability-sre",
+    "supply-chain-security",
+    "support-triage",
+    "technical-writer",
 ]
 NUCLEUS_SKILLS: list[str] = [
     "deterministic-checks",
@@ -170,9 +182,21 @@ NUCLEUS_SKILLS: list[str] = [
     "technology-advisory",
     "threat-modeling",
     "ux-design",
+    # fase 2D
+    "ci-pipeline",
+    "containers-k8s",
+    "deployment-strategy",
+    "finops",
+    "incident-response",
+    "infrastructure-as-code",
+    "observability-sre",
+    "release-gate",
+    "supply-chain",
+    "support-triage",
+    "technical-writing",
 ]
-FULL = ["new-project", "feature", "fix", "review", "ingest-docs", "mail", "status", "resume"]
-STUBS = ["port", "release", "studio", "business", "browser", "calibrate", "local-mode"]
+FULL = ["new-project", "feature", "fix", "review", "release", "ingest-docs", "mail", "status", "resume"]
+STUBS = ["port", "studio", "business", "browser", "calibrate", "local-mode"]
 COMMANDS = FULL + STUBS
 
 AGENT_FILES = sorted((PLUGIN_ROOT / "agents").glob("*.md"))

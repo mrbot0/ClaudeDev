@@ -96,6 +96,25 @@ def test_unknown_flow(project_root, cfg):
     assert _code(e) == "FLOW_UNKNOWN" and e.value.status == "fail"
 
 
+def test_release_flow(project_root, cfg):
+    phases = flows.resolve(project_root, "release", {})["phases"]
+    assert [p["id"] for p in phases] == ["contesto", "rilascio"]
+    last = phases[-1]
+    agents = [a for step in last["steps"] for a in step["agents"]]
+    assert last["lead"] == "DeliveryLead" and last["gate"] == "approval"
+    assert agents.index("SupplyChainSecurity") < agents.index("DeploymentOrchestrator") < agents.index("ObservabilitySRE")
+    assert "CloudCostFinOps" not in agents  # nel modello stack.cloud è none
+
+
+def test_flow_added_after_the_project_was_created(project_root, cfg):
+    """Un profiles.yaml copiato prima della fase 2D non ha `release`: si usa quello del plugin."""
+    path = project_root / ".team-memory/config/profiles.yaml"
+    old = yaml.safe_load(path.read_text(encoding="utf-8"))
+    del old["flows"]["release"]
+    path.write_text(yaml.safe_dump(old), encoding="utf-8")
+    assert flows.resolve(project_root, "release", {})["phases"][-1]["lead"] == "DeliveryLead"
+
+
 def test_profiles_missing(project_root):
     with pytest.raises(AvtError) as e:
         flows.resolve(project_root, "feature", {})

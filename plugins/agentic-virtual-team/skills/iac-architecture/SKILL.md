@@ -9,7 +9,7 @@ user-invocable: false
 
 ## Quando usare questa skill
 
-In fase `architettura` quando l'infrastruttura è gestita come codice, nel passaggio tra cloud e nella revisione di un IaC esistente. La precarica `IaCArchitect`. Qui si progetta: applicare l'infrastruttura spetta a `InfrastructureProvisioning`, nel rilascio (agente non ancora disponibile: fino ad allora applica l'utente).
+In fase `architettura` quando l'infrastruttura è gestita come codice, nel passaggio tra cloud e nella revisione di un IaC esistente. La precarica `IaCArchitect`. Qui si progetta: applicare l'infrastruttura spetta a `InfrastructureProvisioning`, nel rilascio.
 
 ## 1. Scelta dello strumento
 

@@ -124,7 +124,33 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/iac-architecture/scripts/iac-structure-check.py",
            "skills/oversight/scripts/oversight-audit.py",
            "skills/oversight/scripts/anomaly-check.py",
-           "skills/oversight/scripts/flow-halt.py"]
+           "skills/oversight/scripts/flow-halt.py",
+           "skills/ci-pipeline/scripts/pipeline-dryrun.py",
+           "skills/ci-pipeline/scripts/pipeline-lint.py",
+           "skills/ci-pipeline/scripts/secret-refs.py",
+           "skills/containers-k8s/scripts/k8s-policy.py",
+           "skills/containers-k8s/scripts/manifest-lint.py",
+           "skills/infrastructure-as-code/scripts/terraform-run.py",
+           "skills/infrastructure-as-code/scripts/drift.py",
+           "skills/finops/scripts/cost-diff.py",
+           "skills/supply-chain/scripts/sbom.py",
+           "skills/supply-chain/scripts/sbom-scan.py",
+           "skills/supply-chain/scripts/signature.py",
+           "skills/release-gate/scripts/release-checklist.py",
+           "skills/release-gate/scripts/release-record.py",
+           "skills/deployment-strategy/scripts/health-check.py",
+           "skills/deployment-strategy/scripts/canary-analysis.py",
+           "skills/deployment-strategy/scripts/rollback-plan-check.py",
+           "skills/observability-sre/scripts/slo-calc.py",
+           "skills/observability-sre/scripts/alert-rules.py",
+           "skills/observability-sre/scripts/load-test.py",
+           "skills/observability-sre/scripts/restore-drill.py",
+           "skills/incident-response/scripts/timeline.py",
+           "skills/incident-response/scripts/postmortem-check.py",
+           "skills/support-triage/scripts/dedupe.py",
+           "skills/support-triage/scripts/triage-rules.py",
+           "skills/technical-writing/scripts/docs-lint.py",
+           "skills/technical-writing/scripts/doc-coverage.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -270,6 +296,58 @@ READ_ONLY_COMMANDS = {
     "skills/oversight/scripts/oversight-audit.py": ["--phase", "contesto"],
     "skills/oversight/scripts/anomaly-check.py": [],
     "skills/oversight/scripts/flow-halt.py": ["status"],
+    "skills/ci-pipeline/scripts/pipeline-dryrun.py":
+        ["--path", "ci.yml"],
+    "skills/ci-pipeline/scripts/pipeline-lint.py":
+        ["--path", "ci.yml"],
+    "skills/ci-pipeline/scripts/secret-refs.py":
+        ["--path", "ci.yml"],
+    "skills/containers-k8s/scripts/k8s-policy.py":
+        ["--manifests", "k8s"],
+    "skills/containers-k8s/scripts/manifest-lint.py":
+        ["--path", "k8s"],
+    "skills/infrastructure-as-code/scripts/terraform-run.py":
+        ["validate", "--env", "staging"],
+    "skills/infrastructure-as-code/scripts/drift.py":
+        ["--env", "staging"],
+    "skills/finops/scripts/cost-diff.py":
+        ["--before", "a.json", "--after", "b.json"],
+    "skills/supply-chain/scripts/sbom.py":
+        ["--artifact", "a"],
+    "skills/supply-chain/scripts/sbom-scan.py":
+        ["--sbom", "a"],
+    "skills/supply-chain/scripts/signature.py":
+        ["verify", "--artifact", "a", "--bundle", "b", "--identity", "a@b", "--issuer", "https://x"],
+    "skills/release-gate/scripts/release-checklist.py":
+        ["check", "--env", "staging", "--version", "1.0.0", "--artifact", "a"],
+    "skills/release-gate/scripts/release-record.py":
+        ["finish", "--result", "ok"],
+    "skills/deployment-strategy/scripts/health-check.py":
+        ["--env", "staging"],
+    "skills/deployment-strategy/scripts/canary-analysis.py":
+        ["--baseline", "a.json", "--canary", "b.json"],
+    "skills/deployment-strategy/scripts/rollback-plan-check.py":
+        ["--plan", "p.md"],
+    "skills/observability-sre/scripts/slo-calc.py":
+        ["--slo", "a", "--metrics", "b"],
+    "skills/observability-sre/scripts/alert-rules.py":
+        ["--rules", "a"],
+    "skills/observability-sre/scripts/load-test.py":
+        ["--script", "a", "--env", "staging", "--thresholds", "b"],
+    "skills/observability-sre/scripts/restore-drill.py":
+        ["--backup", "a", "--env", "staging"],
+    "skills/incident-response/scripts/timeline.py":
+        ["--logs", "log", "--from", "2026-10-17T10:00:00+02:00", "--to", "2026-10-17T11:00:00+02:00"],
+    "skills/incident-response/scripts/postmortem-check.py":
+        ["p.md"],
+    "skills/support-triage/scripts/dedupe.py":
+        ["--reports", "s.yaml"],
+    "skills/support-triage/scripts/triage-rules.py":
+        ["--reports", "s.yaml", "--rules", "r.yaml"],
+    "skills/technical-writing/scripts/docs-lint.py":
+        ["--path", "docs"],
+    "skills/technical-writing/scripts/doc-coverage.py":
+        ["--requirements", "r.md", "--docs", "docs"],
 }
 
 

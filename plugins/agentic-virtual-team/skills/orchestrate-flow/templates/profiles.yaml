@@ -69,17 +69,41 @@ flows:
       - id: rilascio
         lead: DeliveryLead
         steps:
-          - [InfrastructureProvisioning]
-          - [ContainerOrchestration]
+          - parallel: [InfrastructureProvisioning, ContainerOrchestration]
+            optional: true
           - [SupplyChainSecurity]
-          - [DynamicSecurityTesting]
           - [DeploymentOrchestrator]
+          - [DynamicSecurityTesting]
           - parallel: [PlaywrightTest]
             when: "smoke_tests_requested"
           - [ObservabilitySRE]
-          - [CloudCostFinOps]
+          - parallel: [CloudCostFinOps]
+            when: "stack.cloud != none"
           - [DecisionScribe]
         gate: approval                                   # prima della produzione
+  release:
+    phases:
+      - id: contesto
+        steps:
+          - [ContextKnowledge]
+        gate: none
+      - id: rilascio
+        lead: DeliveryLead
+        steps:
+          - parallel: [CIPipelineEngineer, InfrastructureProvisioning, ContainerOrchestration]
+            optional: true
+          - [SupplyChainSecurity]
+          - [DeploymentOrchestrator]                     # staging; la produzione è il task rilascio-produzione
+          - parallel: [DynamicSecurityTesting, IncidentResponse]
+            optional: true
+          - parallel: [PlaywrightTest]
+            when: "smoke_tests_requested"
+          - [ObservabilitySRE]
+          - parallel: [CloudCostFinOps]
+            when: "stack.cloud != none"
+          - [TechnicalWriter]
+          - [DecisionScribe]
+        gate: approval
   feature:
     phases:
       - id: contesto

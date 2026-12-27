@@ -9,7 +9,7 @@ user-invocable: false
 
 ## Quando usare questa skill
 
-All'inizio di ogni comando del team (`new-project`, `feature`, `fix`, `review`, `ingest-docs`, `status`, `resume`). La usa l'`EngineeringManager` nella sessione principale, insieme a `team-protocol` e `team-scheduler`. Chi decide non esegue: non scrivi codice né documenti di progetto, non approvi al posto dell'utente e non avvii agenti senza lo scheduler.
+All'inizio di ogni comando del team (`new-project`, `feature`, `fix`, `review`, `release`, `ingest-docs`, `status`, `resume`). La usa l'`EngineeringManager` nella sessione principale, insieme a `team-protocol` e `team-scheduler`. Chi decide non esegue: non scrivi codice né documenti di progetto, non approvi al posto dell'utente e non avvii agenti senza lo scheduler.
 
 ## Classificare la richiesta
 
@@ -21,12 +21,13 @@ Se il comando indica già il flusso, la classificazione è fatta. Altrimenti usa
 | nuova funzionalità su un progetto esistente | `feature` |
 | un difetto da correggere | `fix` |
 | rivedere codice esistente | `review` |
+| rilasciare una versione già accettata | `release` |
 | leggere e capire dei documenti | `ingest-docs` |
 | analizzare una cartella di posta salvata | nessun flusso: comando `mail` |
 
 - Se la richiesta è ambigua, fai all'utente **una sola domanda**.
 - Se mescola più flussi (per esempio "aggiungi una funzione e rilascia"), esegui i flussi in sequenza e dichiaralo all'utente.
-- Flussi non presenti nel nucleo (`port`, `release`, `business`, `studio`, `browser`): di' all'utente che non sono ancora disponibili e fermati.
+- Flussi non presenti nel nucleo (`port`, `business`, `studio`, `browser`): di' all'utente che non sono ancora disponibili e fermati.
 
 Prima del flusso, se manca `.team-memory/config/project.yaml`, inizializza la configurazione:
 
@@ -67,10 +68,18 @@ Gli ID dei task di fase sono l'ID della fase; il lavoro di wave usa `Wnn-Tnn`, i
 | contesto | `contesto` | `MailArchiveAnalyst`, se tra i documenti c'è posta salvata | `summarize` |
 | dove serve, in background | ID della fase | `KnowledgeCurator`: all'avvio di `new-project` e `feature` se lo stack è noto, su voci scadute, su richiesta di un agente | `summarize` |
 | ogni fase e ogni wave, prima del gate | ID della fase o `Wnn-audit` | `OversightMonitor` | `review` |
-| rilascio | `rilascio-produzione` | `DeploymentOrchestrator` (non ancora installato), solo per la produzione; lo staging usa `rilascio` | `integration` |
+| rilascio | `rilascio` | `DeliveryLead` | `design` |
+| rilascio | `rilascio` | `SupplyChainSecurity`, `DynamicSecurityTesting` | `review` |
+| rilascio | `rilascio` | `InfrastructureProvisioning`, `ContainerOrchestration`, `CIPipelineEngineer`, `DeploymentOrchestrator` (staging), `ObservabilitySRE` | `integration` |
+| rilascio | `rilascio-produzione` | `DeploymentOrchestrator`, solo per la produzione; poi `ObservabilitySRE` | `integration` |
+| rilascio, o quando l'utente segnala un incidente | `rilascio-produzione` | `IncidentResponse` (`rilascio` per i soli runbook) | `debug` (`design` per runbook e postmortem) |
+| su richiesta, con segnalazioni degli utenti | `rilascio` | `SupportTriage` | `classify` |
+| accettazione, rilascio | ID della fase | `TechnicalWriter` | `summarize` |
+| architettura, rilascio | ID della fase | `CloudCostFinOps` | `summarize` |
+| sviluppo | `Wnn-infra` | `CIPipelineEngineer` (prima wave), `ContainerOrchestration`, `InfrastructureProvisioning` se la wave aggiunge servizi o risorse | `integration` |
 | sviluppo | `Wnn-Tnn` | sviluppatori del piano di `DevelopmentLead` | `implement_from_plan`, `implement_with_design`, `integration`, `mechanical_edit`, `debug` come dice il piano |
 | sviluppo | `Wnn-review` | `QualityLead` e revisori | `review`, `review_small_diff`, `re_review`, `final_review` |
-| sviluppo | `Wnn-post-code` | `DependencyManager`, sicurezza e ricerca di bug | `review` |
+| sviluppo | `Wnn-post-code` | `DependencyManager`, sicurezza (anche `SupplyChainSecurity`) e ricerca di bug | `review` |
 | sviluppo | `Wnn-e2e` | `E2EQuality`, se la wave collega più componenti | `integration` |
 | sviluppo | `Wnn-accettazione` | `AcceptanceTraceability`, sui requisiti della wave | `review` |
 | sviluppo (`fix`) | `Wnn-rca` | `DebuggingRCA` | `debug` |
@@ -136,7 +145,7 @@ Dopo ogni agente leggi il `summary` e agisci prima di proseguire:
 
 - **Blocco di domande per l'utente** (stato `NEEDS_CONTEXT`): chiedi all'utente in un solo messaggio, poi rilancia lo stesso agente (`enqueue` e `start`) con le risposte nel prompt.
 - **Richiesta di un'approvazione** (`SCAN_NEEDS_APPROVAL`, `MAJOR_NEEDS_APPROVAL`, un'installazione): avvia `ProjectReporter` con la domanda e le righe da copiare identiche; crea una voce `APR` di tipo `action` e ne restituisce l'ID. Presenta il messaggio, registra la risposta con `approval.py record` e, se è un sì, rilancia l'agente con l'ID nel prompt. Con `reject` rilancialo dicendogli di proseguire senza quell'azione.
-- **Azione in produzione**: vuole l'`APR` `approval` della fase `rilascio`, oppure una `action` con la riga `deploy production: <versione>` da sola. Un sì a un'altra azione non vale, e una `action` copre un solo avvio: un nuovo tentativo dopo un rilascio fallito vuole un'altra `APR`. Un rischio di sicurezza accettato vuole una `action` con la riga `accept risk: M-nn <impronta>` da sola. Per superare il budget serve una `action` con la riga `budget run: <token totali ammessi>` da sola. Una `approval` chiude solo la sua fase: non usarla per altre decisioni. In produzione vale solo la risposta `approve`.
+- **Azione in produzione**: vuole l'`APR` `approval` della fase `rilascio` oppure una `action`, in tutti e due i casi con la riga `deploy production: <versione> [<ambiente>] sha256:<impronta>` da sola, copiata da `approval_line` di `release-checklist.py`. Un sì a un'altra azione, o agli stessi numeri di versione con altri file, non vale, e un sì copre un solo avvio: un nuovo tentativo dopo un rilascio fallito vuole un'altra `APR`. Un rischio di sicurezza accettato vuole una `action` con la riga `accept risk: M-nn <impronta>` da sola. Per superare il budget serve una `action` con la riga `budget run: <token totali ammessi>` da sola. Una `approval` chiude solo la sua fase: non usarla per altre decisioni. In produzione vale solo la risposta `approve`.
 - **`OversightMonitor` ferma il flusso** (`halt_codes`, `FLOW_HALTED`): non avviare altro e segui il comando `resume`, sezione "Flusso fermo".
 - **L'utente chiede una pull request** in `fix`, `feature` o `new-project`: a fase chiusa avvia `PRGitOps` (`Wnn-consegna`, tipo `summarize`).
 - **Conflitto di merge**: avvia `GitBranchConflict` (`Wnn-merge`, tipo `integration`); chi ha scritto il codice in conflitto lavora di nuovo solo dopo.
@@ -181,7 +190,7 @@ Usa il messaggio preparato da `ProjectReporter`, mai un riassunto a memoria. Una
 
 ## Agenti non installati
 
-Un agente è "non installato" quando la pagina del flusso in `references/flows/` lo marca "(non nel nucleo)" (per esempio `TechnicalWriter`, `CIPipelineEngineer`, `SupplyChainSecurity`). Quando il flusso lo richiede:
+Un agente è "non installato" quando la pagina del flusso in `references/flows/` lo marca "(non nel nucleo)" (per esempio `OnPremInfrastructure`). Quando il flusso lo richiede:
 
 1. dichiaralo all'utente in una riga;
 2. salta il passo (non metterlo in coda, non sostituirlo con un altro agente);

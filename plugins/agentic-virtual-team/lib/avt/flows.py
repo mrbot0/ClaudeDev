@@ -233,6 +233,8 @@ _load_project_or_empty = load_project_or_empty
 def resolve(root: Path, flow: str, facts: dict[str, str]) -> dict:
     """Fasi e passi del flusso con le condizioni `when` valutate."""
     profiles = load_profiles(root)
+    if flow not in profiles:  # un `profiles.yaml` copiato prima che il flusso esistesse
+        profiles = _parse_profiles(TEMPLATES_DIR / "profiles.yaml")
     if flow not in profiles:
         raise AvtError("FLOW_UNKNOWN", f"Flusso non disponibile nel nucleo: {flow}", status="fail")
     project = load_project_or_empty(root)
