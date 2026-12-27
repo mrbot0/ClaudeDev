@@ -36,6 +36,14 @@
 - **P12 — Incidenti, supporto, documentazione.** `timeline.py` unisce log con date riconosciute e dichiara le righe senza data; `postmortem-check.py` pretende sezioni, azioni con responsabile e data. `dedupe.py` e `triage-rules.py` propongono, non chiudono. `docs-lint.py` controlla i collegamenti interni e avvia `markdownlint` se c'è; i collegamenti esterni non si aprono e si dichiarano. `doc-coverage.py` confronta requisiti con `Interfaccia: UI` e pagine che li citano.
 - **P13 — Collegamento.** Nuovo flusso `references/flows/release.md`, fase `rilascio` di `new-project`, righe degli ID di lavoro, profilo `release` in `profiles.yaml`. Dove serviva un agente assente come esempio si passa ad agenti ancora mancanti. `OnPremInfrastructure` resta mancante (2F): con `stack.cloud: none` il flusso lo dichiara.
 
+**Precisazioni emerse nelle revisioni** (valgono al posto del testo sopra dove differiscono):
+- **P2**: `release-record.py start` è l'unico cancello: ripete la checklist sotto lock e vuole `--artifact` (ripetibile). La riga da approvare è `deploy production: <versione> [<ambiente>] sha256:<impronta>`, preparata da `release-checklist.py`, e serve anche nell'`approval` di fase. Un sì vale un solo avvio e per quei byte.
+- **P3**: nel dubbio un ambiente è di produzione; l'elenco dei nomi che non lo sono è chiuso e l'utente può aggiungerne in `release.non_production`. Le prove si fanno solo in `staging`.
+- **P7**: `secret-refs.py` non indovina quali lavori vanno in produzione: li legge da `checks.pipelines`, confermato dall'utente. La prova a secco ammette solo `act -n` e `glab ci lint`: `gitlab-ci-local` è escluso perché valuta parti del file come codice.
+- **P9**: `validate` non legge lo stato e non chiede l'approvazione; si aggiunge l'avviso `BACKEND_NOT_COMPARED`.
+- **P12**: `SupportTriage` propone i doppioni, non li unisce.
+- Moduli in più: `mdpage.py`, `redact.py`, `yamldocs.py`, `plainsecrets.py`.
+
 ## Review Focus
 
 1. Un sì dato a una versione, a staging o a un'altra azione che apre la produzione.

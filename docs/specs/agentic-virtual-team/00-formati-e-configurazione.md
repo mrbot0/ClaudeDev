@@ -88,6 +88,10 @@ I contatori stanno in `stato/ids.json` (progetto) e in `config/ids.json` della m
 │   │   ├── in-lavorazione.json        # chi lavora su cosa (sezione 6.4)
 │   │   ├── modelli/                   # MSEL-nnnn.json (sezione 15.5)
 │   │   ├── locks/                     # prenotazioni dei file (sezione 6.3)
+│   │   ├── rilascio/<esito>/          # <32 cifre dell'impronta>.json: esiti per artefatto (sbom, sbom-scan, signature, smoke, rollback)
+│   │   ├── rilasci.jsonl              # registro dei rilasci (solo release-record.py)
+│   │   ├── terraform/                 # piani salvati: non versionati
+│   │   ├── incidenti/, supporto/      # appunti di lavoro su incidenti e segnalazioni
 │   │   └── wave/                      # registri, report, pacchetti di revisione, esiti degli strumenti (sezione 5)
 │   ├── bacheca/                       # BRD-nnnn.md (solo aggiunta)
 │   ├── rilievi/                       # FND-nnnn.md
@@ -99,6 +103,9 @@ I contatori stanno in `stato/ids.json` (progetto) e in `config/ids.json` della m
 │   └── mail/                          # archivi di posta analizzati (sezione 16): non versionati, ogni archivio ha un .gitignore con `*`
 ├── docs/
 │   ├── waves/                         # 00-indice.md, wave-NN-<nome>.md
+│   ├── runbook/, postmortem/          # IncidentResponse
+│   ├── supporto/                      # SupportTriage
+│   ├── utente/                        # TechnicalWriter
 │   └── riepilogo-progetto.md          # mantenuto da DecisionScribe
 └── ...
 
@@ -430,7 +437,9 @@ notes: null
 
 Servono almeno 2 opzioni con `id` univoco, `label` e `consequences`; `recommendation` è uno degli `id`. Un messaggio di approvazione contiene sempre l'opzione di rifiuto con `id: reject`.
 
-`action` è il sì a una sola azione chiesta da un agente (scansione completa, aggiornamento major): ha le stesse regole di `approval`, ma il gate di fase non la conta. La accettano solo i controlli che confrontano la domanda con l'azione esatta: `zap-run.py`, `deps-update.py`, `approval.py check`, `flow-halt.py clear`, `threat-coverage.py` e l'audit di supervisione. Una `approval` chiude soltanto la sua fase: budget, rischi accettati, ripresa di un flusso fermo e scansioni vogliono una `action`. `adr.py activate` vuole una `approval`.
+`action` è il sì a una sola azione chiesta da un agente (scansione completa, aggiornamento major): ha le stesse regole di `approval`, ma il gate di fase non la conta. La accettano solo i controlli che confrontano la domanda con l'azione esatta: `zap-run.py`, `deps-update.py`, `approval.py check`, `flow-halt.py clear`, `threat-coverage.py`, `terraform-run.py plan`, `drift.py`, `release-record.py start`, `rollback-plan-check.py` e l'audit di supervisione. Una `approval` chiude soltanto la sua fase: budget, rischi accettati, ripresa di un flusso fermo e scansioni vogliono una `action`. `adr.py activate` vuole una `approval`.
+
+**Rilascio in produzione.** Vale un'`action`, oppure l'`approval` della fase `rilascio`, con la riga `deploy production: <versione> [<ambiente>] sha256:<impronta>` da sola nella domanda. La riga la prepara `release-checklist.py` (`approval_line`) e non si compone a mano. L'ambiente compare solo se le produzioni sono più d'una. L'impronta è lo sha256 dell'artefatto; con più artefatti è lo sha256 delle loro impronte distinte, ordinate e unite da un a capo. Il sì vale per un solo avvio: `release-record.py start` lo segna nel campo `used` dell'`APR`.
 
 ### 3.11 Rischio (`RSK`)
 
@@ -534,7 +543,7 @@ Requisito non funzionale:
 ```markdown
 ### NFR-0004 — Tempo di risposta dell'elenco ordini
 - **Categoria:** prestazioni     <!-- prestazioni | sicurezza | disponibilità | usabilità | accessibilità | privacy | manutenibilità | portabilità | conformità -->
-- **Misura:** 95° percentile ≤ 300 ms con 50 utenti contemporanei
+- **Misura:** 95° percentile del tempo di risposta ≤ 300 ms con 50 utenti contemporanei
 - **Come si verifica:** test di carico k6 in staging
 - **Stato:** approvato
 ```
@@ -1161,11 +1170,11 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `AUDIT_MISSING` | avviso | la fase o la wave non ha un controllo di supervisione successivo all'ultimo lavoro; si segnala solo se il gate non ha errori | `phase-gate.py` |
 | `RULE_NOT_EVALUATED` | avviso | regola di 01 §5 non valutata per dati mancanti, con il motivo | `oversight-audit.py`, `anomaly-check.py` |
 | `VIOLATION_ACCEPTED` | nota | violazione già accettata dall'utente con l'`APR` citata | `oversight-audit.py` |
-| `VERSION_NOT_VERIFIED` | nota | rilascio in produzione approvato, ma nessun registro dice quale versione è partita | `oversight-audit.py` |
+| `VERSION_NOT_VERIFIED` | nota | rilascio in produzione approvato con una domanda che non dice versione e impronta, o senza registro | `oversight-audit.py` |
 | `HALT_REMOVED` | rilievo | fermo tolto senza la risposta dell'utente | `oversight-audit.py` |
 | `HALT_LOG_CORRUPT` | avviso | registro dei fermi illeggibile; l'audit lo riporta come `RULE_NOT_EVALUATED` | `flow-halt.py` |
 | `NOT_HALTED` | `fail` | il flusso non è fermo | `flow-halt.py` |
-| `APPROVAL_STALE` | `fail` | risposta precedente al fermo o già usata | `flow-halt.py` |
+| `APPROVAL_STALE` | `fail` | risposta precedente al fermo, già usata, annullata da una richiesta successiva o di un altro flusso | `flow-halt.py`, `rollback-plan-check.py`; nel messaggio di `PROD_APPROVAL_MISSING` |
 | `FACT_CONFLICT` | `fail` | fatto già registrato con un altro valore, o che toglierebbe un'approvazione | `flow-profile.py fact` |
 | `FLOW_OPEN` | `fail` | l'esecuzione corrente non è chiusa: lavori attivi (sempre), oppure coda, approvazioni di fase respinte o senza risposta, stato illeggibile (serve `--restart "<motivo>"`) | `flow-profile.py <flusso> --record` |
 | `FLOW_RESTARTED` | avviso; nell'audit regola importante | un'esecuzione abbandonata con `--restart` aveva ancora qualcosa di aperto | `flow-profile.py <flusso> --record`, `oversight-audit.py` |
@@ -1219,6 +1228,123 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `TAGS_MISSING` | rilievo | mancano le etichette comuni | `iac-structure-check.py` |
 | `SECRET_LITERAL` | rilievo | segreto scritto nel file | `iac-structure-check.py` |
 | `IAC_NOT_EVALUATED` | avviso, `not_run` | valore o file che lo script non sa giudicare | `iac-structure-check.py` |
+
+**Rilascio: gate e registro**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `SBOM_MISSING` | `fail` | nessun elenco dei componenti valido per questo artefatto e versione | `release-checklist.py`, `release-record.py`, `sbom-scan.py` |
+| `SBOM_SCAN_MISSING` | `fail` | la ricerca delle vulnerabilità non è stata eseguita su questo artefatto | `release-checklist.py`, `release-record.py` |
+| `SBOM_SCAN_FAILED` | `fail` | l'ultima ricerca delle vulnerabilità non è `pass`: anche un `not_run` tiene chiuso il gate | `release-checklist.py`, `release-record.py` |
+| `SIGNATURE_INVALID` | `fail` | firma assente, non valida o di un'altra identità | `signature.py`, `release-checklist.py`, `release-record.py` |
+| `SMOKE_FAILED` | `fail` | controllo di salute in staging assente o non superato | `release-checklist.py`, `release-record.py` |
+| `ROLLBACK_PLAN_MISSING` | `fail` | piano di ritorno indietro assente | `rollback-plan-check.py`, `release-checklist.py` |
+| `ROLLBACK_PLAN_INCOMPLETE` | `fail` | piano senza una sezione, un comando o un dato obbligatorio | `rollback-plan-check.py` |
+| `ROLLBACK_NOT_TESTED` | `fail` | manca l'esito `rollback` per questi artefatti | `release-checklist.py` |
+| `ROLLBACK_NOT_TESTED_IN_STAGING` | `fail` | il piano non riporta una prova in staging valida per questi artefatti | `rollback-plan-check.py` |
+| `BACKUP_NOT_VERIFIED` | `fail` | migrazione irreversibile senza una prova di ripristino riuscita | `rollback-plan-check.py` |
+| `MIGRATION_APPROVAL_MISSING` | `fail` | migrazione irreversibile senza il suo sì, o con un sì non più valido | `rollback-plan-check.py`, `release-checklist.py` |
+| `VERSION_NOT_DEPLOYED` | `fail` | versione non rilasciata bene in staging con gli stessi artefatti | `release-checklist.py`, `health-check.py` |
+| `PROD_APPROVAL_MISSING` | `fail` | manca un sì valido per questi artefatti; il messaggio dice perché | `release-checklist.py`, `release-record.py` |
+| `RELEASE_OPEN` | `fail` | un altro rilascio sullo stesso indirizzo non è concluso | `release-checklist.py`, `release-record.py` |
+| `RELEASE_NOT_OPEN` | `fail`; `not_run` in `canary-analysis.py` | nessun rilascio in corso a cui riferirsi | `release-record.py`, `canary-analysis.py` |
+| `RELEASE_NOT_FINISHED` | nota | rilascio in produzione mai concluso nel registro | `oversight-audit.py` |
+| `STATE_WRITE_FAILED` | `error` | lo stato non si è potuto scrivere: niente è stato registrato | `release-record.py` |
+
+**Rilascio: salute e canary**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `UNHEALTHY` | `fail` | un percorso di salute non dà la risposta dichiarata | `health-check.py` |
+| `ENDPOINTS_NOT_DECLARED` | `not_run` | nessun percorso di salute dichiarato | `health-check.py` |
+| `ERROR_RATE_EXCEEDED` | `fail` | errori oltre la soglia: si torna indietro | `canary-analysis.py` |
+| `LATENCY_EXCEEDED` | `fail` | latenza oltre la soglia: si torna indietro | `canary-analysis.py` |
+| `BASELINE_UNHEALTHY` | `not_run` | la versione di confronto è già in errore | `canary-analysis.py` |
+| `NOT_ENOUGH_DATA` | `not_run` | troppo poche richieste per giudicare | `canary-analysis.py`, `slo-calc.py`, `load-test.py` |
+| `WINDOWS_NOT_COMPARABLE` | `not_run` | finestre di misura diverse | `canary-analysis.py`, `slo-calc.py` |
+| `METRICS_INVALID` | `not_run` | misure mancanti o impossibili | `canary-analysis.py`, `slo-calc.py` |
+
+**Catena di fornitura**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `SBOM_FAILED` | `error` | lo strumento non ha prodotto un elenco leggibile | `sbom.py` |
+| `SBOM_EMPTY` | `not_run` | elenco senza componenti: non vuol dire "nessuna vulnerabilità" | `sbom.py`, `sbom-scan.py` |
+| `SBOM_MISMATCH` | `fail` | l'elenco è di un altro artefatto | `sbom-scan.py` |
+| `COMPONENT_NOT_CHECKED` | `not_run` | componenti che lo scanner non sa controllare (per esempio i pacchetti rpm) | `sbom-scan.py` |
+| `VULN_DB_UNAVAILABLE` | `not_run` | database delle vulnerabilità non disponibile | `sbom-scan.py` |
+
+**Pipeline e contenitori**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `LINT_ERROR` | `fail`; avviso per i consigli di helm | errore di forma | `pipeline-lint.py`, `manifest-lint.py`, `docs-lint.py` |
+| `PLAINTEXT_SECRET` | `fail` | segreto scritto nel file | `secret-refs.py`, `k8s-policy.py` |
+| `UNKNOWN_SECRET_REF` | `fail` | segreto usato e non elencato nella documentazione | `secret-refs.py` |
+| `PROD_WITHOUT_APPROVAL_GATE` | `fail` | lavoro di produzione senza approvazione manuale | `secret-refs.py` |
+| `JOB_NOT_CLASSIFIED` | avviso, `not_run` | lavoro assente da `checks.pipelines` | `secret-refs.py` |
+| `JOB_MISCLASSIFIED` | `fail` | lavoro in `other` con un ambiente di produzione | `secret-refs.py` |
+| `APPROVAL_NOT_VERIFIABLE` | avviso, `not_run` | l'approvazione può esserci, ma il file non la prova | `secret-refs.py` |
+| `PIPELINE_NOT_EVALUATED` | avviso, `not_run` | parte della pipeline che lo script non sa giudicare | `pipeline-lint.py`, `secret-refs.py` |
+| `DRYRUN_FAILED` | `fail` | la prova a secco non è riuscita | `pipeline-dryrun.py` |
+| `DRYRUN_UNAVAILABLE` | `not_run` | nessuna prova a secco dichiarata, o in una forma non ammessa | `pipeline-dryrun.py` |
+| `RUNS_AS_ROOT` | `fail` | contenitore che può girare come root | `k8s-policy.py` |
+| `NO_RESOURCE_LIMITS` | `fail` | mancano le richieste di risorse o il limite di memoria | `k8s-policy.py` |
+| `NO_PROBES` | `fail` | mancano i controlli di salute | `k8s-policy.py` |
+| `PRIVILEGED` | `fail` | privilegi o accesso al nodo | `k8s-policy.py` |
+| `LATEST_TAG` | `fail` | immagine senza una versione fissa | `k8s-policy.py` |
+| `MANIFEST_NOT_EVALUATED` | avviso, `not_run` | risorsa o valore che lo script non sa giudicare | `k8s-policy.py`, `manifest-lint.py` |
+
+**Infrastruttura e costi**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `VALIDATE_ERROR` | `fail` | configurazione Terraform non valida | `terraform-run.py` |
+| `PLAN_DESTROYS_RESOURCES` | avviso | il piano distrugge o sostituisce una risorsa: uno per risorsa | `terraform-run.py` |
+| `PLAN_NOT_READ` | `not_run` | piano non letto per intero | `terraform-run.py` |
+| `PLAN_NEEDS_APPROVAL` | `fail` | ambiente di produzione, o che può esserlo, senza approvazione | `terraform-run.py`, `drift.py` |
+| `PROVIDER_UNAVAILABLE` | `not_run` | provider o moduli non scaricati | `terraform-run.py`, `drift.py` |
+| `BACKEND_NOT_COMPARED` | avviso | non si può confrontare lo stato con quello di produzione | `terraform-run.py`, `drift.py` |
+| `DRIFT_DETECTED` | `fail` | le risorse vere sono diverse dal codice | `drift.py` |
+| `STATE_EMPTY` | `not_run` | stato senza risorse | `drift.py` |
+| `COST_INCREASE` | `fail` | aumento oltre `finops.alert_increase_percent` | `cost-diff.py` |
+| `COST_NOT_COMPARABLE` | avviso, `not_run` | stime con risorse senza prezzo, valute o cartelle diverse | `cost-diff.py` |
+
+**Affidabilità**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `ERROR_BUDGET_EXHAUSTED` | `fail` | margine di errore finito | `slo-calc.py` |
+| `RULE_INVALID` | `fail` | regola di allarme non valida | `alert-rules.py` |
+| `RUNBOOK_MISSING` | `fail` | allarme senza runbook | `alert-rules.py` |
+| `RUNBOOK_NOT_VERIFIED` | avviso | runbook a un indirizzo esterno, non aperto | `alert-rules.py` |
+| `NFR_NOT_MET` | `fail` | misura oltre il limite del requisito | `load-test.py` |
+| `NFR_NOT_COMPARABLE` | `not_run` | la `Misura` non è nella forma confrontabile (03 §4.2) | `load-test.py` |
+| `RESTORE_FAILED` | `fail` | ripristino o verifica non riusciti | `restore-drill.py` |
+
+**Incidenti, assistenza, documentazione**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `TIMEZONE_MISSING` | avviso, `not_run`; `fail` nel postmortem | ora senza fuso | `timeline.py`, `postmortem-check.py` |
+| `LOG_WITHOUT_DATES` | avviso, `not_run` | file senza date riconosciute | `timeline.py` |
+| `LINES_WITHOUT_DATE` | avviso | righe senza data, attribuite all'evento prima | `timeline.py` |
+| `DATE_UNCLEAR` | avviso, `not_run` | data ambigua (giorno e mese scambiabili) | `timeline.py` |
+| `NO_EVENTS` | avviso, `not_run` | nessun evento nella finestra | `timeline.py` |
+| `SECTION_MISSING` | `fail` | sezione assente o vuota (codice comune) | `postmortem-check.py` |
+| `ACTION_WITHOUT_OWNER` | `fail` | azione senza responsabile | `postmortem-check.py` |
+| `ACTION_WITHOUT_DATE` | `fail` | azione senza scadenza | `postmortem-check.py` |
+| `ACTION_DATE_PAST` | `fail` | azione aperta con la scadenza già passata | `postmortem-check.py` |
+| `TIMELINE_ORDER` | `fail` | cronologia non in ordine | `postmortem-check.py` |
+| `SECRET_SUSPECT` | avviso | testo che somiglia a un segreto | `postmortem-check.py` |
+| `NEAR_DUPLICATE` | avviso | segnalazioni forse doppie: decide una persona | `dedupe.py` |
+| `REPORT_TOO_SHORT` | avviso, `not_run` | testo troppo breve per confrontarlo | `dedupe.py` |
+| `TRIAGE_UNDECIDED` | avviso, `not_run` | nessuna regola, o più d'una, decide | `triage-rules.py` |
+| `BROKEN_LINK` | `fail` | collegamento verso un file o un titolo che non esiste | `docs-lint.py` |
+| `ANCHOR_NOT_CHECKED` | avviso, `not_run` | ancora in un file che non si sa leggere | `docs-lint.py` |
+| `ANCHOR_CASE` | avviso | ancora con maiuscole diverse dal titolo | `docs-lint.py` |
+| `EXTERNAL_LINKS_NOT_CHECKED` | avviso | indirizzi esterni non aperti | `docs-lint.py` |
+| `FEATURE_UNDOCUMENTED` | `fail` | requisito visibile all'utente senza una pagina | `doc-coverage.py` |
 
 **Posta**
 
@@ -1318,6 +1444,16 @@ architecture:                        # facoltativo: strati, dall'alto al basso
     - {name: api, globs: ["src/api/**"]}
     - {name: servizi, globs: ["src/servizi/**"]}
     - {name: dati, globs: ["src/dati/**"]}
+  terraform: {staging: infra/ambienti/staging, production: infra/ambienti/produzione}   # facoltativo: cartella per ambiente
+  restore:                                           # facoltativo: prova di ripristino in staging
+    command: [scripts/ripristina.sh]
+    verify: [scripts/verifica.sh]
+  pipelines:                                         # facoltativo: classificazione confermata dall'utente
+    ".github/workflows/rilascio.yml": {production: [deploy-prod], other: [test, build]}
+  pipeline_dryrun: {gitlab: [glab, ci, lint, "{file}"]}                                 # facoltativo: solo forme note
+  kubeconform: {schemas: strumenti/schemi-k8s, version: "1.31.0"}                       # facoltativo; o network: true
+release:                             # facoltativo
+  non_production: [demo]             # ambienti che l'utente dichiara non di produzione
 environment:                         # facoltativo: versioni attese da env-doctor.py
   versions: {python: "3.12", node: 22}
 environments:
@@ -1369,6 +1505,11 @@ user_approvals:                      # punti [A] (protetti: si possono solo aggi
 - `tools.zap-baseline` e `tools.zap-full` devono finire con `zap-baseline.py` e `zap-full-scan.py`: un'opzione in coda cambierebbe il bersaglio (`CONFIG_INVALID`). `zap-full` non è uno strumento di `level4`: lo usa solo `zap-run.py --mode full`, con approvazione e un tempo massimo di 4 ore.
 - `environment.versions` associa uno strumento alla versione attesa, testo o intero. Un decimale è rifiutato, perché YAML legge `3.10` come 3.1: si scrive `"3.10"`.
 - Un livello senza strumenti dà `not_run` con `NO_CHECKS_CONFIGURED`.
+
+- `terraform` associa a ogni ambiente la sua cartella; due ambienti con la stessa cartella o lo stesso stato danno `CONFIG_INVALID`.
+- `restore` ha due liste di argomenti: il ripristino e la verifica. Ricevono il backup in `AVT_BACKUP`.
+- `pipelines` elenca i lavori di ogni file: un lavoro in nessuna lista è `JOB_NOT_CLASSIFIED`. Un `pass` vale quanto la classificazione, che conferma l'utente.
+- `release.non_production`: nel dubbio un ambiente è di produzione. Non lo sono solo i nomi noti (`dev`, `test`, `qa`, `staging`, `preprod`, `local` e simili) e quelli elencati qui dall'utente; lo è comunque chi ha lo stesso indirizzo di una produzione. L'ambiente delle prove di rilascio si chiama `staging`.
 
 **Bersaglio del livello 4 (`--target`)**: è il nome di una voce di `environments`. È rifiutato con `TARGET_NOT_ALLOWED` se:
 - si chiama `production` o ha lo stesso host e la stessa porta della produzione (80 e 443 valgono come una sola; gli indirizzi locali valgono come un solo host; un IPv6 che contiene un IPv4 vale come quell'IPv4), oppure l'indirizzo della produzione non è leggibile;
@@ -1455,15 +1596,16 @@ flows:
       - id: rilascio
         lead: DeliveryLead
         steps:
-          - [InfrastructureProvisioning]
-          - [ContainerOrchestration]
+          - parallel: [InfrastructureProvisioning, ContainerOrchestration]
+            optional: true
           - [SupplyChainSecurity]
+          - [DeploymentOrchestrator]                     # staging; la produzione è il task rilascio-produzione
           - [DynamicSecurityTesting]
-          - [DeploymentOrchestrator]
           - parallel: [PlaywrightTest]
             when: "smoke_tests_requested"
           - [ObservabilitySRE]
-          - [CloudCostFinOps]
+          - parallel: [CloudCostFinOps]
+            when: "stack.cloud != none"
           - [DecisionScribe]
         gate: approval                                   # prima della produzione
   # feature, fix, port, release, review, browser, business, studio, ingest-docs: stessa struttura (vedi 7.2-7.10 del documento principale)
@@ -1495,7 +1637,7 @@ flows:
 
 `recorded` è l'inizio dell'esecuzione corrente: `phase-gate.py` conta solo i lavori chiusi e le approvazioni da quel momento in poi. Un passo è chiuso se in `done` (sezione 8) c'è l'agente con esito `DONE` o `DONE_WITH_CONCERNS` e compito uguale alla fase (o della wave, con `--wave`), oppure se un ruling attivo lo salta. I passi `optional`, `runtime` o decisi dal piano non sono richiesti.
 
-**Profili del nucleo**: `new-project`, `feature`, `fix`, `review`, `ingest-docs`; un altro nome dà `FLOW_UNKNOWN` finché il suo profilo non è installato.
+**Profili installati**: `new-project`, `feature`, `fix`, `review`, `release`, `ingest-docs`; un altro nome dà `FLOW_UNKNOWN`. Un flusso che manca nel `profiles.yaml` del progetto si legge dal modello del plugin.
 
 **Agenti non installati**: un agente presente nel profilo ma non installato si dichiara all'utente e si salta con un ruling il cui `subject` è `salto:<fase>:<Agente>`. Non si sostituisce con un altro agente in silenzio.
 

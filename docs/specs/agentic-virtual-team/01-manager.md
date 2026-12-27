@@ -16,7 +16,7 @@ Agenti di questo file: `EngineeringManager`, `ProductLead`, `ArchitectureLead`, 
 4. **Decidere senza bloccare.** Conflitti e ambiguità si risolvono con un *ruling* registrato (`RUL`). Ci si ferma a chiedere all'utente solo in quattro casi: azione irreversibile, questione di sicurezza, effetto fuori dal progetto (rilascio, pubblicazione, invio), oppure nessuna strada percorribile senza indovinare.
 5. **Tutto lo stato su file.** Nulla di importante vive solo nella conversazione: piano, coda, approvazioni, registri e decisioni sono in `.team-memory/`. Una sessione interrotta riprende da lì.
 
-Non ancora disponibili nel nucleo: `DeliveryLead` (2.6), `PortingLead` (2.7) e le skill `release-gate` (3.11) e `porting-plan` (3.12). Le loro schede fissano il comportamento atteso; fino ad allora valgono le regole della sezione 4.6.
+Non ancora disponibili: `PortingLead` (2.7) e la skill `porting-plan` (3.12). Le loro schede fissano il comportamento atteso; fino ad allora valgono le regole della sezione 4.6.
 
 ---
 
@@ -28,7 +28,7 @@ Non ancora disponibili nel nucleo: `DeliveryLead` (2.6), `PortingLead` (2.7) e l
 |---|---|
 | **Gruppo / responsabile** | Manager / riporta all'utente |
 | **Scopo** | Unico punto di contatto con l'utente e unico che avvia agenti: trasforma una richiesta in un flusso, lo porta avanti fase per fase e chiude ogni fase con le approvazioni previste. |
-| **Quando si attiva** | Sempre, come sessione principale, per i comandi `new-project`, `feature`, `fix`, `review`, `ingest-docs`, `status`, `resume` e, quando saranno disponibili, `port`, `release`, `business`, `calibrate`. Non interviene nel comando `browser` (l'operatore lavora da solo). |
+| **Quando si attiva** | Sempre, come sessione principale, per i comandi `new-project`, `feature`, `fix`, `review`, `release`, `ingest-docs`, `status`, `resume` e, quando saranno disponibili, `port`, `business`, `calibrate`. Non interviene nel comando `browser` (l'operatore lavora da solo). |
 | **Input** | Richiesta dell'utente; `config/project.yaml`, `profiles.yaml`, `routing.yaml`, `models.yaml`; stato in `stato/`; riepilogo del progetto; approvazioni registrate. |
 | **Output** | Flusso scelto e registrato; avvii e chiusure di fase; approvazioni e notifiche presentate all'utente; ruling sui conflitti tra aree; stato aggiornato. |
 | **Skill** | Precaricate (quando gira come agente) o caricate dal comando: `team-protocol`, `orchestrate-flow`, `team-scheduler`. Su richiesta: `rulings`, `user-checkpoint`. |
@@ -285,8 +285,6 @@ skills:
 
 ### 2.6 `DeliveryLead`
 
-Non ancora disponibile nel nucleo.
-
 | Voce | Contenuto |
 |---|---|
 | **Gruppo / responsabile** | Manager / `EngineeringManager` |
@@ -445,7 +443,7 @@ Sezioni del `SKILL.md`:
 5. **Presentare all'utente** — usare il messaggio di `ProjectReporter`, mai riassumere a memoria.
 6. **Ripresa** — come riprendere con `resume`.
 
-Riferimenti: `references/flows/new-project.md`, `feature.md`, `fix.md`, `port.md`, `release.md`, `review.md`, `ingest-docs.md`, `business.md` (una pagina per flusso, generata dal profilo). Nel nucleo esistono `new-project`, `feature`, `fix`, `review` e `ingest-docs`; gli altri flussi danno `FLOW_UNKNOWN`.
+Riferimenti: `references/flows/new-project.md`, `feature.md`, `fix.md`, `port.md`, `release.md`, `review.md`, `ingest-docs.md`, `business.md` (una pagina per flusso, generata dal profilo). Esistono `new-project`, `feature`, `fix`, `review`, `release` e `ingest-docs`; gli altri flussi danno `FLOW_UNKNOWN`.
 
 Script:
 | Script | Comando | Uscita (`details` / campi extra) | Codici `details[].code` |
@@ -545,10 +543,10 @@ Script `validate-assignment.py`:
 | Responsabile | Gruppi | In più |
 |---|---|---|
 | `ProductLead` | Prodotto, Business | — |
-| `ArchitectureLead` | Architettura | `CloudPlatformEngineer` |
-| `DevelopmentLead` | Sviluppo, Specialisti | — |
-| `QualityLead` | Qualità | `TechnicalWriter` |
-| `DeliveryLead` | Rilascio | `PlaywrightTest`, `OnPremInfrastructure` |
+| `ArchitectureLead` | Architettura | `CloudPlatformEngineer`, `CloudCostFinOps` |
+| `DevelopmentLead` | Sviluppo, Specialisti | `CIPipelineEngineer`, `ContainerOrchestration`, `InfrastructureProvisioning` |
+| `QualityLead` | Qualità | `TechnicalWriter`, `SupplyChainSecurity` |
+| `DeliveryLead` | Rilascio | `PlaywrightTest`, `DynamicSecurityTesting`, `OnPremInfrastructure` |
 | `PortingLead` | Porting | — |
 
 Tutti possono assegnare anche gli agenti di pool, Contesto, Browser e Studio. Nessun responsabile assegna un manager o `OversightMonitor`; l'`EngineeringManager` può assegnare ogni agente tranne `OversightMonitor`.
@@ -655,12 +653,19 @@ La wave si chiude solo se:
 
 ### 3.11 `release-gate`
 
-Non ancora disponibile nel nucleo.
-
-Script `release-checklist.py`:
 | Comando | Argomenti | Codici |
 |---|---|---|
-| `check` | `--env staging/production` | `SBOM_MISSING`, `SIGNATURE_INVALID`, `SMOKE_FAILED`, `ROLLBACK_PLAN_MISSING`, `ROLLBACK_NOT_TESTED`, `PROD_APPROVAL_MISSING` |
+| `release-checklist.py check` | `--env E --version V --artifact A [--artifact B] [--approval APR]` | `SBOM_MISSING`, `SBOM_SCAN_MISSING`, `SBOM_SCAN_FAILED`, `SIGNATURE_INVALID`, `SMOKE_FAILED`, `ROLLBACK_PLAN_MISSING`, `ROLLBACK_NOT_TESTED`, `MIGRATION_APPROVAL_MISSING`, `VERSION_NOT_DEPLOYED`, `RELEASE_OPEN`, `PROD_APPROVAL_MISSING` |
+| `release-record.py start` | gli stessi | gli stessi: ripete la checklist sotto lock e registra solo se non manca nulla |
+| `release-record.py finish` | `--result ok/failed/rolled-back [--env E]` | `RELEASE_NOT_OPEN` |
+
+- **`start` è l'unico cancello**; `check` è l'anteprima. Nessuno script rilascia: lo fa la pipeline o il comando del progetto.
+- **Identità.** Un artefatto è il suo sha256. Gli esiti valgono per la versione e per quei byte; ricostruirlo li annulla, sì compreso.
+- **Approvazione.** La riga `deploy production: <versione> [<ambiente>] sha256:<impronta>` (file 00, 3.10) serve anche nell'`approval` di fase. Un sì vale un solo avvio, nel flusso in cui è stato dato.
+- **Ritorno indietro**: è già nel piano approvato e non vuole un altro sì. `finish --result rolled-back` vale anche dopo un rilascio chiuso `ok`, una volta, per l'ultimo dell'ambiente; rimettere quella versione vuole un sì nuovo. La prova in staging vale solo per gli stessi artefatti. Per il primo rilascio in assoluto la versione precedente è `nessuna`.
+- **Nessuna eccezione**: con un `fail` o un `not_run` il gate resta chiuso, anche in staging. L'utente può rilasciare fuori dal gate, sotto la propria responsabilità.
+- **Flusso**: senza un flusso registrato la produzione è rifiutata.
+- **Limite dichiarato**: esiti e registro sono file del progetto senza firma, e lo script non vede che cosa pubblica la pipeline.
 
 ### 3.12 `porting-plan`
 

@@ -407,6 +407,7 @@ Regole di `req-doc.py validate` (ogni problema è `fail`):
 - `SECTION_ORDER` si controlla solo se le sezioni obbligatorie ci sono tutte.
 - `ID_FORMAT`: un titolo che somiglia a un ID ma non è `REQ-nnnn` o `NFR-nnnn` con quattro cifre; un requisito con titolo diverso da `###`; un `REQ` fuori da `Requisiti funzionali` o un `NFR` fuori da `Requisiti non funzionali`. Un requisito scritto male si segnala, non si ignora.
 - `NFR_NOT_MEASURABLE`: `Misura` senza un numero seguito da un'unità (`%` o una parola).
+- **Misure da verificare con un test di carico.** `load-test.py` (file 08) le confronta da solo se stanno su una riga: che cosa si misura, poi il limite, poi gli utenti. Per esempio `95° percentile del tempo di risposta ≤ 300 ms con 50 utenti contemporanei`, `Tempo medio di risposta ≤ 200 ms con 50 utenti contemporanei`, `Richieste fallite ≤ 1 % con 50 utenti contemporanei`. Ogni altra forma resta valida come requisito, ma dà `NFR_NOT_COMPARABLE`.
 - A un requisito `rimosso` non si chiedono criteri, misura e verifica, ma il suo ID resta definito e deve essere unico.
 
 `req-id.py next` porta il contatore oltre l'ID più alto già scritto in `requisiti.md`, quindi un ID nuovo non collide con uno scritto a mano. Se quel documento non si legge dà `error` e non assegna nulla.

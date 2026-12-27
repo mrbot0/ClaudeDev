@@ -1075,26 +1075,26 @@ La definizione dettagliata delle **skill** di ogni agente (contenuto di ogni `SK
 
 ### 15.4 Stato della costruzione
 
-Agenti costruiti: **67 su 99**. "Costruito" vuol dire presente nel plugin con le sue skill; tutto il resto di questo documento è progetto.
+Agenti costruiti: **78 su 99**. "Costruito" vuol dire presente nel plugin con le sue skill; tutto il resto di questo documento è progetto.
 
 | Gruppo | Costruiti | Mancano |
 |---|---|---|
-| Manager | `EngineeringManager`, `ProductLead`, `ArchitectureLead`, `DevelopmentLead`, `QualityLead` | `DeliveryLead`, `PortingLead` |
+| Manager | `EngineeringManager`, `ProductLead`, `ArchitectureLead`, `DevelopmentLead`, `QualityLead`, `DeliveryLead` | `PortingLead` |
 | Contesto e conoscenza | `ContextKnowledge`, `DocumentIngestion`, `DocumentSynthesis`, `LessonsLearned`, `DecisionScribe`, `ProjectReporter`, `TeamEvaluator`, `MailArchiveAnalyst`, `KnowledgeCurator`, `RiskRegister` | — |
 | Prodotto e requisiti | `RequirementsElicitation`, `RequirementsQuality`, `UXDesign`, `Prototyping`, `FeatureResearch` | — |
 | Architettura | `ArchitectureModeling`, `APIDesign`, `DevilsAdvocate`, `DomainModeling`, `ThreatModeling`, `TechnologyAdvisor`, `IaCArchitect` | — |
 | Sviluppo | `WavePlanner`, `BackendEngineer`, `FrontendEngineer`, `APIEngineer`, `MobileEngineer`, `DataEngineer`, `IntegrationEngineer`, `SecurityEngineer`, `CloudPlatformEngineer`, `DependencyManager`, `DevEnvironment` | — |
 | Qualità | `PlaywrightTest`, `E2EQuality`, `AcceptanceTraceability`, `DynamicSecurityTesting`, `TestData` | — |
 | Revisori esistenti | tutti: 23, più `ContextKnowledge` contato sopra | — |
-| Rilascio e operazioni | — | tutti (10) |
+| Rilascio e operazioni | `CIPipelineEngineer`, `InfrastructureProvisioning`, `ContainerOrchestration`, `SupplyChainSecurity`, `DeploymentOrchestrator`, `ObservabilitySRE`, `IncidentResponse`, `CloudCostFinOps`, `SupportTriage`, `TechnicalWriter` | — |
 | Porting | — | tutti (4) |
 | Specialisti condizionali | — | tutti (8) |
 | Supervisione | `OversightMonitor` | — |
 | Browser, business, studio | — | tutti (2, 4, 2) |
 
-- **Comandi completi:** `new-project`, `feature`, `fix`, `review`, `ingest-docs`, `mail`, `status`, `resume`. **Segnaposto**, che rispondono solo che la funzione non c'è ancora: `port`, `release`, `studio`, `business`, `browser`, `calibrate`, `local-mode`.
+- **Comandi completi:** `new-project`, `feature`, `fix`, `review`, `release`, `ingest-docs`, `mail`, `status`, `resume`. **Segnaposto**, che rispondono solo che la funzione non c'è ancora: `port`, `studio`, `business`, `browser`, `calibrate`, `local-mode`.
 - **Script:** ci sono tutti quelli citati dalle skill del nucleo. Quelli degli agenti mancanti si costruiscono con il loro agente.
-- **Mai provati con lo strumento vero**, solo con programmi finti: `uv`, `poetry`, `cargo`, `go`, `osv-scanner`, `devcontainer`, `semgrep`, ZAP, `infracost`, `actionlint`, `hadolint`, `tflint` e `checkov`. `explain-read.py` non è mai stato provato su un piano di un PostgreSQL vero, né `ddl-compile.py --engine postgres` con un contenitore vero. Non provati nemmeno `.msg` e `.pst` reali, `conftest` e `terraform validate` con i provider. `registry-check.py` ed `eol-check.py` sono provati sui servizi veri.
+- **Mai provati con lo strumento vero**, solo con programmi finti: `uv`, `poetry`, `cargo`, `go`, `osv-scanner`, `devcontainer`, `semgrep`, ZAP, `infracost`, `actionlint`, `hadolint`, `tflint` e `checkov`. `explain-read.py` non è mai stato provato su un piano di un PostgreSQL vero, né `ddl-compile.py --engine postgres` con un contenitore vero. Non provati nemmeno `.msg` e `.pst` reali e `conftest`. Del gruppo 2D: `syft`, `cosign`, `promtool`, `k6`, `kubeconform`, `helm`, `act`, `glab`, `markdownlint-cli2`, gli screenshot con Playwright e i backend remoti di Terraform. `terraform` 1.9.8 è stato usato davvero, ma non con provider di un cloud. `registry-check.py` ed `eol-check.py` sono provati sui servizi veri.
 - **Consegna (`pr-gitops`)**: i comandi del capitolo 4 sono provati come scritti in un repository temporaneo, con un server git locale e un `gh` finto che registra argomenti e testo; le opzioni sono confrontate con `gh` 2.90. Mai provati contro GitHub vero, `glab` e `az`.
 - **Lavori rimandati sul nucleo:** costo di lettura degli scalari YAML molto lunghi; un solo lettore YAML protetto per tutti i moduli; prova di FIFO e collegamenti simbolici su Linux e macOS prima di una pubblicazione.
 
@@ -1117,7 +1117,7 @@ Punti che la specifica lasciava aperti, emersi durante la costruzione del nucleo
 | G11 | tipo di progetto e voci coperte dell'intake | chiusa | 02 §4.1 |
 | G12 | origine dei testi del pacchetto di contesto | chiusa | 00 §3.7, 02 §4.2 |
 | G13 | lunghezza dei messaggi e soglie dell'OCR | chiusa: costanti, non parametri | 00 §12.2 |
-| G14 | formati di posta e script degli agenti mancanti | posta e gruppo 2C fatti; gli altri script arrivano con i loro gruppi (punto 2 di 15.3) | 15.4 |
+| G14 | formati di posta e script degli agenti mancanti | posta, gruppo 2C e gruppo 2D fatti; gli altri script arrivano con i loro gruppi (punto 2 di 15.3) | 15.4 |
 | G15 | categorie dei requisiti non funzionali | chiusa | 03 §4.2 |
 | G16 | riconoscimento dei termini di dominio | chiusa | 00 §4, 03 §4.2 |
 | G17 | legame tra componenti e requisiti | chiusa | 04 §3.1 |
