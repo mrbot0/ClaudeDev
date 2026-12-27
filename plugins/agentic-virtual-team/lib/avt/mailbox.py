@@ -1038,7 +1038,7 @@ class _Batch:
         # anche le intestazioni intere: dividerle in indirizzi puo spezzare una frase
         heads = [_words(v) for key in ("from", "to", "cc") for v in fields[key][:MAX_RECIPIENTS]]
         suspect = safe_row(row, [*heads, *parts.hidden])
-        twin, original = self._duplicate(row)
+        twin, original = self._duplicate(row, bool(parts.nested))
         if twin:
             self.duplicates += 1
             self.shas.setdefault(sha, twin)
@@ -1049,8 +1049,8 @@ class _Batch:
             self._write(row, suspect)
             if original:
                 self.details.add(Detail(
-                    "DUPLICATE_DIFFERS", "warning", f"Stesso messaggio di {original} con testo o "
-                    "allegati diversi: tenuti entrambi", f"{row['id']} ({clip(row['source_file'])})"))
+                    "DUPLICATE_DIFFERS", "warning", f"Stesso messaggio di {original} con testo, "
+                    "allegati o inoltri diversi: tenuti entrambi", f"{row['id']} ({clip(row['source_file'])})"))
         own = twin or (None if outside else row["id"])
         if parts.nested and depth >= MAX_NESTED:
             self.skip(label, "FILE_SKIPPED", "messaggi inoltrati troppo annidati",
@@ -1094,15 +1094,20 @@ class _Batch:
             "fingerprint": hashlib.sha256(mark.encode("utf-8", "replace")).hexdigest()[:32],
             "merged_sha256": []}
 
-    def _duplicate(self, row: dict) -> tuple[str | None, str | None]:
+    def _duplicate(self, row: dict, forwards: bool) -> tuple[str | None, str | None]:
         """(ID del messaggio gia letto di cui `row` e una copia, ID di quello da cui differisce).
         E una copia solo se non aggiunge nulla: stesso testo, o nessuno, e nessun allegato in piu.
         Chi scrive un file nella cartella non puo cosi cambiare un messaggio gia letto; un altro
-        testo con lo stesso `Message-ID` resta una riga a parte, segnalata."""
+        testo con lo stesso `Message-ID` resta una riga a parte, segnalata. Vale anche per una copia
+        non identica con messaggi inoltrati: attribuirli all'originale direbbe che li ha mandati lui."""
         if row["sha256"] in self.shas:
             return self.shas[row["sha256"]], None
         if not row["message_id"]:
-            return self.prints.get(row["fingerprint"]), None
+            twin = self.prints.get(row["fingerprint"])
+            if twin and forwards:
+                _warn(row["parse_warnings"], "duplicate_differs")
+                return None, twin
+            return twin, None
         known = self.by_id.get(row["message_id"])
         if known is None:
             return None, None
@@ -1110,7 +1115,7 @@ class _Batch:
         same = [(mid, old) for address, subject, mid, old in known
                 if (address, subject) == (row["from"]["address"], row["subject_normalized"])]
         for mid, old in same:
-            if (text == old[0] or not size) and files <= old[2]:
+            if not forwards and (text == old[0] or not size) and files <= old[2]:
                 return mid, None
         _warn(row["parse_warnings"], "duplicate_differs" if same else "message_id_reused")
         return None, same[0][0] if same else None

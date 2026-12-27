@@ -26,7 +26,7 @@ _IS = r"(?:è|é|\be(?:['’`]|\b)|\bsarà|\bdiventa)"
 _VALUE_CHARS = r"[^\s,;:=()\[\]{}<>\"']"
 # il valore finisce allo spazio: la punteggiatura in mezzo ne fa parte, quella in coda no
 _TO_SPACE = r"(?:\S*[^\s,;:.()\"'])?"
-_STRONG = (rf"(?:{_QUOTED}|(?={_VALUE_CHARS}{{0,99}}\d)(?={_VALUE_CHARS}{{0,99}}[^\W\d_])"
+_STRONG = (rf"(?:{_QUOTED}|[\"']?(?={_VALUE_CHARS}{{0,99}}\d)(?={_VALUE_CHARS}{{0,99}}[^\W\d_])"
            rf"{_VALUE_CHARS}{{6}}{_TO_SPACE}"
            r"|\d{4,}(?![\w/.-]))")
 _PASSWORD_E = re.compile(
@@ -34,7 +34,7 @@ _PASSWORD_E = re.compile(
     rf"(?:{_IS}[ \t]{{0,3}}:?|:)[ \t]{{0,3}}){_STRONG}")
 _PASSWORD_E_COLON = re.compile(rf"(?i)({_ITALIAN}[ \t]{{0,3}}(?:{_IS}[ \t]{{0,3}})?:[ \t]{{0,3}})(?:{_QUOTED}|\S+)")
 _PASSWORD_SPACE = re.compile(
-    rf"((?i:{_ITALIAN})[ \t]{{1,3}})(?![\"'=:])(?:(?=[^\s/(]{{0,99}}[a-z])(?=[^\s/(]{{0,99}}[A-Z])(?=[^\s/(]{{0,99}}\d)"
+    rf"((?i:{_ITALIAN})[ \t]{{1,3}})(?![=:])[\"']?(?:(?=[^\s/(]{{0,99}}[a-z])(?=[^\s/(]{{0,99}}[A-Z])(?=[^\s/(]{{0,99}}\d)"
     r"[^\s/().,;:]{8}|(?=[^\s/(]{0,99}[A-Za-z])(?=[^\s/(]{0,99}\d)(?=[^\s/(]{0,99}[!$%&*#@])"
     r"[^\s/(),;:]{6})" + _TO_SPACE)
 _PIN = re.compile(r"(?i)(\bpin[ \t]{0,3}(?:[:=]|è|e['’`])[ \t]{0,3})\d{4,8}(?!\w)")

@@ -852,3 +852,20 @@ def test_suspect_separators_are_saved(project_root):
         ingest(project_root)
         index = project_root / ".team-memory/mail/posta/archivio.json"
         assert json.loads(index.read_text("utf-8"))["suspect_separators"] == [{"file": "a.mbox", "count": 1}]
+
+
+@pytest.mark.parametrize("mid", ["a1@example.test", ""])
+def test_copy_cannot_attach_a_forward_to_the_first_message(project_root, mid):
+    """Una copia uguale fuori, con un inoltro in più, non fa credere che lo abbia mandato l'originale."""
+    def mail(forward):
+        inner = eml(mid="falso@x.test", subject="Nuovo IBAN", body="Paga su IT00X").decode()
+        return eml(mid=mid, ctype='multipart/mixed; boundary="B"', extra="X-Copy: " + str(forward),
+                   body="--B\r\nContent-Type: text/plain\r\n\r\nCiao\r\n" + (
+                       f"--B\r\nContent-Type: message/rfc822\r\n\r\n{inner}\r\n" if forward else "")
+                   + "--B--")
+    put(project_root, "a.eml", mail(False))
+    put(project_root, "b.eml", mail(True))
+    rows = ingest(project_root)[3]
+    assert [r["subject"] for r in rows] == ["Offerta hosting", "Offerta hosting", "Nuovo IBAN"]
+    assert rows[1]["parse_warnings"] == ["duplicate_differs"] and rows[0]["parse_warnings"] == []
+    assert rows[2]["forwarded_in"] == rows[1]["id"]

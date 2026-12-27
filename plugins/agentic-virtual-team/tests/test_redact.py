@@ -115,3 +115,8 @@ def test_linear():
                   "-----BEGIN PRIVATE KEY-----", "AKIA"):
         redact(piece * (1_000_000 // len(piece)))
     assert time.monotonic() - start < 15
+
+
+@pytest.mark.parametrize("text", ['password "Aa1xyzQQzz9', "password 'Aa1xyzQQzz9", 'la password è "Aa1xyzQQzz9'])
+def test_unclosed_quote_is_covered(text):
+    assert "Aa1xyz" not in redact(text) and "QQzz9" not in redact(text)
