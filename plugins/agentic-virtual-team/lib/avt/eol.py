@@ -59,13 +59,19 @@ def _doubt(version: str, cycle: str, latest: str | None) -> str | None:
     return None
 
 
+def _name(item: dict) -> str:
+    """Il nome del ciclo, che può essere un numero; vuoto per ogni altra forma."""
+    value = item.get("cycle")
+    return clip(value, 40).lower() if isinstance(value, (str, int, float)) else ""
+
+
 def _cycle(cycles: list, version: str) -> dict | None:
     """Il ciclo più preciso che contiene `version`: `3.11` per 3.11.4, mai `3.1`."""
     best = None
     for item in cycles:
-        name = str(item.get("cycle", "")).lower()
+        name = _name(item)
         if name and (version == name or version.startswith(f"{name}.")):
-            if best is None or len(name) > len(str(best["cycle"])):
+            if best is None or len(name) > len(_name(best)):
                 best = item
     return best
 
@@ -98,7 +104,7 @@ def check(root: Path, product: str, version: str, months: int | None = None
     if end is None and not isinstance(raw, bool):
         raise _unknown(f"{product} {name}: data di fine supporto assente o illeggibile")
 
-    if sum(str(c.get("cycle")).lower() == str(cycle["cycle"]).lower() for c in cycles) > 1:
+    if sum(_name(c) == _name(cycle) for c in cycles) > 1:
         raise _unknown(f"{product} {name}: il ciclo compare due volte")
     today = clock.now().date()
     released = _date(cycle.get("releaseDate"))

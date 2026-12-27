@@ -10,6 +10,7 @@ from pathlib import Path
 from avt import clock, config, entries, paths, staleness
 from avt.errors import AvtError
 from avt.mdtable import is_empty
+from avt.requirements import MAX_INPUT_BYTES
 from avt.result import Detail
 from avt.text import CappedDetails, clip
 
@@ -57,9 +58,10 @@ def _threshold(root: Path) -> int:
 
 
 def _row(where: str, meta: dict, score: int) -> dict:
+    due = staleness.as_date(meta.get("review_by"))
     return {"id": meta["id"], "score": score, "category": clip(meta.get("category"), 40),
             "description": clip(meta.get("description")), "plan_b": clip(meta.get("plan_b")),
-            "owner": clip(meta.get("owner"), 60), "review_by": clip(str(meta.get("review_by")), 40),
+            "owner": clip(meta.get("owner"), 60), "review_by": due.isoformat() if due else None,
             "file": where}
 
 
@@ -70,6 +72,18 @@ def _outcome(details: CappedDetails, count: int) -> str:
         details.append(Detail("NO_FILES", "warning", "Nessun rischio aperto nel registro"))
         return "not_run"
     return "pass"
+
+
+def _unwritable(meta: dict, body: str) -> tuple[str, str, str] | None:
+    """Perché la voce non si riscrive: gli alias YAML si scrivono per intero."""
+    try:
+        if entries.fits(meta, body, MAX_INPUT_BYTES):
+            return None
+    except RecursionError:
+        return ("SCHEMA_INVALID", "error", "Il frontmatter contiene un riferimento a sé stesso o è "
+                "troppo annidato: file non modificato")
+    return ("INPUT_TOO_LARGE", "error", f"La voce riscritta supera {MAX_INPUT_BYTES} byte: file non "
+            "modificato")
 
 
 def score(root: Path, entry_id: str, save: bool = False) -> tuple[str, list[Detail], dict]:
@@ -91,8 +105,12 @@ def score(root: Path, entry_id: str, save: bool = False) -> tuple[str, list[Deta
     if value is not None and meta.get("score") != value:
         if save and not own.error_total:
             changed = {**meta, "score": value, "updated": clock.iso(clock.now())}
-            entries.write_entry(root / where, changed, body)
-            saved = True
+            problem = _unwritable(changed, body)
+            if problem:
+                own.append(Detail(*problem, where))
+            else:
+                entries.write_entry(root / where, changed, body)
+                saved = True
         elif "score" in meta:
             own.append(Detail("SCORE_MISMATCH", "warning", f"{entry_id}: nella voce c'è "
                               f"{clip(meta['score'])}, il punteggio è {value}. Usa --save", where))

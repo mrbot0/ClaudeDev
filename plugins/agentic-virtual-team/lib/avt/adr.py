@@ -4,12 +4,12 @@ import re
 from pathlib import Path
 
 from avt import approvals, clock, links
-from avt.entries import EntryTooLarge, read_entry, render_entry, validate_entry, write_entry
+from avt.entries import fits, read_entry, too_many_nodes, validate_entry, write_entry
 from avt.errors import AvtError
 from avt.ids import ID_PATTERN, next_id
 from avt.locking import atomic_write_text, file_lock
 from avt.paths import area_path
-from avt.options import MAX_NODES, count_nodes
+from avt.options import MAX_NODES
 from avt.requirements import MAX_INPUT_BYTES
 from avt.result import Detail
 from avt.text import clip
@@ -171,7 +171,7 @@ def _load(folder: Path, adr_id: str) -> tuple[Path, dict, str]:
         meta, body = read_entry(path)
     except (AvtError, UnicodeError) as exc:
         raise AvtError("ADR_UNREADABLE", f"ADR illeggibile: {adr_id} ({exc})") from None
-    if count_nodes(meta, MAX_NODES) > MAX_NODES:
+    if too_many_nodes(meta):
         raise AvtError("ADR_UNREADABLE",
                        f"Il frontmatter di {adr_id}.md supera {MAX_NODES} nodi (alias a cascata?)")
     if meta.get("id") != adr_id:
@@ -184,13 +184,10 @@ def _check_writable(meta: dict, body: str, root: Path) -> None:
     problems = validate_entry(meta, root)
     if problems:
         raise AvtError("ADR_UNREADABLE", problems[0].message)
-    try:
-        if len(render_entry(meta, body, MAX_INPUT_BYTES).encode("utf-8")) > MAX_INPUT_BYTES:
-            raise EntryTooLarge
-    except EntryTooLarge:
+    if not fits(meta, body, MAX_INPUT_BYTES):
         raise AvtError("INPUT_TOO_LARGE",
                        f"La voce riscritta supera {MAX_INPUT_BYTES} byte: nessun file modificato",
-                       "fail") from None
+                       "fail")
 
 
 def activate(root: Path, adr_id: str, approval_id: str) -> None:

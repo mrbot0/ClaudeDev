@@ -10,6 +10,7 @@ from pathlib import Path
 from avt import clock, config, entries, paths
 from avt.errors import AvtError
 from avt.links import is_link
+from avt.options import MAX_NODES
 from avt.requirements import MAX_INPUT_BYTES
 from avt.result import Detail
 from avt.text import CappedDetails, clip
@@ -58,6 +59,10 @@ def load(base: Path, folder: Path, kind: str, details) -> list[tuple[str, dict, 
         except (ValueError, ArithmeticError, LookupError, TypeError, AttributeError):
             details.append(Detail("SCHEMA_INVALID", "error",
                                   "Un valore del frontmatter non è valido", where))
+            continue
+        if entries.too_many_nodes(meta):
+            details.append(Detail("INPUT_TOO_LARGE", "error", f"Il frontmatter supera {MAX_NODES} nodi "
+                                  "(alias a cascata?): voce non letta", where))
             continue
         if meta.get("type") != kind or meta.get("id") != path.stem:
             details.append(Detail("SCHEMA_INVALID", "error",

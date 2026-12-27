@@ -1,5 +1,6 @@
 """`risk.py`: punteggio, rischi sopra la soglia, revisioni scadute."""
 import time
+import tracemalloc
 
 import pytest
 
@@ -141,3 +142,59 @@ def test_subfolder_is_declared(add, run_script):
     add(2).rename(path.parent / "x" / "RSK-0002.md")
     code, data = run_script(SCRIPT, "stale")
     assert code == 0 and _codes(data) == ["FILE_SKIPPED"]
+
+
+def _bomb(levels=7):
+    """Alias annidati: poche righe, 10**levels valori se qualcuno li espande."""
+    lines = ["l0: &l0 [x, x, x, x, x, x, x, x, x, x]"]
+    lines += [f"l{i}: &l{i} [" + ", ".join([f"*l{i - 1}"] * 10) + "]" for i in range(1, levels)]
+    return "\n".join(lines) + "\n"
+
+
+def _bounded(call):
+    """Il risultato di `call`, che non deve espandere gli alias: poca memoria e poco tempo."""
+    start = time.perf_counter()
+    tracemalloc.start()
+    try:
+        return call()
+    finally:
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        assert peak < 20_000_000 and time.perf_counter() - start < 10
+
+
+def _add_raw(path, extra, drop=""):
+    text = path.read_text(encoding="utf-8")
+    head, _, rest = text[4:].partition("---\n")
+    head = "".join(line for line in head.splitlines(True) if not drop or not line.startswith(drop))
+    path.write_text(f"---\n{head}{extra}---\n{rest}", encoding="utf-8", newline="\n")
+
+
+@pytest.mark.parametrize("field", ["review_by", "category", "owner", "probability"])
+@pytest.mark.parametrize("levels", [4, 7])
+def test_aliases_are_not_expanded(add, project_root, field, levels):
+    _add_raw(add(1), f"{_bomb(levels)}{field}: *l{levels - 1}\n", drop=field)
+    status, details, _ = _bounded(lambda: risks.top(project_root, 1))
+    codes = {d.code for d in details}
+    assert status == "fail" and all(len(d.message) < 600 for d in details)
+    assert ("INPUT_TOO_LARGE" in codes) == (levels == 7)  # oltre il limite di nodi non si legge
+
+
+def test_review_date_is_a_date(add, project_root):
+    path = add(1)
+    assert risks.top(project_root)[2]["risks"][0]["review_by"] == "2026-10-24"
+    _add_raw(path, "review_by: [2026-10-24]\n", drop="review_by")
+    assert risks.top(project_root)[2]["risks"][0]["review_by"] is None
+
+
+@pytest.mark.parametrize("extra, code", [
+    pytest.param(f'x: &a "{"x" * 100_000}"\nz: [' + ", ".join(["*a"] * 100) + "]\n",
+                 "INPUT_TOO_LARGE", id="grande"),
+    pytest.param("x: &x [*x]\n", "SCHEMA_INVALID", id="circolare")])
+def test_save_leaves_the_file_when_it_cannot_be_rewritten(add, project_root, extra, code):
+    path = add(1)
+    _add_raw(path, extra)
+    before = path.read_bytes()
+    status, details, data = risks.score(project_root, "RSK-0001", True)
+    assert status == "fail" and [d.code for d in details] == [code] and data["saved"] is False
+    assert path.read_bytes() == before

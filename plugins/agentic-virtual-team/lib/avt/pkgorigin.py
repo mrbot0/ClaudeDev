@@ -14,9 +14,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from urllib.parse import unquote
 
-import yaml
-
-from avt import deps, inputs
+from avt import deps, inputs, options
 from avt.errors import AvtError
 from avt.repoindex import EXCLUDED_DIRS
 from avt.result import Detail
@@ -106,7 +104,7 @@ class _Project:
             try:
                 self._file(file, file.split("/")[-1].lower(), self._read(file))
                 self.public |= self._shown  # un file letto a metà non prova nulla
-            except (_Unreadable, ValueError, RecursionError, ElementTree.ParseError, yaml.YAMLError):
+            except (_Unreadable, ElementTree.ParseError, *options.PARSE_ERRORS):
                 self.unread.append(file)
                 self._mirror = self._mirror or "/.cargo/" in f"/{file}"
         if self._mirror:
@@ -223,35 +221,40 @@ class _Project:
     def _npm_yaml(self, file: str, text: str) -> None:
         if len(text) > MAX_YAML_BYTES:
             raise _Unreadable
-        data = yaml.safe_load(text)
+        data = options.parse(text)
         data = data if isinstance(data, dict) else {}
+        unknown = False
         for section in ("npmScopes", "registries"):
             scopes = data.get(section)
             for scope, value in scopes.items() if isinstance(scopes, dict) else ():
                 server = value.get("npmRegistryServer") if isinstance(value, dict) else value
-                if section == "npmScopes" or str(scope).startswith("@"):
-                    self._scope(f"@{str(scope).lstrip('@')}:registry={server}", file)
+                if not isinstance(scope, str):
+                    unknown = True
+                elif section == "npmScopes" or scope.startswith("@"):
+                    self._scope(f"@{scope.lstrip('@')}:registry={_text(server)}", file)
+        if unknown:
+            raise _Unreadable
 
     def _toml(self, file: str, name: str, data: dict) -> None:
         for path in (("project",), ("tool", "poetry"), ("package",)):
             self._add_own(_inside(data, *path).get("name"))
         for scope, value in _inside(data, "install", "scopes").items():
             url = value.get("url") if isinstance(value, dict) else value
-            self._scope(f"@{scope.lstrip('@')}:registry={url}", file)
+            self._scope(f"@{scope.lstrip('@')}:registry={_text(url)}", file)
         if self.eco == "crates":
             sources = _inside(data, "source")
             for source in sources.values():
                 if isinstance(source, dict) and "replace-with" in source:
-                    target = _inside(sources, str(source["replace-with"]))
-                    self._mirror = self._mirror or self._elsewhere(str(target.get("registry")))
+                    target = _inside(sources, _text(source["replace-with"]))
+                    self._mirror = self._mirror or self._elsewhere(_text(target.get("registry")))
         tool = _inside(data, "tool")
         indexes: dict[str, str] = {}
         for where, key in ((data, "source"), (data, "index"), (_inside(tool, "uv"), "index"),
                            (_inside(tool, "poetry"), "source"), (_inside(tool, "pdm"), "source")):
             for index in where[key] if isinstance(where.get(key), list) else ():
                 if isinstance(index, dict):
-                    label = str(index.get("name"))
-                    indexes[label] = f"{indexes.get(label, '')} {index.get('url')}"
+                    label = _text(index.get("name"))
+                    indexes[label] = f"{indexes.get(label, '')} {_text(index.get('url'))}"
         for package, index in _chosen(data, name == "pipfile"):
             if index != "crates-io" and (index.lower() != "pypi" or index in indexes) and (
                     self._elsewhere(indexes.get(index, index))):
@@ -356,12 +359,12 @@ class _Project:
     def _pipfile_lock(self, file: str, data: dict) -> None:
         """Dice l'indice scelto, non l'host usato: vale solo come prova contraria."""
         sources = _table(data.get("_meta") or {}).get("sources")
-        urls = {str(s.get("name")): str(s.get("url")) for s in _list(sources) if isinstance(s, dict)}
+        urls = {_text(s.get("name")): _text(s.get("url")) for s in _list(sources) if isinstance(s, dict)}
         for section, entries in data.items():
             for name, entry in entries.items() if section != "_meta" and isinstance(entries, dict) else ():
                 if isinstance(entry, dict) and (
                         entry.keys() & {"git", "file", "path"}
-                        or ("index" in entry and self._elsewhere(urls.get(str(entry["index"]), "")))):
+                        or ("index" in entry and self._elsewhere(urls.get(_text(entry["index"]), "")))):
                     self.private.setdefault(_key(self.eco, name), file)
 
     def _npm_blocks(self, file: str, name: str, text: str) -> None:
@@ -466,6 +469,11 @@ def _strings(value) -> list[str]:
         elif isinstance(item, (dict, list)):
             pending += item.values() if isinstance(item, dict) else item
     return out
+
+
+def _text(value) -> str:
+    """Il valore se è testo, altrimenti vuoto: una struttura con alias non si converte mai."""
+    return value if isinstance(value, str) else ""
 
 
 def _table(data) -> dict:

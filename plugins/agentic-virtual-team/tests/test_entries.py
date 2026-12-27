@@ -1,3 +1,5 @@
+import time
+import tracemalloc
 from datetime import datetime
 
 import pytest
@@ -151,3 +153,33 @@ def test_finding_without_line_only_for_design_categories():
         details = validate_entry({**FND, "line": None, **change})
         assert [(d.code, d.where) for d in details] == [("SCHEMA_INVALID", "line")]
     assert validate_entry({**FND, "line": 0, "category": "api-design"})[0].where == "line"
+
+
+@pytest.mark.parametrize("base, field", [
+    (DEC, "impact"), (DEC, "id"), (DEC, "type"), (DEC, "supersedes"), (FND, "severity"),
+    (FND, "status")])
+def test_messages_do_not_expand_aliases(tmp_path, base, field):
+    value = ["x"] * 10
+    for _ in range(6):
+        value = [value] * 10
+    start = time.perf_counter()
+    tracemalloc.start()
+    details = validate_entry({**base, field: value}, tmp_path)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert details and all(len(d.message) < 400 for d in details)
+    assert peak < 20_000_000 and time.perf_counter() - start < 10
+
+
+def test_long_value_is_clipped():
+    assert len(validate_entry({**DEC, "impact": "x" * 100_000})[0].message) < 400
+
+
+def test_merge_keys_are_bounded(tmp_path):
+    lines = ["a0: &a0 {x: 1}"] + [f"a{i}: &a{i} {{<<: [" + ", ".join([f"*a{i - 1}"] * 10) + "]}"
+                                  for i in range(1, 7)]
+    path = tmp_path / "x.md"
+    path.write_text("---\n" + "\n".join(lines) + "\n---\n", encoding="utf-8")
+    with pytest.raises(AvtError) as exc:
+        read_entry(path)
+    assert exc.value.code == "SCHEMA_INVALID"

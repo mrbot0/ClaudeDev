@@ -9,6 +9,7 @@ from avt.clock import iso, parse_iso
 from avt.errors import AvtError
 from avt.ids import ID_PATTERN
 from avt.locking import atomic_write_text
+from avt.options import MAX_NODES, count_nodes, parse
 from avt.paths import AREAS, GENERAL_AREAS, area_path
 from avt.result import Detail
 from avt.text import clip
@@ -56,7 +57,7 @@ def read_entry(path: Path) -> tuple[dict, str]:
         raise AvtError("SCHEMA_INVALID", f"Frontmatter mancante o non chiuso: {path}")
     head, body = parts
     try:
-        meta = yaml.safe_load(head)
+        meta = parse(head)  # come `safe_load`, con un tetto alle chiavi di fusione
     except yaml.YAMLError as exc:
         raise AvtError("SCHEMA_INVALID", f"Frontmatter YAML non valido: {path} ({exc})") from None
     except RecursionError:
@@ -107,6 +108,19 @@ def render_entry(meta: dict, body: str = "", limit: int | None = None) -> str:
     return f"---\n{dumped}---\n{body}"
 
 
+def too_many_nodes(meta: dict) -> bool:
+    """Il frontmatter supera `MAX_NODES` nodi, alias contati per intero ma mai espansi."""
+    return count_nodes(meta, MAX_NODES) > MAX_NODES
+
+
+def fits(meta: dict, body: str, limit: int) -> bool:
+    """La voce scritta da `write_entry` sta in `limit` byte."""
+    try:
+        return len(render_entry(meta, body, limit).encode("utf-8")) <= limit
+    except EntryTooLarge:
+        return False
+
+
 def write_entry(path: Path, meta: dict, body: str = "") -> None:
     """Scrive una voce in modo atomico (`---`, YAML, `---`, corpo)."""
     atomic_write_text(Path(path), render_entry(meta, body))
@@ -143,7 +157,7 @@ def _need(meta: dict, field: str, out: list) -> bool:
 
 def _need_enum(meta: dict, field: str, allowed: set, out: list) -> None:
     if _need(meta, field, out) and not _in(meta[field], allowed):
-        out.append(_bad(field, f"valore non ammesso {meta[field]!r}; attesi: {sorted(allowed)}"))
+        out.append(_bad(field, f"valore non ammesso {clip(meta[field])!r}; attesi: {sorted(allowed)}"))
 
 
 def _need_bool(meta: dict, field: str, out: list) -> None:
@@ -183,9 +197,9 @@ def _common(meta: dict, out: list) -> None:
         out.append(_bad("schema_version", "deve essere 1"))
     entry_id = meta.get("id")
     if not isinstance(entry_id, str) or not ID_PATTERN.match(entry_id):
-        out.append(_bad("id", f"formato non valido {entry_id!r}"))
+        out.append(_bad("id", f"formato non valido {clip(entry_id)!r}"))
     if not _in(meta.get("type"), TYPES):
-        out.append(_bad("type", f"tipo non ammesso {meta.get('type')!r}"))
+        out.append(_bad("type", f"tipo non ammesso {clip(meta.get('type'))!r}"))
     if meta.get("level") not in ("project", "general"):
         out.append(_bad("level", "deve essere 'project' o 'general'"))
     _need(meta, "author", out)
@@ -234,7 +248,7 @@ def _specific(meta: dict, out: list) -> None:
             out.append(_bad("line", problem))
         _need_evidence(meta, out)
         if not _in(meta.get("status"), FINDING_STATUSES):
-            out.append(_bad("status", f"valore non ammesso {meta.get('status')!r}"))
+            out.append(_bad("status", f"valore non ammesso {clip(meta.get('status'))!r}"))
     elif t == "board":
         _need_enum(meta, "kind", BOARD_KINDS, out)
         _need(meta, "text", out)
@@ -266,7 +280,7 @@ def validate_entry(meta: dict, root: Path | None = None) -> list[Detail]:
             for ref in sup:
                 if not isinstance(ref, str) or find_entry(root, ref) is None:
                     out.append(Detail("ID_NOT_FOUND", "error",
-                                      f"Voce sostituita inesistente: {ref}", "supersedes"))
+                                      f"Voce sostituita inesistente: {clip(ref)}", "supersedes"))
     return out
 
 

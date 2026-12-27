@@ -3,10 +3,11 @@ risposta e finta."""
 import gzip
 import json
 import time
+import tracemalloc
 
 import pytest
 
-from avt import deps, httpget, registries
+from avt import deps, httpget, pkgorigin, registries
 from avt.errors import AvtError
 
 SCRIPT = "skills/external-knowledge/scripts/registry-check.py"
@@ -573,3 +574,42 @@ def test_script_private(project_root, run_script):
     _write(project_root, {".npmrc": "@acme:registry=https://npm.acme.test/\n"})
     code, data = run_script(SCRIPT, "--ecosystem", "npm", "--package", "@acme/ui")
     assert code == 3 and data["details"][0]["code"] == "PRIVATE_REGISTRY"
+
+
+def _bomb(levels=7):
+    """Alias annidati: poche righe, 10**levels valori se qualcuno li espande."""
+    lines = ["l0: &l0 [x, x, x, x, x, x, x, x, x, x]"]
+    lines += [f"l{i}: &l{i} [" + ", ".join([f"*l{i - 1}"] * 10) + "]" for i in range(1, levels)]
+    return "\n".join(lines) + "\n"
+
+
+def _bounded(call):
+    """Il risultato di `call`, che non deve espandere gli alias: poca memoria e poco tempo."""
+    start = time.perf_counter()
+    tracemalloc.start()
+    try:
+        return call()
+    finally:
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        assert peak < 20_000_000 and time.perf_counter() - start < 10
+
+
+@pytest.mark.parametrize("name, text, private", [
+    (".yarnrc.yml", "npmScopes:\n  acme:\n    npmRegistryServer: *l6\n", True),
+    (".yarnrc.yml", "npmScopes:\n  acme: *l6\n", True),
+    ("pnpm-workspace.yaml", 'registries:\n  "@acme": *l6\n', True),
+    ("pnpm-workspace.yaml", "registries: *l6\n", False)])
+def test_yaml_aliases_are_not_expanded(project_root, net, name, text, private):
+    _write(project_root, {name: _bomb() + text})
+    reason, _ = _bounded(lambda: pkgorigin.refusal(project_root, "npm", "@acme/ui", True))
+    assert (reason is not None) == private
+
+
+@pytest.mark.parametrize("text", [
+    "npmScopes:\n  12:\n    npmRegistryServer: https://npm.acme.test\n",
+    "a0: &a0 {x: 1}\n" + "".join(f"a{i}: &a{i} {{<<: [" + ", ".join([f"*a{i - 1}"] * 10) + "]}\n"
+                                 for i in range(1, 7))])
+def test_yaml_scope_or_merge_not_understood_is_unread(project_root, net, text):
+    _write(project_root, {".yarnrc.yml": text})
+    assert [d.code for d in pkgorigin.refusal(project_root, "npm", "react", True)[1]] == ["FILE_SKIPPED"]

@@ -1,9 +1,11 @@
 """`staleness.py`: voci di conoscenza scadute o senza data."""
 import os
+import time
+import tracemalloc
 
 import pytest
 
-from avt import paths
+from avt import paths, staleness
 
 SCRIPT = "skills/external-knowledge/scripts/staleness.py"
 
@@ -115,3 +117,31 @@ def test_subfolder_is_declared(run_script):
     code, data = run_script(SCRIPT)
     assert code == 0 and [(d["code"], d["severity"]) for d in data["details"]] == [
         ("FILE_SKIPPED", "warning")]
+
+
+def _bomb(levels=7):
+    """Alias annidati: poche righe, 10**levels valori se qualcuno li espande."""
+    lines = ["l0: &l0 [x, x, x, x, x, x, x, x, x, x]"]
+    lines += [f"l{i}: &l{i} [" + ", ".join([f"*l{i - 1}"] * 10) + "]" for i in range(1, levels)]
+    return "\n".join(lines) + "\n"
+
+
+def _bounded(call):
+    """Il risultato di `call`, che non deve espandere gli alias: poca memoria e poco tempo."""
+    start = time.perf_counter()
+    tracemalloc.start()
+    try:
+        return call()
+    finally:
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        assert peak < 20_000_000 and time.perf_counter() - start < 10
+
+
+@pytest.mark.parametrize("field", ["checked", "expires", "subject", "kind"])
+def test_aliases_are_not_expanded(project_root, field):
+    path = _knw(1, drop=[field])
+    text = path.read_text(encoding="utf-8")
+    path.write_text(f"---\n{_bomb()}{field}: *l6\n{text[4:]}", encoding="utf-8")
+    status, details, _ = _bounded(lambda: staleness.check(project_root))
+    assert status == "fail" and [d.code for d in details] == ["INPUT_TOO_LARGE"]
