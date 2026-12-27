@@ -1,7 +1,7 @@
 import pytest
 
 from avt import entries
-from avt.approvals import create, is_approved, pending, record
+from avt.approvals import create, is_approved, pending, record, require_approved
 from avt.errors import AvtError
 from avt.paths import area_path
 
@@ -140,3 +140,27 @@ def test_approval_without_reject_option_is_refused(project_root, tmp_path):
     assert "reject" in e.value.message and pending(project_root) == []
     # una notifica con opzioni non deve offrire il rifiuto
     assert create(project_root, "piano", "notification", _msg(tmp_path, text)) == "APR-0001"
+
+
+def test_an_explicit_answer_can_be_required(project_root, tmp_path):
+    """Un'operazione rischiosa vuole il si dell'utente, non una risposta diversa dal rifiuto."""
+    text = """---
+question: "Aggiornare?"
+options:
+  - {id: approve, label: "Si", consequences: "Parte"}
+  - {id: piu-avanti, label: "Dopo", consequences: "Resta"}
+  - {id: reject, label: "No", consequences: "Resta"}
+recommendation: approve
+---
+
+Testo
+"""
+    later, yes = (create(project_root, "sviluppo", "approval", _msg(tmp_path, text))
+                  for _ in range(2))
+    record(project_root, later, "piu-avanti")
+    record(project_root, yes, "approve")
+    require_approved(project_root, later)
+    with pytest.raises(AvtError) as err:
+        require_approved(project_root, later, answer="approve")
+    assert err.value.code == "APPROVAL_NEGATIVE"
+    require_approved(project_root, yes, answer="approve")

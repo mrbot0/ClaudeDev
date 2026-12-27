@@ -134,9 +134,9 @@ def is_approved(root: Path, phase: str) -> bool:
                for m in _all(root))
 
 
-def require_approved(root: Path, approval_id: str) -> None:
+def require_approved(root: Path, approval_id: str, *, answer: str | None = None) -> None:
     """Solleva se `approval_id` non è un'approvazione dell'utente (kind approval) con risposta
-    diversa dal rifiuto."""
+    diversa dal rifiuto; con `answer` vale solo quella risposta (operazioni rischiose)."""
     meta, _ = _read(_path(root, approval_id))
     if meta.get("kind") != "approval":
         raise _fail("APPROVAL_NOT_FOUND", f"{approval_id} non è un'approvazione (kind approval)")
@@ -144,6 +144,9 @@ def require_approved(root: Path, approval_id: str) -> None:
         raise _fail("APPROVAL_PENDING", f"{approval_id} è in attesa di risposta")
     if meta["answer"] == REJECT:
         raise _fail("APPROVAL_NEGATIVE", f"{approval_id}: l'utente ha respinto la richiesta")
+    if answer is not None and meta["answer"] != answer:
+        raise _fail("APPROVAL_NEGATIVE", f"{approval_id}: serve la risposta {answer!r}, l'utente "
+                    f"ha scelto {meta['answer']!r}")
 
 
 def latest(root: Path, phase: str, kind: str = "approval",
