@@ -502,7 +502,8 @@ def _path(root: Path, arg: str) -> Path:
     return inputs.resolve(root, arg, kind="any", label="Dati", missing_code="INPUT_NOT_FOUND")[1]
 
 
-def _open(root: Path, arg: str, null: str | None) -> Source:
+def open_source(root: Path, arg: str, null: str | None) -> Source:
+    """Un file SQLite o una cartella di CSV, da chiudere con `close`. Lo usano anche `datatests` e `reconcile`."""
     path = _path(root, arg)
     return _Csv(root, arg, null) if path.is_dir() else _Sqlite(root, arg)
 
@@ -516,7 +517,7 @@ def verify(root: Path, source: str, target: str, tables: str, sample: int, null:
         raise AvtError("ARGS_INVALID", f"--sample: da 0 a {MAX_SAMPLE}")
     if os.path.samefile(_path(root, source), _path(root, target)):
         raise AvtError("ARGS_INVALID", "--source e --target sono gli stessi dati: il confronto non dimostrerebbe nulla")
-    with closing(_open(root, source, null)) as old, closing(_open(root, target, null)) as new:
+    with closing(open_source(root, source, null)) as old, closing(open_source(root, target, null)) as new:
         if old.kind != new.kind:
             raise _invalid("Partenza e destinazione devono essere due file SQLite o due cartelle di file CSV")
         if isinstance(old, _Sqlite) and isinstance(new, _Sqlite):
