@@ -641,9 +641,10 @@ Sezioni: condizioni di uscita; ordine dei passi post-codice; significato dei cod
 Script `wave-gate.py`:
 | Comando | Argomenti | Codici |
 |---|---|---|
-| `check` | `--wave W` | `WAVE_INVALID`, `TASK_NOT_COMPLETE`, `TESTS_FAILING`, `OPEN_BLOCKING_FINDING`, `REQ_NOT_COVERED`, `REQUIRED_TOOL_NOT_RUN`, `POST_CODE_STEP_MISSING` |
+| `check` | `--wave W` | `WAVE_INVALID`, `TASK_NOT_COMPLETE`, `TESTS_FAILING`, `OPEN_BLOCKING_FINDING`, `REQ_NOT_COVERED`, `REQUIRED_TOOL_NOT_RUN`, `POST_CODE_STEP_MISSING`, `EQUIVALENCE_NOT_PROVEN` |
 
 La wave si chiude solo se:
+- nel flusso `port`, il file di wave dichiara `port_modules` e ogni modulo elencato ha un rapporto di equivalenza `pass` ricalcolato sul codice di adesso (file 07, sezione 3.4); un ruling `salto:equivalenza:<modulo>` lo riduce ad avviso. Lo stesso controllo, su tutte le wave, è nel gate di `accettazione`;
 - il file di wave è valido, ha almeno un task e ogni task ha `complete` nel registro;
 - i test sono verdi e nessun rilievo bloccante (file 00, 3.9) è aperto;
 - ogni requisito della wave e dei suoi task è citato in almeno un file di test;
@@ -672,7 +673,7 @@ La wave si chiude solo se:
 Script `module-order.py`:
 | Comando | Argomenti | Uscita | Codici |
 |---|---|---|---|
-| (unico) | `--path <cartella-sorgente>`; usa l'indice del codice di `repo-index.py` | `order`: lista di gruppi di moduli in ordine topologico (i cicli diventano un unico gruppo); `unread`: i file da ordinare a mano | `IMPORT_CYCLE`, `DEPENDENCY_OUTSIDE` (avvisi), `INDEX_STALE`, `PARSER_MISSING`, `IMPORTS_NOT_CHECKED` (`not_run`) |
+| (unico) | `--path <cartella-sorgente>`; usa l'indice del codice di `repo-index.py` | `levels`: lista di gruppi di moduli in ordine topologico (i cicli diventano un unico gruppo); `unread`: i file da ordinare a mano | `IMPORT_CYCLE`, `DEPENDENCY_OUTSIDE` (avvisi), `INDEX_STALE`, `PARSER_MISSING`, `IMPORTS_NOT_CHECKED` (`not_run`) |
 
 ### 3.13 `budget-control`
 

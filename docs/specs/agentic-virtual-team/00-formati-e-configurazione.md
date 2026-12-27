@@ -605,6 +605,7 @@ name: ordini
 depends_on: [W01, W02]
 requirements: [REQ-0010, REQ-0011, REQ-0012]
 max_parallel: 3
+port_modules: [ordini]               # solo flusso port: moduli portati, [] se nessuno; 01 §3.10
 status: planned                      # planned | in_progress | gate | done | blocked
 ---
 
@@ -1113,7 +1114,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `CREDENTIAL_EXPOSED` | rilievo | la credenziale di prova è arrivata a un host dal nome simile: va revocata | `zap-run.py` |
 | `REPORT_INVALID` | `fail` | rapporto di ZAP illeggibile | `dast-triage.py` |
 | `FINDINGS_TRUNCATED` | rilievo | avvisi oltre il tetto: non tutti sono diventati rilievi | `dast-triage.py` |
-| `FOLDER_NOT_IGNORED` | avviso | `stato/dast/`, `stato/e2e/` o l'archivio di posta ha un `.gitignore` diverso da `*` | `zap-run.py`, `e2e-run.py`, `mail-ingest.py` |
+| `FOLDER_NOT_IGNORED` | avviso | `stato/dast/`, `stato/e2e/` o l'archivio di posta ha un `.gitignore` diverso da `*`; oppure la registrazione o i casi di prova di un porting non sono ignorati da git | `zap-run.py`, `e2e-run.py`, `mail-ingest.py`, `input-capture.py` |
 | `OUTPUT_EXISTS` | `fail` | il file da scrivere esiste già | `gen-data.py`, `mail-ingest.py` |
 | `EDGE_CASE_SKIPPED` | nota | caso limite non ammesso dallo schema | `gen-data.py` |
 
@@ -1374,6 +1375,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `SCHEMA_EXTRA` | avviso | tabella, colonna o vincolo in più | `schema-diff.py`, `data-verify.py` |
 | `ROW_COUNT_MISMATCH`, `CHECKSUM_MISMATCH`, `SAMPLE_MISMATCH` | `fail` | righe, impronte o campioni diversi | `data-verify.py` |
 | `NULL_AMBIGUOUS` | avviso, `not_run` | non si distingue il valore assente dal testo vuoto | `data-verify.py` |
+| `COLUMN_NOT_COMPARED` | avviso, `not_run` | colonna SQLite calcolata a ogni lettura (`VIRTUAL`): non si valuta | `data-verify.py` |
 | `NULL_NOT_PROVEN` | avviso | testi vuoti tra virgolette e nessun NULL: vale solo se lo strumento di esportazione li distingue | `data-verify.py` |
 | `TABLE_EMPTY` | avviso, `not_run` | tabella vuota: nessuna prova | `data-verify.py` |
 | `KEY_DUPLICATE`, `SAMPLE_INCOMPLETE`, `TABLES_NOT_COMPARED` | avviso | limiti del confronto | `data-verify.py` |
@@ -1384,7 +1386,8 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `OLD_NOT_STABLE`, `INPUT_NOT_EXERCISED`, `RUN_INCOMPLETE` | `not_run` | il vecchio cambia risposta, i casi non provano nulla, corsa interrotta | `diff-harness.py`, `diff-report.py` |
 | `FEW_INPUTS` | avviso | meno casi di `porting.inputs_per_module` | `diff-harness.py`, `diff-report.py` |
 | `NOT_COMPARED` | avviso; `not_run` per i casi non confrontabili | che cosa non è stato confrontato e che cosa copre l'impronta del codice | `diff-harness.py`, `diff-report.py` |
-| `DIFFERENCE_OPEN`, `PORT_BUG`, `CLASSIFICATION_INVALID` | `fail` | differenza senza classe, bug nel nuovo, classe non ammessa o differenza che non si può accettare perché una regola nasconde altro | `diff-report.py` |
+| `EQUIVALENCE_NOT_PROVEN` | errore nei gate; avviso con il ruling `salto:equivalenza:<modulo>` | un modulo in `port_modules` non ha un'equivalenza valida sul codice di adesso | `wave-gate.py`, `phase-gate.py` |
+| `DIFFERENCE_OPEN`, `PORT_BUG`, `CLASSIFICATION_INVALID` | `fail` | differenza senza classe, bug nel nuovo, classe non ammessa o differenza che non si può accettare: una regola nasconde altro, gli orari sono spostati o il nuovo non si ripete uguale | `diff-report.py` |
 | `DIFFERENCE_ACCEPTED`, `CLASSIFICATION_UNUSED` | avviso | differenza accettata dall'utente; classe che non serve più | `diff-report.py` |
 | `OLD_BUG_PRESERVED` | nota | bug del vecchio riprodotto uguale nel nuovo | `diff-report.py` |
 

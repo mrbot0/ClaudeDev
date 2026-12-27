@@ -133,13 +133,13 @@ skills:
 | Voce | Contenuto |
 |---|---|
 | **Scopo** | Verificare in modo differenziale che la versione portata si comporti come l'originale. |
-| **Quando si attiva** | Dopo ogni modulo portato; prima della revisione del task. |
+| **Quando si attiva** | Una volta per wave, a task finiti e prima dei revisori; di nuovo dopo ogni modifica al codice portato. |
 | **Input** | Versione vecchia e nuova eseguibili; input registrati (anonimizzati) e generati; regole di normalizzazione delle uscite. |
 | **Output** | Rapporto di equivalenza: differenze classificate (bug nel nuovo, bug del vecchio conservato, differenza accettata dall'utente). |
-| **Skill** | `team-protocol`, `port-equivalence`. |
+| **Skill** | `team-protocol`, `review-protocol`, `port-equivalence`. |
 | **Strumenti** | `Read`, `Grep`, `Glob`, `Bash`, `Write` (solo rapporti e harness). `disallowedTools: Agent, Edit`. |
 | **Deterministico** | `diff-harness.py`, `input-capture.py`, `diff-report.py`. |
-| **Modelli** | `haiku`–`opus`, predefinito `sonnet`. Tipi: `review`; `debug` per classificare differenze difficili. |
+| **Modelli** | `sonnet`–`opus`, predefinito `sonnet` (mai `haiku`: decide se un modulo si può dire portato). Tipi: `review`; `debug` per classificare differenze difficili. |
 | **Criteri di fine** | Zero differenze, oppure ogni differenza classificata; quelle "bug nel nuovo" diventano rilievi `critical` o `important`. |
 | **Limiti** | Non modifica né il vecchio né il nuovo codice; non accetta differenze al posto dell'utente. |
 
@@ -203,7 +203,7 @@ Sezioni: progettazione dell'harness (punti di ingresso, ambienti isolati); input
 | `input-capture.py` | `--source registrazione.jsonl --out cartella`; i dati personali si tolgono sempre | `PII_NOT_REMOVED` (blocca) |
 | `diff-report.py` | `--results F [--classification C]` | `DIFFERENCE_OPEN`, `PORT_BUG`, `DIFFERENCE_ACCEPTED` (avviso), `OLD_BUG_PRESERVED` (nota) |
 
-Una differenza accettata richiede la riga esatta `accept difference: …` in un'approvazione dell'utente; vale per quel caso, quelle uscite e quel codice. "Bug del vecchio conservato" si usa solo dove vecchio e nuovo rispondono uguale: se rispondono diverso è una differenza. Un `pass` dice sempre che cosa non è stato confrontato.
+Una differenza accettata richiede la riga esatta `accept difference: …` in un'approvazione dell'utente; vale per quel caso, quell'ingresso, quei codici d'uscita e quelle uscite intere: per questo il rapporto elenca anche le altre differenze dello stesso caso. "Bug del vecchio conservato" si usa solo dove vecchio e nuovo rispondono uguale: se rispondono diverso è una differenza. Un `pass` dice sempre che cosa non è stato confrontato.
 
 Nessuno script si collega a un database: `data-verify.py` legge esportazioni.
 
