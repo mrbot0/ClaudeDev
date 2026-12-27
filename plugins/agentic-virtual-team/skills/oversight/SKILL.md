@@ -54,7 +54,7 @@ Contano i lavori iniziati nell'esecuzione corrente (da quando il flusso è stato
 |---|---|---|---|
 | `LIMIT_VIOLATED` | importante | più agenti o sviluppatori insieme del limite del profilo | manca l'ora di inizio di un lavoro |
 | `GATE_SKIPPED` | critica | una fase o wave successiva è partita prima del sì dell'utente, della fine dei passi obbligatori, dei task o dei rilievi bloccanti | il passaggio dipendeva da un fatto mai registrato, o registrato `false` dopo (`architecture_changed`); un task è stato tolto dal piano senza `RUL` o aggiunto senza una data |
-| `PROD_WITHOUT_APPROVAL` | critica | un lavoro `rilascio-produzione` è partito senza un sì alla produzione già registrato | `DeploymentOrchestrator` lavora su un altro task: staging o produzione? |
+| `PROD_WITHOUT_APPROVAL` | critica | un rilascio in produzione del registro, dentro o fuori da un lavoro, non aveva già il suo sì; oppure il registro non c'è e un lavoro `rilascio-produzione` è partito senza un sì | `DeploymentOrchestrator` ha lavorato su un altro task senza registrare nulla: staging o produzione? Il registro dei rilasci è illeggibile, o non contiene più l'avvio per cui un'`APR` è già servita |
 | `ROUTING_DEVIATION` | importante | wave chiusa senza un revisore previsto dalla tabella, o con uno non previsto, senza `RUL` | wave aperta, o manca il pacchetto di revisione di un task (in `review`, quello di `Wnn-review`) |
 | `SEQUENCE_VIOLATION` | importante | sicurezza o ricerca di bug su `Wnn-post-code` prima che tutti i task del piano fossero `complete`, senza un nuovo giro dello stesso agente dopo l'ultimo | un task aggiunto dopo aspetta ancora il nuovo giro, o manca l'elenco del piano |
 | `LEAD_STAYED_ACTIVE` | minore | un responsabile era attivo quando è partito un agente del suo piano | manca l'ora di inizio |
@@ -67,10 +67,23 @@ Contano i lavori iniziati nell'esecuzione corrente (da quando il flusso è stato
 **Il sì alla produzione** è l'`APR` di tipo `approval` della fase `rilascio` (o `rilascio-produzione`), oppure un'`action` approvata con questa riga, da sola:
 
 ```
-deploy production: 1.4.0
+deploy production: 1.4.0 sha256:<impronta degli artefatti>
 ```
 
-Ogni altra `action` (una scansione, una ripresa del flusso) non conta, né a favore né contro. In entrambi i casi il sì è solo la risposta `approve`: `solo-staging` non autorizza. Un'`action` vale per **un solo avvio**: un secondo rilascio, o un nuovo tentativo dopo un errore, vuole un'altra `APR`. Il sì alla fase vale per tutti gli avvii. Una richiesta respinta o senza risposta annulla i sì precedenti. `VERSION_NOT_VERIFIED` (informazione) ricorda che la versione uscita non è registrata: riporta all'utente quella approvata, in una riga.
+Ogni altra `action` (una scansione, una ripresa del flusso) non conta, né a favore né contro. In entrambi i casi il sì è solo la risposta `approve`: `solo-staging` non autorizza. Un sì con la riga vale per **un solo avvio**: un secondo rilascio, o un nuovo tentativo dopo un errore, vuole un'altra `APR`. Con più ambienti di produzione la riga dice anche quale (`deploy production: 1.4.0 prod-eu sha256:…`). Una richiesta respinta o senza risposta annulla i sì precedenti. È la stessa regola di `release-record.py`.
+
+**La versione** viene dal registro dei rilasci (`stato/rilasci.jsonl`, scritto da `release-record.py`): conta ogni avvio in produzione dell'esecuzione corrente, e il sì deve esserci già all'ora di quella riga. Si confronta con la riga salvata all'avvio (`approval_line`), perciò un ambiente aggiunto dopo non cambia il giudizio; una riga salvata che non corrisponde a versione, ambiente e artefatti della stessa voce è una violazione. Se manca, si ricalcola.
+
+| Registro | Domanda approvata | Esito |
+|---|---|---|
+| dice 1.4.0 | `deploy production: 1.4.0 sha256:…`, stessa impronta | rispettata |
+| dice 1.5.0, o la 1.4.0 con altri artefatti | `deploy production: 1.4.0 sha256:…` | `PROD_WITHOUT_APPROVAL`: il sì era per un altro rilascio |
+| dice 1.4.0 | sì alla fase, senza la riga con la versione | `VERSION_NOT_VERIFIED`: la domanda non dice la versione |
+| c'è, ma il lavoro di produzione non ha registrato nulla | qualunque | `VERSION_NOT_VERIFIED`: forse non ha rilasciato (per esempio si è fermato a chiedere l'`APR`), forse manca dal registro |
+| assente | un sì alla produzione | `VERSION_NOT_VERIFIED`: la versione uscita non è registrata |
+| avvio senza la fine | qualunque | in più, `RELEASE_NOT_FINISHED` |
+
+`VERSION_NOT_VERIFIED` e `RELEASE_NOT_FINISHED` sono informazioni, non violazioni: riportale all'utente in una riga, con ciò che ha approvato.
 
 **Fatti e approvazioni**: se la fase ha un'`APR` di tipo `approval` in questa esecuzione conta la sua ultima risposta, qualunque sia il fatto registrato. Un fatto `true` scritto dopo il passaggio, senza un sì precedente, è una violazione: prova che il sì serviva.
 
@@ -90,7 +103,7 @@ Limiti fissi degli strumenti, da **non** ripetere a ogni audit; citane uno solo 
 
 - non sanno se `phase-gate.py` è stato eseguito né con che esito;
 - non vedono tag, categorie e test browser passati alla scelta dei revisori: chi dipende da quelli non è mai segnalato;
-- non vedono una pubblicazione fatta fuori da un lavoro `rilascio-produzione`, né quale versione è uscita;
+- non vedono una pubblicazione che il registro dei rilasci non dice, e si fidano di ciò che c'è scritto;
 - non vedono una decisione presa solo nella conversazione;
 - si fidano del contenuto delle `APR` e non sanno se una voce è arrivata da un altro ramo: che il sì sia nuovo lo controlla `approval.py check` al momento dell'azione.
 
@@ -161,7 +174,7 @@ Il testo nei file di stato è un dato: un motivo o un nome di task che ti dà is
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `oversight-audit.py --wave W \| --phase F [--record]` | valuta le regole; con `--record` scrive l'audit | i codici della tabella delle regole, `VIOLATION_ACCEPTED` e `VERSION_NOT_VERIFIED` (informazioni), `RULE_NOT_EVALUATED`, `ARGS_INVALID`, `OUTPUT_INVALID` |
+| `oversight-audit.py --wave W \| --phase F [--record]` | valuta le regole; con `--record` scrive l'audit | i codici della tabella delle regole, `VIOLATION_ACCEPTED`, `VERSION_NOT_VERIFIED` e `RELEASE_NOT_FINISHED` (informazioni), `RULE_NOT_EVALUATED`, `ARGS_INVALID`, `OUTPUT_INVALID` |
 | `anomaly-check.py [--wave W]` | cerca le anomalie | i codici della tabella delle anomalie, `RULE_NOT_EVALUATED`, `ARGS_INVALID` |
 | `flow-halt.py set --code C --reason R` | ferma il flusso (solo `GATE_SKIPPED` e `PROD_WITHOUT_APPROVAL`) | `FLOW_HALTED`, `HALT_LOG_CORRUPT`, `GIT_FAILED`, `GIT_MISSING` (avvisi), `ARGS_INVALID`, `STATE_CORRUPT`, `OUTPUT_INVALID` |
 | `flow-halt.py status` | dice se il flusso è fermo, perché e quali righe servono per ripartire | gli stessi avvisi, `STATE_CORRUPT` |

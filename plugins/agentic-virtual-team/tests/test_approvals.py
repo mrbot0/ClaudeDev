@@ -177,7 +177,8 @@ def _action_lines():
     row = dict.fromkeys(("Elementi", "Categorie", "Minaccia", "P", "I"), "x")
     out = [dast.approval_line("full", "https://s.example.com"), "budget run: 5000000",
            threats.acceptance_line("M-06", row), "git push: h/a/b ramo 0a1b",
-           "pr merge: h/a/b #12 squash 0a1b"]
+           "pr merge: h/a/b #12 squash 0a1b", "terraform plan: infra/prod",
+           "terraform apply: infra/prod 0a1b", "irreversible migration: 0042 (1.4.0)"]
     out += [depupdate.approval_line(eco, "web", "@a/b", "1.4.0", "2.0.0") for eco in depupdate._NAMES]
     return out + [oversight.resume_line(code) for code in oversight.HALT_CODES]
 
@@ -215,3 +216,36 @@ def test_a_handwritten_approval_authorises_no_action(project_root, tmp_path):
     with pytest.raises(AvtError) as e:
         missing_lines(project_root, apr, [line])
     assert e.value.code == "APPROVAL_NOT_FOUND"
+
+
+# ---------------------------------------------------------------- il sì alla produzione
+@pytest.mark.parametrize("other", ["deploy production: 1.5.0", "Deploy Production: 1.4.0",
+                                   "deploy production: 1.4.0 prod-eu"])
+def test_one_release_for_each_question(project_root, tmp_path, other):
+    text = _asking(f"deploy production: 1.4.0\n    {other}")
+    for kind in ("action", "approval"):
+        with pytest.raises(AvtError) as e:
+            create(project_root, "rilascio", kind, _msg(tmp_path, text))
+        assert (e.value.code, e.value.status) == ("SCHEMA_INVALID", "fail")
+
+
+@pytest.mark.parametrize("line,expected", [
+    ("deploy production: 1.4.0", True), ("Deploy Production: 1.4.0", True), ("DEPLOY PRODUCTION: 1.4.0", True),
+    ("deploy staging: 1.4.0", False)])
+def test_a_request_for_production_in_any_case(line, expected):
+    from avt.approvals import asks_production
+    assert asks_production({"kind": "action", "question": f"Pubblico?\n{line}"}) is expected
+
+
+def test_a_yes_can_be_marked_once(project_root, tmp_path):
+    from avt import approvals
+    apr = create(project_root, "rilascio", "action", _msg(tmp_path, APPROVAL_MSG))
+    path = area_path(project_root, "approvazioni") / f"{apr}.md"
+    body = path.read_text("utf-8").split("---\n", 2)[2]
+    assert approvals.used(project_root, apr) is None
+    approvals.mark_used(project_root, apr, "1.4.0 in production")
+    assert approvals.used(project_root, apr) == "1.4.0 in production"
+    assert path.read_text("utf-8").split("---\n", 2)[2] == body
+    with pytest.raises(AvtError) as e:
+        approvals.mark_used(project_root, apr, "altro")
+    assert e.value.code == "APPROVAL_STALE" and approvals.used(project_root, apr) == "1.4.0 in production"

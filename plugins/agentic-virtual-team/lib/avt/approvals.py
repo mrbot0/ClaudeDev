@@ -2,6 +2,7 @@
 
 import os
 import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -26,7 +27,7 @@ DEPLOY_LINE = re.compile(r"deploy production: \S.*")
 RESUME_PREFIX = "flow resume: "
 _ACTION_LINE = re.compile(
     r"(?:budget run|flow resume|accept risk|deploy production|zap [a-z]+|git push"
-    r"|pr (?:create|comment|review|label|merge)): *\S.*"
+    r"|pr (?:create|comment|review|label|merge)|terraform (?:plan|apply)|irreversible migration): *\S.*"
     r"|(?:npm|python|cargo|go): \S+ \S+ -> \S.*", re.IGNORECASE)  # aggiornamento major di deps-update.py
 _PLACEHOLDER_ID = "APR-0000"
 
@@ -62,6 +63,11 @@ def _check_options(meta: dict) -> None:
 def question_lines(meta: dict) -> list[str]:
     """Le righe della domanda, senza spazi ai lati."""
     return [row.strip() for row in str(meta.get("question") or "").splitlines()]
+
+
+def deploy_lines(meta: dict) -> list[str]:
+    """Le righe della domanda che chiedono la produzione, comunque siano scritte le maiuscole."""
+    return [line for line in question_lines(meta) if DEPLOY_LINE.fullmatch(line.lower())]
 
 
 def _check_kind(meta: dict) -> None:
@@ -104,6 +110,9 @@ def create(root: Path, phase: str, kind: str, message_file: Path,
         _check_options(meta)
     if kind == "approval":
         _check_kind(meta)
+    if len(deploy_lines(meta)) > 1:
+        raise _fail("SCHEMA_INVALID", "Campo 'question': una sola riga `deploy production:` per domanda, "
+                    "ogni rilascio vuole il suo sì")
     apr_id = next_id("APR", root)
     meta["id"] = apr_id
     write_entry(area_path(root, "approvazioni", create=True) / f"{apr_id}.md", meta, body)
@@ -192,6 +201,76 @@ def missing_lines(root: Path, approval_id: str, lines: list[str],
     if not missing:
         require_fresh(root, approval_id)
     return missing
+
+
+def asks_deploy(root: Path, approval_id: str) -> bool:
+    """La domanda di `approval_id` chiede anche un rilascio in produzione."""
+    return bool(deploy_lines(_read(_path(root, approval_id))[0]))
+
+
+def used(root: Path, approval_id: str) -> str | None:
+    """Per che cosa è già servito quel sì, None se è ancora da usare."""
+    found = _read(_path(root, approval_id))[0].get("used")
+    return None if found is None else str(found)
+
+
+def mark_used(root: Path, approval_id: str, what: str) -> None:
+    """Scrive nella voce che il sì è servito per `what`: resta anche se si perde il registro di chi
+    l'ha usato. Un sì già usato è `APPROVAL_STALE`."""
+    path = _path(root, approval_id)
+    with file_lock(path):
+        meta, body = _read(path)
+        if meta.get("used") is not None:
+            raise _fail("APPROVAL_STALE", f"{approval_id} è già servita: {clip(meta['used'])}")
+        write_entry(path, {**meta, "used": what}, body)
+
+
+def of_run(root: Path, since: datetime | None) -> list[dict]:
+    """Le voci create da `since` in poi (l'esecuzione corrente), in ordine di ID."""
+    return sorted((m for m in _all(root) if clock.at_or_after(m.get("created"), since)),
+                  key=lambda m: (len(str(m.get("id"))), str(m.get("id"))))
+
+
+def asks_production(meta: dict) -> bool:
+    """La richiesta riguarda la produzione: il gate della fase di rilascio, o un'`action` con la riga."""
+    if meta.get("kind") == "approval":
+        return meta.get("phase") in GATE_PHASES["rilascio"]
+    return meta.get("kind") == "action" and bool(deploy_lines(meta))
+
+
+def _moment(meta: dict, name: str) -> datetime:
+    value = meta.get(name)
+    try:
+        return clock.parse_iso(value.isoformat() if isinstance(value, datetime) else str(value))
+    except AvtError:
+        raise AvtError("STATE_CORRUPT", f"{meta.get('id')}: contenuto non valido") from None
+
+
+def is_positive(root: Path, meta: dict, exact: bool = False) -> bool:
+    """Un sì: `approve` per un'`action` o con `exact`, ogni opzione tranne `reject` per il gate di una
+    fase."""
+    kind = str(meta.get("kind"))
+    try:
+        require_approved(root, str(meta.get("id")), kinds=(kind,),
+                         answer="approve" if exact or kind == "action" else None)
+    except AvtError as exc:
+        if exc.code in ("APPROVAL_NOT_FOUND", "APPROVAL_PENDING", "APPROVAL_NEGATIVE"):
+            return False
+        raise
+    return True
+
+
+def granted(root: Path, metas: list[dict], counts: Callable[[dict], bool], moment: datetime,
+            exact: bool = False) -> list[dict]:
+    """Le richieste di `metas` che `counts` con un sì già dato a `moment`, dalla più vecchia: la regola
+    unica del gate e della supervisione. Una richiesta respinta o ancora senza risposta annulla quelle
+    prima: se è l'ultima, la lista è vuota. Con `exact` è un sì solo `approve`."""
+    out: list[dict] = []
+    for meta in metas:
+        if counts(meta) and _moment(meta, "created") <= moment:
+            yes = is_positive(root, meta, exact) and _moment(meta, "answered_at") <= moment
+            out = [*out, meta] if yes else []
+    return out
 
 
 def _same_file(one: Path, two: Path) -> bool:

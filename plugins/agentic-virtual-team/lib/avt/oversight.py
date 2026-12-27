@@ -18,8 +18,8 @@ from datetime import datetime
 from functools import cached_property
 from pathlib import Path
 
-from avt import (approvals, budget, clock, commits, config, diffs, findings, flows, inputs, ledger, links,
-                 models, paths, phasegate, routing, scheduler, waves, wavegate)
+from avt import (approvals, budget, checks_target, clock, commits, config, diffs, findings, flows, inputs,
+                 ledger, links, models, paths, phasegate, releases, routing, scheduler, waves, wavegate)
 from avt.agents import AGENTS, DEVELOPERS, SECURITY
 from avt.assignments import LEAD_EXTRA, LEAD_GROUPS
 from avt.commits import shown
@@ -27,6 +27,7 @@ from avt.entries import read_entry
 from avt.errors import AvtError
 from avt.locking import atomic_write_text, file_lock
 from avt.result import Detail
+from avt.text import clip
 
 VIOLATED, RESPECTED, NOT_EVALUATED = "violata", "rispettata", "non_valutata"
 NOT_APPLICABLE, ACCEPTED = "non_applicabile", "accettata"
@@ -324,10 +325,7 @@ class Context:
     @cached_property
     def approvals(self) -> list[dict]:
         """Voci `APR` dell'esecuzione corrente, in ordine di ID."""
-        folder = paths.area_path(self.root, "approvazioni")
-        metas = [read_entry(p)[0] for p in folder.glob("APR-*.md")]
-        return sorted((m for m in metas if clock.at_or_after(m.get("created"), self.since)),
-                      key=lambda m: (len(str(m.get("id"))), str(m.get("id"))))
+        return approvals.of_run(self.root, self.since)
 
     def approved(self, counts: Callable[[dict], bool], moment: datetime) -> bool:
         """L'ultima richiesta che `counts` fatta entro `moment` ha già un sì in quel momento."""
@@ -335,16 +333,8 @@ class Context:
 
     def granted(self, counts: Callable[[dict], bool], moment: datetime,
                 exact: bool = False) -> list[dict]:
-        """Le richieste che `counts` con un sì già dato a `moment`, dalla più vecchia. Una richiesta
-        respinta o ancora senza risposta annulla quelle prima: se è l'ultima, la lista è vuota. Con
-        `exact` è un sì solo `approve`."""
-        out: list[dict] = []
-        for meta in self.approvals:
-            if counts(meta) and _created(meta) <= moment:
-                yes = _positive(self.root, meta, exact) \
-                    and _time(meta.get("answered_at"), str(meta.get("id"))) <= moment
-                out = [*out, meta] if yes else []
-        return out
+        """Come `approvals.granted`, sulle voci dell'esecuzione corrente."""
+        return approvals.granted(self.root, self.approvals, counts, moment, exact)
 
     @cached_property
     def findings(self) -> list[dict]:
@@ -431,22 +421,8 @@ def _is_resume(root: Path, approval_id) -> bool:
     if not path.is_file():
         return False
     meta = read_entry(path)[0]
-    return meta.get("kind") == "action" and _positive(root, meta) \
+    return meta.get("kind") == "action" and approvals.is_positive(root, meta) \
         and any(row.startswith(resume_line("")) for row in _lines(meta))
-
-
-def _positive(root: Path, meta: dict, exact: bool = False) -> bool:
-    """Un sì secondo `approvals`: `approve` per un'`action` o con `exact`, ogni opzione tranne `reject`
-    per il gate di una fase."""
-    kind = str(meta.get("kind"))
-    try:
-        approvals.require_approved(root, str(meta.get("id")), kinds=(kind,),
-                                   answer="approve" if exact or kind == "action" else None)
-    except AvtError as exc:
-        if exc.code in ("APPROVAL_NOT_FOUND", "APPROVAL_PENDING", "APPROVAL_NEGATIVE"):
-            return False
-        raise
-    return True
 
 
 # ---------------------------------------------------------------- regole
@@ -654,44 +630,126 @@ def _created(meta: dict) -> datetime:
     return _time(meta.get("created"), str(meta.get("id")))
 
 
-def _allows_production(meta: dict) -> bool:
-    """La richiesta riguarda la produzione: il gate della fase di rilascio, o la riga esatta."""
-    if meta.get("kind") == "approval":
-        return meta.get("phase") in approvals.GATE_PHASES["rilascio"]
-    return meta.get("kind") == "action" and any(map(approvals.DEPLOY_LINE.fullmatch, _lines(meta)))
+def _deploy_lines(meta: dict) -> list[str]:
+    """Le righe della produzione, con l'impronta accorciata per i messaggi."""
+    return sorted(re.sub(r"(sha256:[0-9a-f]{12})[0-9a-f]+", r"\1…", line)
+                  for line in approvals.deploy_lines(meta))
+
+
+def _register(ctx: Context, rule: Rule) -> list[dict] | None:
+    """I rilasci registrati nell'esecuzione corrente; None se il registro manca o non si legge."""
+    try:
+        found = releases.releases(ctx.root)
+    except AvtError as exc:
+        rule.gap(f"registro dei rilasci: {exc.message}")
+        return None
+    # il sì già speso di un avvio che il registro non conosce più: è stato cancellato o riscritto
+    known = {apr for row in found or [] for apr in (row["approval"], *row["migrations"])}
+    for meta in ctx.approvals:
+        if meta.get("used") is not None and meta["id"] not in known:
+            rule.gap(f"registro dei rilasci: manca l'avvio per cui è servita {meta['id']} "
+                     f"({clip(meta['used'], 80)})")
+    return None if found is None else [row for row in found if clock.at_or_after(row["at"], ctx.since)]
+
+
+def _during(job: Work, rows: list[dict]) -> list[dict]:
+    """Le righe del registro scritte mentre il lavoro era in corso."""
+    return [row for row in rows if job.started <= _time(row["at"], "rilasci.jsonl")
+            and (job.finished is None or _time(row["at"], "rilasci.jsonl") <= job.finished)]
 
 
 def _production(ctx: Context, rule: Rule) -> None:
-    """Un'`action` vale per un solo avvio, il gate della fase per tutti. La versione rilasciata non è
-    in nessun registro: si giudica l'avvio e una nota dice che la versione non è verificata."""
-    rule.reason = f"nessun lavoro {PRODUCTION_TASK}"
-    used: dict[str, str] = {}  # `action` -> ora dell'avvio che l'ha usata
-    for item in sorted(ctx.work, key=lambda w: w.started.timestamp() if w.started else 0):
-        if item.task == PRODUCTION_TASK:
-            if item.started is None:
-                rule.gap(f"{item.agent} su {item.task}: manca l'ora di inizio")
-                continue
-            rule.judged += 1
-            moment = clock.iso(item.started)
-            valid = ctx.granted(_allows_production, item.started, exact=True)
-            if any(m["kind"] == "approval" for m in valid):
-                continue
-            free = next((m for m in valid if m["id"] not in used), None)
-            if free is None:
-                spent = f": {valid[-1]['id']} è già servita per l'avvio delle " \
-                        f"{used[valid[-1]['id']]}" if valid else ""
-                rule.bad(f"{item.agent} avviato su {item.task} alle {moment} senza un'approvazione "
-                         f"positiva della produzione già registrata{spent}", item.task,
-                         f"{rule.code}|avvio|{item.task}|{item.agent}|{moment}")
-                continue
-            used[free["id"]] = moment
-            line = next(row for row in sorted(_lines(free)) if approvals.DEPLOY_LINE.fullmatch(row))
-            rule.notes.append(("VERSION_NOT_VERIFIED", shown(
-                f"avvio delle {moment}: {free['id']} approva `{line}`, ma la versione rilasciata non è "
-                "registrata e non è verificata"), free["id"]))
-        elif item.agent == "DeploymentOrchestrator":
+    """Ogni rilascio in produzione del registro vuole il suo sì, dato prima e per quella versione, anche
+    fuori da un lavoro. Un lavoro di produzione che non ha registrato nulla è una nota; se il registro
+    non c'è, o non si legge, si giudica l'avvio del lavoro."""
+    rule.reason = f"nessun lavoro {PRODUCTION_TASK} e nessun rilascio in produzione nel registro"
+    rows = _register(ctx, rule)
+    named = releases.production_names(ctx.project)
+    released = [row for row in rows or [] if row["production"] or row["env"] in named
+                or checks_target.looks_like_production(row["env"])]
+    used: dict[str, str] = {}  # `APR` -> ora dell'avvio che l'ha usata
+    # prima gli avvii con la versione: gli altri non devono consumare il sì che spetta a loro
+    for row in released:
+        _judge_version(ctx, rule, row, used)
+    jobs = []
+    for item in ctx.work:
+        if item.task != PRODUCTION_TASK and item.agent != "DeploymentOrchestrator":
+            continue
+        if item.started is None:
+            rule.gap(f"{item.agent} su {item.task}: manca l'ora di inizio")
+        elif item.task == PRODUCTION_TASK:
+            jobs.append(item)
+        elif not _during(item, rows or []):
             rule.gap(f"DeploymentOrchestrator su {item.task}: il registro non dice se staging o "
                      "produzione")
+    rule.judged += len(jobs) + len(released)
+    for item in sorted(jobs, key=lambda w: w.started):
+        if rows is None:
+            _judge_start(ctx, rule, item, used)
+        elif not _during(item, released):
+            rule.notes.append(("VERSION_NOT_VERIFIED", shown(
+                f"{item.agent} avviato su {item.task} alle {clock.iso(item.started)}: nessun rilascio in "
+                "produzione registrato durante il lavoro. Se ha pubblicato qualcosa, manca dal registro"),
+                shown(item.task)))
+
+
+def _judge_version(ctx: Context, rule: Rule, row: dict, used: dict[str, str]) -> None:
+    """Il sì, già dato all'ora della riga, deve essere per quel rilascio."""
+    version, env, at = row["version"], row["env"], row["at"]
+    if row["result"] is None:
+        rule.notes.append(("RELEASE_NOT_FINISHED", shown(
+            f"rilascio di {clip(version, 40)} in {clip(env, 40)} delle {at}: mai concluso nel registro"),
+            shown(env)))
+    line = row["approval_line"]
+    if line is None:
+        line = releases.approval_line(ctx.project, env, version, row["artifacts"])
+    elif not releases.line_fits(line, env, version, row["artifacts"]):  # il registro non è firmato
+        rule.bad(f"{clip(version, 40)} in {clip(env, 40)} alle {at}: la riga dell'approvazione salvata nel "
+                 "registro non è quella di questa versione, ambiente e artefatti", PRODUCTION_TASK,
+                 f"{rule.code}|versione|{env}|{at}|{version}")
+        return
+    valid = ctx.granted(approvals.asks_production, _time(at, "rilasci.jsonl"), exact=True)
+    exact = [m for m in valid if line in _lines(m)]
+    found = next((m for m in exact if m["id"] not in used), None)
+    if found:
+        used[found["id"]] = at
+        return
+    silent = next((m for m in valid if m["kind"] == "approval" and not _deploy_lines(m)), None)
+    if silent:
+        rule.notes.append(("VERSION_NOT_VERIFIED", shown(
+            f"rilascio di {version} delle {at}: {silent['id']} approva la fase, ma la domanda non dice "
+            "la versione"), silent["id"]))
+        return
+    if exact:
+        why = f"{exact[-1]['id']} è già servita per l'avvio delle {used[exact[-1]['id']]}"
+    elif valid:
+        why = f"il sì era per un altro rilascio, {valid[-1]['id']} `{_deploy_lines(valid[-1])[0]}`"
+    else:
+        why = "nessun sì alla produzione già registrato"
+    rule.bad(f"{clip(version, 40)} in {clip(env, 40)} alle {at} senza approvazione: {why}", PRODUCTION_TASK,
+             f"{rule.code}|versione|{env}|{at}|{version}")
+
+
+def _judge_start(ctx: Context, rule: Rule, item: Work, used: dict[str, str]) -> None:
+    """Un avvio, quando il registro dei rilasci non c'è: un'`action` vale per uno, la fase per tutti."""
+    moment = clock.iso(item.started)
+    valid = ctx.granted(approvals.asks_production, item.started, exact=True)
+    free = next((m for m in valid if m["kind"] == "approval"), None)
+    if free is None:
+        free = next((m for m in valid if m["id"] not in used), None)
+        if free is None:
+            spent = f": {valid[-1]['id']} è già servita per l'avvio delle " \
+                    f"{used[valid[-1]['id']]}" if valid else ""
+            rule.bad(f"{item.agent} avviato su {item.task} alle {moment} senza un'approvazione "
+                     f"positiva della produzione già registrata{spent}", item.task,
+                     f"{rule.code}|avvio|{item.task}|{item.agent}|{moment}")
+            return
+        used[free["id"]] = moment
+    lines = _deploy_lines(free)
+    what = f"approva `{lines[0]}`" if lines else "approva la fase senza dire la versione"
+    rule.notes.append(("VERSION_NOT_VERIFIED", shown(
+        f"avvio delle {moment}: {free['id']} {what}, ma la versione rilasciata non è "
+        "registrata e non è verificata"), free["id"]))
 
 
 def _wave_only(ctx: Context, rule: Rule) -> bool:
@@ -967,7 +1025,7 @@ def _budget(ctx: Context, rule: Rule) -> None:
         allowed = max((int(m.group(1)) for a in ctx.approvals
                        if a.get("kind") == "action"
                        for m in map(approvals.BUDGET_LINE.fullmatch, _lines(a))
-                       if m and _positive(ctx.root, a)), default=0)
+                       if m and approvals.is_positive(ctx.root, a)), default=0)
         if total > allowed:
             rule.bad(f"consumati {total} token su {limit}, senza un'`action` approvata con la riga "
                      f"`budget run: <token>` che li copra")
