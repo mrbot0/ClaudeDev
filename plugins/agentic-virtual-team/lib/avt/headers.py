@@ -4,20 +4,17 @@ Una sola GET verso un indirizzo ammesso da `checks_target.check_url`. `evaluate`
 non la sola presenza. Il corpo non si legge. I messaggi non riportano mai valori ricevuti (nonce,
 cookie, parametri): solo nomi, parole note e numeri."""
 
-import http.client
 import re
-import threading
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
-from avt import checks_target
+from avt import checks_target, httpget
 from avt.result import Detail
 from avt.text import cap_details, clip
 
 TIMEOUT_S = 10.0
-MAX_BYTES = 1024 * 1024
 MIN_HSTS_S = 31_536_000  # un anno: OWASP ASVS 5.0, 3.4.1
 TRIAL_HSTS_S = 86_400  # un giorno: da qui a un anno e una fase di avvio, non un errore
 
@@ -44,71 +41,15 @@ Pairs = list[tuple[str, str]]
 
 # ---------------------------------------------------------------- richiesta
 
-class _Bounded:
-    """Il flusso della risposta con un tetto di byte: `http.client` ne ha solo per riga."""
-
-    def __init__(self, stream) -> None:
-        self.stream, self.left = stream, MAX_BYTES
-
-    def readline(self, limit: int = -1) -> bytes:
-        line = self.stream.readline(limit)
-        self.left -= len(line)
-        if self.left < 0:
-            raise http.client.HTTPException(f"intestazioni oltre {MAX_BYTES} byte")
-        return line
-
-    def __getattr__(self, name):
-        return getattr(self.stream, name)
-
-
-class _Response(http.client.HTTPResponse):
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
-        self.fp = _Bounded(self.fp)
-
-    def _read_status(self):
-        """Salta le risposte provvisorie (103 Early Hints): `http.client` salta solo 100."""
-        while True:
-            version, status, reason = super()._read_status()
-            if not 102 <= status < 200:
-                return version, status, reason
-            http.client.parse_headers(self.fp)
-
-
-def _ask(url: str) -> tuple[int, Pairs]:
-    """Stato e intestazioni nell'ordine ricevuto, ripetizioni comprese. `http.client` non segue i
-    reindirizzamenti e non usa i proxy dell'ambiente."""
-    parts = urlsplit(url)
-    kind = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
-    connection = kind(parts.hostname, parts.port, timeout=TIMEOUT_S)
-    connection.response_class = _Response
-    try:
-        path = quote(parts.path or "/", safe="/%:@!$&'()*+,;=~-._")
-        query = f"?{quote(parts.query, safe='/%:@!$&()*+,;=~-._?')}" if parts.query else ""
-        connection.request("GET", path + query, headers={
-            "User-Agent": "avt-security-headers", "Accept": "text/html,*/*;q=0.8",
-            "Connection": "close"})
-        answer = connection.getresponse()
-        return answer.status, answer.getheaders()
-    finally:
-        connection.close()
-
-
 def fetch(url: str) -> tuple[int, Pairs] | str:
-    """La risposta, o perche non c'e. L'attesa ha una scadenza unica: il tempo massimo del socket
-    ricomincerebbe a ogni byte e non vale per il DNS."""
-    outcome: list = []
-
-    def ask() -> None:
-        try:
-            outcome.append(_ask(url))
-        except (OSError, http.client.HTTPException, ValueError) as exc:
-            outcome.append(f"nessuna risposta utilizzabile ({type(exc).__name__})")
-
-    worker = threading.Thread(target=ask, daemon=True)
-    worker.start()
-    worker.join(TIMEOUT_S)
-    return outcome[0] if outcome else f"nessuna risposta entro {TIMEOUT_S:g} s"
+    """Stato e intestazioni nell'ordine ricevuto, ripetizioni comprese, o perche non ci sono."""
+    try:
+        answer = httpget.get(url, {"User-Agent": "avt-security-headers",
+                                   "Accept": "text/html,*/*;q=0.8"},
+                             body=False, timeout_s=TIMEOUT_S)
+    except httpget.RequestFailed as exc:
+        return f"nessuna risposta utilizzabile ({exc})"
+    return answer.status, answer.pairs
 
 
 # ---------------------------------------------------------------- valutazione

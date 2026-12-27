@@ -12,17 +12,15 @@ e `AVT_TARGET_URL`. Senza `{report}` un'uscita 0 non dice se dei test sono girat
 (mai la produzione), poi che l'ambiente risponda; solo allora la suite parte. Nessun test si ripete:
 una ripetizione nasconderebbe l'instabilita, che si legge invece dal report (`TEST_FLAKY`)."""
 
-import http.client
 import re
 import tempfile
-import threading
 import unicodedata
 from itertools import chain
 from pathlib import Path, PurePosixPath
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree
 
-from avt import checks, checks_target, config, ignored, inputs, junit, locking, paths, tools
+from avt import checks, checks_target, config, httpget, ignored, inputs, junit, locking, paths, tools
 from avt.errors import AvtError
 from avt.links import is_link
 from avt.redact import redact
@@ -182,42 +180,15 @@ def _check_command(project: dict, argv: list[str], url: str, root: Path | None =
 
 # ---------------------------------------------------------------- ambiente
 
-def _answer(url: str) -> int:
-    """Lo stato HTTP di una sola GET. `http.client` non segue i reindirizzamenti e non usa proxy;
-    il corpo non si legge."""
-    parts = urlsplit(url)
-    kind = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
-    connection = kind(parts.hostname, parts.port, timeout=READY_TIMEOUT_S)
-    try:
-        path = quote(parts.path or "/", safe="/%:@!$&'()*+,;=~-._")
-        query = f"?{quote(parts.query, safe='/%:@!$&()*+,;=~-._?')}" if parts.query else ""
-        connection.request("GET", path + query, headers={"User-Agent": "avt-e2e",
-                                                         "Connection": "close"})
-        return connection.getresponse().status
-    finally:
-        connection.close()
-
-
 def not_ready(url: str) -> str | None:
     """Perche l'ambiente non e pronto, `None` se risponde. Ogni stato sotto 500 e una risposta,
-    anche un reindirizzamento o un 404. L'attesa ha una scadenza unica: il tempo massimo del socket
-    da solo ricomincerebbe a ogni byte (e non vale per il DNS)."""
-    outcome: list = []
-
-    def ask() -> None:
-        try:
-            outcome.append(_answer(url))
-        except (OSError, http.client.HTTPException, ValueError) as exc:
-            outcome.append(f"{type(exc).__name__}: {exc}")
-
-    worker = threading.Thread(target=ask, daemon=True)
-    worker.start()
-    worker.join(READY_TIMEOUT_S)
-    if not outcome:
-        return f"nessuna risposta entro {READY_TIMEOUT_S:g} s"
-    if isinstance(outcome[0], str):
-        return clip(outcome[0])
-    return f"risponde con lo stato {outcome[0]}" if outcome[0] >= 500 else None
+    anche un reindirizzamento o un 404."""
+    try:
+        status = httpget.get(url, {"User-Agent": "avt-e2e"}, body=False,
+                             timeout_s=READY_TIMEOUT_S).status
+    except httpget.RequestFailed as exc:
+        return str(exc)
+    return f"risponde con lo stato {status}" if status >= 500 else None
 
 
 # ---------------------------------------------------------------- esecuzione

@@ -287,7 +287,7 @@ def test_environment_too_slow(project_root, server, monkeypatch):
 ])
 def test_never_production(project_root, monkeypatch, environments, env):
     _never(monkeypatch)
-    monkeypatch.setattr(e2e, "_answer", lambda url: pytest.fail("indirizzo contattato"))
+    monkeypatch.setattr(e2e, "not_ready", lambda url: pytest.fail("indirizzo contattato"))
     _config(project_root, environments=environments, dast_allowlist=["https://app.example.com"],
             checks={"e2e": {"ordini": ["pytest"]}})
     status, _, details = e2e.run(project_root, "ordini", env)
@@ -382,7 +382,7 @@ def test_allowed_addresses_in_the_command(project_root, server):
 
 
 def test_environment_on_the_production_host_with_another_port(project_root, monkeypatch):
-    monkeypatch.setattr(e2e, "_answer", lambda url: 200)
+    monkeypatch.setattr(e2e, "not_ready", lambda url: None)
     monkeypatch.setattr(tools, "run", lambda argv, *a, **k: tools.ToolRun(
         "x", argv, 0, "", "", False, False, False, 1))
     for argument, status in (("{url}/x", "not_run"), ("{url}/,https://app.example.com", "fail"),
