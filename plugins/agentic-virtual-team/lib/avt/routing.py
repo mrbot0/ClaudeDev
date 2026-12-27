@@ -229,7 +229,10 @@ class _Facts:
         return self._cache[key]
 
     def content(self, patterns: list[str]) -> bool:
-        return any(p in line for c in self.changes for line in c.added for p in patterns)
+        # la documentazione può citare un'API senza usarla
+        return any(p in line for c in self.changes
+                   if c.unparsed or PurePosixPath(c.path).suffix.lower() not in NON_CODE_EXTENSIONS
+                   for line in c.added for p in patterns)
 
     def globs(self, patterns: list[str]) -> bool:
         # percorso illeggibile: corrisponde a ogni glob (fail closed)

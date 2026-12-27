@@ -1142,7 +1142,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 
 | Codice | Severità / stato | Significato | Chi lo emette |
 |---|---|---|---|
-| `APPROVAL_COMMITTED` | `fail` | la voce, con o senza risposta, è già in un commit o nell'indice di git: serve un'approvazione nuova | `approval.py check` |
+| `APPROVAL_COMMITTED` | `fail` | la voce, con o senza risposta, è già in un commit o nell'indice di git: serve un'approvazione nuova | `approval.py check`, `zap-run.py`, `deps-update.py apply` |
 | `COMMIT_INVALID` | rilievo | messaggio fuori dal formato Conventional Commits: nessuna versione proposta | `commit-lint.py`, `semver-bump.py` |
 | `NO_COMMITS` | avviso, `not_run` | intervallo vuoto | `commit-lint.py`, `semver-bump.py` |
 | `BUMP_UNCERTAIN` | avviso | un `revert` conta come patch, ma può essere incompatibile; il tag proposto esiste già o ce n'è uno più alto | `semver-bump.py` |
@@ -1413,14 +1413,14 @@ rules:
     reviewers: [BestPracticeIdiomatic, TestingRegression, SecuritySAST]
   - match: {algorithmic_change: true, tags: [algorithm]}  # tag: task marcati dal WavePlanner
     reviewers: [InductionAlgorithmic]
-  - match: {content_patterns: ["async ", "await ", "Thread", "Lock", "goroutine", "synchronized"]}
+  - match: {content_patterns: ["async ", "await ", "Thread", "Lock", "goroutine", "synchronized", "go func", "chan ", "sync.Mutex", "sync.RWMutex", "sync.WaitGroup"]}
     reviewers: [ResourceConcurrency]
-  - match: {globs: ["**/*.sql", "**/migrations/**", "**/models.py", "**/*.prisma"]}
+  - match: {globs: ["**/*.sql", "**/migrations/**", "**/alembic/**", "**/models.py", "**/*.prisma"], content_patterns: [".objects.", "session.query(", "session.execute(", "createQueryBuilder("]}
     reviewers: [DatabaseOptimizer]
-  - match: {globs: ["**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.css", "**/*.scss"]}
+  - match: {globs: ["**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte", "**/*.css", "**/*.scss"]}
     reviewers: [AccessibilityUX, Localization]
     optional_reviewers: [PlaywrightTest]                 # solo se i test browser sono richiesti
-  - match: {globs: ["**/locales/**", "**/locale/**", "**/i18n/**", "**/lang/**", "**/translations/**", "**/*.arb", "**/*.po"]}
+  - match: {globs: ["**/locales/**", "**/locale/**", "**/i18n/**", "**/lang/**", "**/translations/**", "**/messages/**", "**/*.arb", "**/*.po"]}
     reviewers: [Localization]
   - match: {globs: ["**/package.json", "**/package-lock.json", "**/pyproject.toml", "**/uv.lock", "**/poetry.lock", "**/requirements*.txt", "**/pom.xml", "**/build.gradle*", "**/*.csproj", "**/Cargo.toml", "**/Cargo.lock", "**/go.mod", "**/go.sum"]}
     before: [DependencyManager]
@@ -1431,7 +1431,7 @@ rules:
     reviewers: [DataEncodingFormat]
   - match: {content_patterns: ["ctypes", "cffi", "wasm", "WebAssembly.", "JNI", "System.loadLibrary", "import \"C\"", "extern \"C\"", "extern \"system\"", "#[no_mangle]", "pyo3", "#[pyfunction]", "#[pymodule]", "pybind11", "napi", "Napi::", "node_api.h", "DllImport", "LibraryImport"]}
     reviewers: [LanguageInteroperability]
-  - match: {globs: [".github/workflows/**", ".gitlab-ci.yml", "azure-pipelines.yml", "**/Dockerfile", "**/*.tf", "**/k8s/**", "**/helm/**"]}
+  - match: {globs: [".github/workflows/**", ".gitlab-ci.yml", "azure-pipelines.yml", "**/Dockerfile", "**/Dockerfile.*", "**/Containerfile", "**/*.tf", "**/k8s/**", "**/helm/**"]}
     reviewers: [CICDRelease]
   - match: {tags: [pii, payments]}                       # tag assegnati in architettura ai componenti
     reviewers: [ComplianceRegulatory]
@@ -1747,6 +1747,7 @@ agents:
   IaCArchitect:           {min: sonnet, default: opus,   max: opus}
   FeatureResearch:        {min: sonnet, default: opus,   max: opus}
   OversightMonitor:       {min: sonnet, default: sonnet, max: opus}   # supervisione: mai sotto sonnet
+  # … i revisori hanno le gamme del file 06, sezione 3.2
   # … una riga per ognuno dei 99 agenti; il predefinito coincide con la colonna "Modello" del catalogo
 task_types:                          # spostamento del predefinito per tipo di compito (in livelli: -1, 0, +1)
   mechanical_edit: -1                # modifica meccanica, es. stessa correzione su più file

@@ -23,7 +23,12 @@ git --no-pager log --oneline --no-show-signature origin/main..HEAD
 git --no-pager diff --no-ext-diff --no-textconv --stat origin/main...HEAD
 ```
 
-Sostituisci `main` con il ramo di destinazione. Fermati con `BLOCKED` se `git status` elenca qualcosa (`.team-memory/` è esclusa: la cambia il team mentre lavora), se sei su un ramo protetto, se l'intervallo è vuoto o se resta aperto un rilievo `critical` o `important`. `origin/main` può essere vecchio: `git fetch` contatta il server, quindi dichiara la data dell'ultimo aggiornamento se non lo fai.
+Sostituisci `main` con il ramo di destinazione. Una di queste condizioni vieta `git push`, `pr create` e `pr merge`: `git status` elenca qualcosa (`.team-memory/` è esclusa: la cambia il team mentre lavora), sei su un ramo protetto, l'intervallo è vuoto, resta aperto un rilievo `critical` o `important`.
+
+- **Ti è chiesta la consegna** (`fix`, `feature`, `new-project`): chiudi con `BLOCKED` e il motivo.
+- **Flusso `review`**: i rilievi aperti sono il risultato, non un ostacolo. Prepara il testo e l'elenco dei rilievi; se la pull request esiste già, anche i commenti (`pr review`), che restano pubblicabili con la loro approvazione. Senza ramo o senza pull request consegna solo l'elenco. Chiudi con `DONE_WITH_CONCERNS` e scrivi che cosa impedisce di pubblicare o unire.
+
+ `origin/main` può essere vecchio: `git fetch` contatta il server, quindi dichiara la data dell'ultimo aggiornamento se non lo fai.
 
 Poi i messaggi e i conflitti rimasti:
 

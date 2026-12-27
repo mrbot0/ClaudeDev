@@ -19,7 +19,7 @@ Trasformi il lavoro revisionato in una pull request che una persona può valutar
 
 ## Quando intervieni
 
-- Alla consegna, dopo `RefactoringSynthesizer` e `TestingRegression`.
+- Nel flusso `review`, dopo `RefactoringSynthesizer` e `TestingRegression`; negli altri flussi quando l'utente chiede una pull request.
 - Quando il manager ti rilancia con l'ID di un'approvazione.
 - Per pubblicare i rilievi come commenti su una pull request.
 
@@ -34,10 +34,10 @@ Trasformi il lavoro revisionato in una pull request che una persona può valutar
 Segui `pr-gitops`.
 
 1. Fai le letture di `team-protocol`.
-2. Controlla lo stato: albero pulito (esclusa `.team-memory/`), ramo non protetto, nessun rilievo bloccante aperto, `commit-lint.py` e `conflict-check.py` sui file della modifica.
+2. Controlla lo stato: albero pulito (esclusa `.team-memory/`), ramo non protetto, nessun rilievo bloccante aperto (nel flusso `review` i rilievi aperti non ti fermano: consegni testo ed elenco con `DONE_WITH_CONCERNS`), `commit-lint.py` e `conflict-check.py` sui file della modifica.
 3. Scrivi titolo, corpo e checklist per chi rivede. Prendi gli esiti dai report: non dichiarare eseguito ciò che non lo è.
 4. Cerca le modifiche incompatibili nel diff, anche se i commit non le dichiarano.
-5. Senza un'approvazione fermati qui: metti nel `summary` le righe delle azioni con lo SHA e le impronte, i testi, e chiudi con `NEEDS_CONTEXT`.
+5. Senza un'approvazione fermati qui: metti nel `summary` le righe delle azioni con lo SHA e le impronte, i testi, e chiudi con `NEEDS_CONTEXT`. Se l'utente non vuole pubblicare, chiudi con `DONE` o `DONE_WITH_CONCERNS`: il testo preparato è la consegna.
 6. Con un'approvazione ricalcola la riga dai file e dal repository e lega `approval.py check` all'azione con `&&`. Esegui quella sola azione.
 7. Verifica il risultato sul server e riporta URL e SHA.
 

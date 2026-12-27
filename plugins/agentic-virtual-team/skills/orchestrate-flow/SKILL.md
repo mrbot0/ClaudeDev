@@ -63,6 +63,9 @@ Gli ID dei task di fase sono l'ID della fase; il lavoro di wave usa `Wnn-Tnn`, i
 | sviluppo | `Wnn-post-code` | `DependencyManager`, sicurezza e ricerca di bug | `review` |
 | sviluppo | `Wnn-e2e` | `E2EQuality`, se la wave collega più componenti | `integration` |
 | sviluppo | `Wnn-accettazione` | `AcceptanceTraceability`, sui requisiti della wave | `review` |
+| sviluppo (`fix`) | `Wnn-rca` | `DebuggingRCA` | `debug` |
+| dove serve | `Wnn-merge` | `GitBranchConflict`, su un conflitto di merge | `integration` |
+| revisione; altrove se l'utente chiede una pull request | `Wnn-consegna` | `PRGitOps` | `summarize` |
 | dove serve | `Wnn-dati` | `TestData`, su richiesta di un altro agente | `mechanical_edit` |
 | accettazione | `accettazione` | `QualityLead` | `design` |
 | ogni fase | ID della fase | `DecisionScribe`, `ProjectReporter` | `summarize` |
@@ -123,6 +126,7 @@ Dopo ogni agente leggi il `summary` e agisci prima di proseguire:
 
 - **Blocco di domande per l'utente** (stato `NEEDS_CONTEXT`): chiedi all'utente in un solo messaggio, poi rilancia lo stesso agente (`enqueue` e `start`) con le risposte nel prompt.
 - **Richiesta di un'approvazione** (`SCAN_NEEDS_APPROVAL`, `MAJOR_NEEDS_APPROVAL`, un'installazione): avvia `ProjectReporter` con la domanda e le righe da copiare identiche; crea una voce `APR` di tipo `action` e ne restituisce l'ID. Presenta il messaggio, registra la risposta con `approval.py record` e, se è un sì, rilancia l'agente con l'ID nel prompt. Con `reject` rilancialo dicendogli di proseguire senza quell'azione.
+- **L'utente chiede una pull request** in `fix`, `feature` o `new-project`: a fase chiusa avvia `PRGitOps` (`Wnn-consegna`, tipo `summarize`).
 - **Conflitto di merge**: avvia `GitBranchConflict` (`Wnn-merge`, tipo `integration`); chi ha scritto il codice in conflitto lavora di nuovo solo dopo.
 - **Fallimento senza causa chiara** dopo due tentativi di correzione: avvia `DebuggingRCA` (`Wnn-rca`, tipo `debug`) prima del terzo.
 - **Avvisi di deprecazione** nel report o nei controlli di livello 2-3: dillo a `QualityLead`, che passa `--tags deprecated_use` a `route-reviewers.py`.

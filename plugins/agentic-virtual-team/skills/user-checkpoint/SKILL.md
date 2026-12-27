@@ -65,7 +65,7 @@ Chi prepara il messaggio (`ProjectReporter`) crea la voce, che restituisce l'ID 
 python "${CLAUDE_PLUGIN_ROOT}/skills/user-checkpoint/scripts/approval.py" --root "${CLAUDE_PROJECT_DIR}" create --phase <fase> --kind <approval|action|notification> --file <messaggio.md>
 ```
 
-Le fasi ammesse sono: `contesto`, `requisiti`, `architettura`, `piano`, `sviluppo`, `accettazione`, `rilascio`, `rilascio-produzione`, `business`. Per un'`action` la fase è quella in corso e il messaggio segue il modello dell'approvazione; la domanda e le righe da copiare identiche (`zap full: …`, `approval_line`) arrivano dall'agente che la chiede: non cambiarle. L'`EngineeringManager` presenta il messaggio all'utente com'è. Quando l'utente risponde, registra la risposta sull'ID dato da `ProjectReporter`:
+Le fasi ammesse sono: `contesto`, `requisiti`, `architettura`, `piano`, `sviluppo`, `revisione`, `accettazione`, `rilascio`, `rilascio-produzione`, `business`. Per un'`action` la fase è quella in corso e il messaggio segue il modello dell'approvazione; la domanda e le righe da copiare identiche (`zap full: …`, `approval_line`) arrivano dall'agente che la chiede: non cambiarle. L'`EngineeringManager` presenta il messaggio all'utente com'è. Quando l'utente risponde, registra la risposta sull'ID dato da `ProjectReporter`:
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/user-checkpoint/scripts/approval.py" --root "${CLAUDE_PROJECT_DIR}" record --id <APR-n> --answer <id-opzione> [--notes "<note>"]

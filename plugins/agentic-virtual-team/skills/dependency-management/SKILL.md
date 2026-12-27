@@ -23,6 +23,7 @@ Quando controlli, aggiungi o aggiorni le dipendenze di un progetto. La precarica
 - Prima della 1.0 il passaggio 0.2 → 0.3 conta come major: per npm e Cargo può cambiare l'API.
 - `deps-update.py apply` chiede l'approvazione per ogni major, senza giudicare se il progetto usa le API cambiate: quello lo scrivi tu nella domanda.
 - La distanza si misura dalla versione installata per il tuo manifest, non da ciò che la proposta dichiara.
+- L'approvazione va usata prima che la voce entri in un commit: dopo dà `APPROVAL_COMMITTED` e se ne chiede una nuova.
 - La domanda dell'approvazione contiene, per ogni major, la riga `approval_line` della proposta: da sola su una riga e identica. Se la cartella non è la radice la riga finisce con il suo nome: `npm: alfa 1.4.0 -> 2.0.0 (web)`. `MAJOR_NEEDS_APPROVAL` la ripete. In YAML usa un blocco, perché la riga contiene `: `:
 
 ```yaml

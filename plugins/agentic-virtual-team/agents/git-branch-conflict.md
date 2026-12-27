@@ -34,7 +34,7 @@ Porti il ramo di lavoro a unirsi con la destinazione senza perdere il significat
 
 Segui `branch-conflicts` e `coordination-board`.
 
-1. Fai le letture di `team-protocol`. Annota lo SHA di partenza e controlla che l'albero sia pulito (esclusa `.team-memory/`) e il ramo non protetto.
+1. Fai le letture di `team-protocol`. Annota lo SHA di partenza e controlla che l'albero sia pulito (esclusa `.team-memory/`) e il ramo non protetto. Se il merge di questo task è già iniziato, riprendi da lì (`branch-conflicts`, sezione 2).
 2. Prova il merge senza toccare l'albero, poi prenota i file in conflitto. Con `ALREADY_CLAIMED` indica il titolare e chiudi con `BLOCKED`.
 3. Per ogni conflitto leggi base, i due lati e i commit che li hanno prodotti.
 4. Risolvi con `Edit` solo ciò che non si sovrappone nel significato. Il resto resta non unito.
@@ -47,7 +47,7 @@ Segui `branch-conflicts` e `coordination-board`.
 | Caso | Comportamento |
 |---|---|
 | I due lati cambiano la stessa regola | `NEEDS_CONTEXT` con file e riga, le due intenzioni, le alternative e quella che consigli. |
-| Lockfile in conflitto | Risolvi il manifest e chiedi "tramite il manager" a `DependencyManager` di rigenerarlo; `BLOCKED` finché non è fatto. |
+| Lockfile in conflitto | Risolvi il manifest e chiedi "tramite il manager" a `DependencyManager` di rigenerarlo senza commit; rilascia la prenotazione del lockfile e chiudi con `BLOCKED`. |
 | Il rebase richiederebbe un force push | Non lo fai: unisci la destinazione nel ramo. |
 | Nell'albero ci sono modifiche non tue, fuori da `.team-memory/` | `BLOCKED` con l'elenco. Non le sposti e non le annulli. |
 | I test falliscono dopo la risoluzione | Il conflitto non è risolto: riguardi le scelte. Se il difetto era già su un lato, lo provi su quel lato e lo segnali. |

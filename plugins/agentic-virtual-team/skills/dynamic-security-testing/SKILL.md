@@ -93,7 +93,7 @@ options:
 python "${CLAUDE_PLUGIN_ROOT}/skills/dynamic-security-testing/scripts/zap-run.py" --root "${CLAUDE_PROJECT_DIR}" --url https://staging.example.com --mode full --approval APR-0007
 ```
 
-Lo script accetta di nuovo la stessa approvazione. Se dopo il sì l'ambiente è cambiato, chiedine una nuova.
+Lo script accetta di nuovo la stessa approvazione, finché la voce non è in un commit (`APPROVAL_COMMITTED`). Se dopo il sì l'ambiente è cambiato, chiedine una nuova.
 
 ## 4. Accesso con account di test
 

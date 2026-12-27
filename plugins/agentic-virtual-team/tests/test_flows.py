@@ -221,3 +221,10 @@ def test_evaluate_knows_the_tools_key():
     # chiave facoltativa `environment` (versioni degli strumenti)
     project = {"environment": {"versions": {"node": "22"}}}
     assert flows.evaluate("environment.versions.node == 22", project, {}) is True
+
+
+def test_every_flow_phase_accepts_an_approval():
+    from avt.approvals import PHASES
+    text = (Path(__file__).parents[1] / "skills/orchestrate-flow/templates/profiles.yaml").read_text(encoding="utf-8")
+    used = {phase["id"] for flow in yaml.safe_load(text)["flows"].values() for phase in flow["phases"]}
+    assert used <= set(PHASES)

@@ -30,6 +30,8 @@ git --no-pager merge-tree --write-tree --name-only HEAD origin/main
 
 `merge-tree` prova il merge senza toccare l'albero (git ≥ 2.38): uscita 0 pulito, 1 con conflitti, e in quel caso elenca i file. Un merge "pulito" può essere sbagliato lo stesso: vedi 4.
 
+**Ripresa.** Se `git rev-parse -q --verify MERGE_HEAD` risponde e il merge è di questo task (stesso ramo che entra, annotato nel `summary` o nel report precedente), non ripartire e non pretendere l'albero pulito: prenota di nuovo i file non uniti e riprendi da `conflict-check.py`. Se il merge non è tuo, `BLOCKED`.
+
 Annota lo SHA di partenza (`git rev-parse HEAD`) nel `summary`: è il punto a cui tornare. Prenota i file in conflitto (`coordination-board`).
 
 Poi unisci **senza** commit, anche quando il merge è pulito: i controlli della sezione 6 vengono prima.
@@ -88,7 +90,7 @@ Risolvi da solo **solo** se le modifiche non si toccano nel significato:
 
 ## 5. Lockfile
 
-Mai uniti a mano: un file che sembra valido può descrivere un insieme di versioni che nessuno ha mai provato. `LOCKFILE_CONFLICT` indica quali sono. Risolvi il **manifest**, lascia il lockfile non unito e chiedi "tramite il manager" a `DependencyManager` di rigenerarlo con il gestore. Chiudi con `BLOCKED` finché non è fatto.
+Mai uniti a mano: un file che sembra valido può descrivere un insieme di versioni che nessuno ha mai provato. `LOCKFILE_CONFLICT` indica quali sono. Risolvi il **manifest**, lascia il lockfile non unito e chiedi "tramite il manager" a `DependencyManager` di rigenerarlo con il gestore, **senza commit**: durante un merge un commit qualsiasi lo conclude, prima dei controlli della sezione 6. Prima di chiudere con `BLOCKED` rilascia il lockfile (`claims.py release --task <ID-task> --agent GitBranchConflict --files <lockfile>`), altrimenti `DependencyManager` trova `ALREADY_CLAIMED`. Quando è pronto riprendi come dice la sezione 2.
 
 ## 6. Finire
 

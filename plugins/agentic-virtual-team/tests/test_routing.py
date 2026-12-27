@@ -394,3 +394,24 @@ def test_cli_new_tags(project_root, run_script):
                            "--tags", "algorithm,deprecated_use")
     assert code == 0
     assert {"InductionAlgorithmic", "LegacyModernization"} <= {r["agent"] for r in out["reviewers"]}
+
+
+@pytest.mark.parametrize("path, line, agent", [
+    ("srv/pool.go", "go func() { ch <- 1 }()", "ResourceConcurrency"),
+    ("srv/pool.go", "var mu sync.Mutex", "ResourceConcurrency"),
+    ("web/views.py", "Order.objects.filter(open=True)", "DatabaseOptimizer"),
+    ("alembic/versions/01_a.py", "op.add_column('o', c)", "DatabaseOptimizer"),
+    ("Dockerfile.prod", "FROM alpine:3", "CICDRelease"),
+    ("Containerfile", "FROM alpine:3", "CICDRelease"),
+    ("src/App.svelte", "<h1>Ciao</h1>", "AccessibilityUX"),
+    ("messages/it.json", '{"a": "b"}', "Localization")])
+def test_real_files_reach_their_reviewer(project_root, path, line, agent):
+    _install(project_root)
+    assert agent in _agents(_route(project_root, _modified(path, added=[line])))
+
+
+def test_documentation_that_names_an_api_calls_nobody(project_root):
+    _install(project_root)
+    lines = ["json.dumps(x)", "async def f():", "import distutils"]
+    called = set(_agents(_route(project_root, _modified("README.md", added=lines))))
+    assert not called & {"ResourceConcurrency", "DataEncodingFormat", "LegacyModernization"}

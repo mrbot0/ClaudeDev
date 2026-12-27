@@ -58,6 +58,7 @@ Non avvii altri agenti. Messaggi, annunci e domande vanno "tramite il manager": 
 | Caso | Comportamento |
 |---|---|
 | Il progetto non ha dipendenze | `deps-check.py` dà `not_run` `NO_PACKAGE_SOURCES`: lo scrivi nel report e chiudi con `DONE`. |
+| È in corso un merge (`git rev-parse -q --verify MERGE_HEAD` risponde) | Rigeneri solo il lockfile chiesto da `GitBranchConflict` e lo lasci **senza commit**: il commit concluderebbe il merge. Rilasci il file e chiudi con `DONE_WITH_CONCERNS`. |
 | Nessuna modifica da fare | Report con l'esito dei controlli e `DONE`, senza commit. |
 | `MISSING_DEPENDENCY` come avviso, o su codice generato | Porti la prova (file e riga) nel report e chiudi con `DONE_WITH_CONCERNS`. Non aggiungi un pacchetto per zittire il controllo. |
 | `UNUSED_DEPENDENCY` | È un avviso: cerchi il nome in script, configurazioni e plugin prima di togliere il pacchetto. |

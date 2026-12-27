@@ -95,7 +95,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/dev-tracking/scripts/report-check.py" --roo
 - `STATUS_INVALID`: la sezione `Stato` non contiene esattamente uno tra `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED`.
 - `DRIFT_NOT_EXPLAINED`: un `UNDECLARED_FILE` il cui percorso non compare nella sezione `Scostamenti dal piano`. Conta come spiegazione il percorso scritto in qualunque forma (testo semplice, tra apici inversi, in un elenco, anche con `\`), meglio se seguito dal motivo.
 - `DRIFT_CHECK_FAILED` (errore, stato `error`): il confronto con git è fallito (riferimento sconosciuto, non è un repository, tempo scaduto, wave o registro illeggibili). Correggi la causa; non vale come controllo fatto.
-- `DRIFT_NOT_CHECKED` (avviso): il controllo degli scostamenti non è stato possibile. Succede se il file non si chiama `<ID-task>.report.md` o se il registro della wave non ha per il task un `start` con `--base` e un `finish` con `--commits` (o se `git` manca); il resto del report si controlla lo stesso. Non vale come controllo fatto.
+- `DRIFT_NOT_CHECKED` (avviso): il controllo degli scostamenti non è stato possibile. Succede se il file non si chiama `<ID-task>.report.md` o se il registro della wave non ha per il task un `start` con `--base` e un `finish` con `--commits` (o se `git` manca, o se la wave non ha un file, come nel flusso `fix`); il resto del report si controlla lo stesso. Non vale come controllo fatto.
 
 ## Chiudere
 

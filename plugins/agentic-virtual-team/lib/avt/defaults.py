@@ -149,6 +149,28 @@ _EXPLICIT_RANGES: dict[str, tuple[str, str, str]] = {
     "IaCArchitect": ("sonnet", "opus", "opus"),
     "FeatureResearch": ("sonnet", "opus", "opus"),
     "OversightMonitor": ("sonnet", "sonnet", "opus"),
+    # revisori: file 06, sezione 3.2
+    "InductionAlgorithmic": ("sonnet", "opus", "opus"),
+    "BestPracticeIdiomatic": ("haiku", "haiku", "sonnet"),
+    "IntegrationDependencies": ("haiku", "sonnet", "opus"),
+    "ArchitectureDesignPattern": ("sonnet", "opus", "opus"),
+    "ResourceConcurrency": ("sonnet", "sonnet", "opus"),
+    "TestingRegression": ("haiku", "sonnet", "opus"),
+    "DocAPIContract": ("haiku", "haiku", "sonnet"),
+    "KnowledgeSecurity": ("sonnet", "sonnet", "opus"),
+    "DataEncodingFormat": ("haiku", "sonnet", "opus"),
+    "LanguageInteroperability": ("sonnet", "opus", "opus"),
+    "DebuggingRCA": ("sonnet", "sonnet", "opus"),
+    "RefactoringSynthesizer": ("sonnet", "opus", "opus"),
+    "PRGitOps": ("haiku", "haiku", "sonnet"),
+    "GitBranchConflict": ("sonnet", "sonnet", "opus"),
+    "CICDRelease": ("haiku", "haiku", "sonnet"),
+    "PerformanceProfiling": ("sonnet", "sonnet", "opus"),
+    "DatabaseOptimizer": ("sonnet", "sonnet", "opus"),
+    "AccessibilityUX": ("haiku", "haiku", "sonnet"),
+    "Localization": ("haiku", "haiku", "sonnet"),
+    "ComplianceRegulatory": ("sonnet", "sonnet", "opus"),
+    "LegacyModernization": ("sonnet", "opus", "opus"),
 }
 
 

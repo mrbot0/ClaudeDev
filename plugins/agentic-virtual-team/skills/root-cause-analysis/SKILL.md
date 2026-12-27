@@ -81,11 +81,11 @@ Per gli strumenti temporanei:
 - Per ogni riga di log trova il punto del codice che la scrive. Cerca anche la riga che **manca**: dice fin dove si è arrivati.
 - Ricostruisci lo stato appena prima dell'errore: valori, transazioni aperte, lock, tentativi già fatti. Segna ciò che è letto e ciò che è dedotto.
 - Dump di memoria e log possono contenere segreti: non copiarli nel report, non spedirli fuori.
-- Sentry e Grafana si leggono tramite MCP solo se già collegati (`mcp-usage`), in sola lettura.
+- I dati di Sentry e Grafana non li leggi tu: chiedili "tramite il manager", in sola lettura e solo se già collegati (`mcp-usage`).
 
 ## 7. Passaggio allo sviluppatore
 
-Lascia il test rosso nell'albero, **non committato**: test e correzione entrano nello stesso commit, così ogni commit resta verde. Rilascia la prenotazione del file. Nel report:
+Lascia il test rosso nell'albero, **non committato**: test e correzione entrano nello stesso commit, così ogni commit resta verde. Rilascia la prenotazione del file. Il report ha le sei sezioni di `dev-tracking` (`report-check.py`): il punto 1 va in `Test`, i punti 2-5 in `Decisioni`, il 6 in `Dubbi`; in `File toccati` c'è il test rosso. Senza commit registrati lo script avvisa con `DRIFT_NOT_CHECKED`: qui è atteso.
 
 1. **Riproduzione**: comando, uscita rilevante, SHA, frequenza se intermittente.
 2. **Sintomo, causa, fattori**, con file e riga.

@@ -1,3 +1,6 @@
+import re
+from pathlib import Path
+
 import pytest
 
 from avt.agents import AGENTS, DEVELOPERS, SECURITY, require_agent
@@ -35,3 +38,11 @@ def test_model_ranges_cover_all_agents():
     order = {"haiku": 0, "sonnet": 1, "opus": 2}
     for name, (lo, default, hi) in DEFAULT_MODEL_RANGES.items():
         assert order[lo] <= order[default] <= order[hi], name
+
+
+def test_reviewer_ranges_match_the_spec():
+    spec = Path(__file__).parents[3] / "docs/specs/agentic-virtual-team/06-qualita.md"
+    tier = "(haiku|sonnet|opus)"
+    rows = re.findall(rf"^\| `(\w+)` \|.*\| {tier}–{tier}–{tier} \|", spec.read_text(encoding="utf-8"), re.M)
+    assert len(rows) == 22
+    assert {name: DEFAULT_MODEL_RANGES[name] for name, *_ in rows} == {n: tuple(r) for n, *r in rows}

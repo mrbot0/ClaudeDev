@@ -189,7 +189,7 @@ def _ledger_range(root: Path, task: str) -> tuple[str, str]:
 
 
 _CANNOT_KNOW = {"REPORT_NAME", "TASK_UNPLANNED", "TASK_ID_INVALID", "DRIFT_BASE_MISSING", "DRIFT_COMMITS_MISSING",
-                "TOOL_NOT_INSTALLED"}
+                "TOOL_NOT_INSTALLED", "WAVE_NOT_FOUND"}  # `fix` non ha un file di wave
 
 
 def _drift_details(root: Path, path: Path, drift_text: str) -> list[Detail]:
