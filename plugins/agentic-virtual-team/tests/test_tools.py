@@ -324,3 +324,10 @@ def test_children_never_search_the_current_folder(tmp_path, monkeypatch):
     code = "import os; print(os.environ.get('NoDefaultCurrentDirectoryInExePath'))"
     for env in (None, {"X": "1"}):
         assert tools.run([sys.executable, "-c", code], tmp_path, 30, env).stdout.strip() == "1"
+
+
+def test_a_refused_command_is_shown_without_its_secrets(tmp_path):
+    project = {"tools": {"ansible-playbook": ["python", "-m", "x", "-e", "db_password=s3gretissima9"]}}
+    with pytest.raises(AvtError) as exc:
+        tools.plain_command("ansible-playbook", project, tmp_path)
+    assert exc.value.code == "CONFIG_INVALID" and "s3gretissima9" not in str(exc.value) and "db_password" in str(exc.value)
