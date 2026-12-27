@@ -6,9 +6,7 @@ archivi ZIP, versioni nuove, scansione del testo sospetto e manifest.
 import hashlib
 import os
 import re
-import sys
 import tempfile
-import traceback
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,7 +17,7 @@ from avt.errors import AvtError
 from avt.ids import next_id
 from avt.links import is_link as _is_link
 from avt.paths import area_path, team_memory
-from avt.result import Detail, Status
+from avt.result import Detail, Status, print_crash
 
 MARKER = "> [!avviso] testo sospetto segnalato da injection-scan"
 AUTHOR = "DocumentIngestion"
@@ -111,7 +109,7 @@ def convert(path: Path, name: str | None = None) -> Converted:
     except Unreadable as exc:
         return _unreadable(fmt, title, exc.code, exc.reason, exc.message)
     except Exception as exc:  # noqa: BLE001 - un documento rotto non ferma il lotto
-        traceback.print_exc(file=sys.stderr)
+        print_crash(exc)
         return _unreadable(fmt, title, "FILE_DAMAGED", "file danneggiato",
                            f"File danneggiato o non leggibile ({type(exc).__name__})")
 
@@ -438,7 +436,7 @@ def ingest_paths(root: Path, paths: list[Path], group_size: int | None) -> dict:
             if batch.file(path, label, path.name, 0, None):
                 done += 1
         except Exception as exc:  # noqa: BLE001 - guasto di stato: il lotto continua e lo dichiara
-            traceback.print_exc(file=sys.stderr)
+            print_crash(exc)
             batch.detail("INGEST_ERROR", "error",
                          f"Fonte non scritta ({getattr(exc, 'code', type(exc).__name__)}): "
                          "le fonti già create restano valide", label)

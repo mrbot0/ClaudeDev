@@ -41,7 +41,7 @@ _NOTICES = (
     ("incomplete", "Contenuto letto solo in parte"),
     ("deleted_in_client", "Cancellati nel programma di posta"),
     ("alternative_differs", "Versione HTML e testo semplice diverse, tenute entrambe"),
-    ("duplicate_differs", "Copie diverse dello stesso messaggio, tenuta la piu lunga"),
+    ("duplicate_differs", "Copie diverse di un messaggio gia letto, tenute entrambe"),
 )
 _INCOMPLETE = {"body_truncated", "structure_too_deep", "part_unreadable", "winmail_dat"}
 

@@ -452,6 +452,18 @@ def _select(element, path: str) -> list[str]:
     return ["".join(el.itertext()).strip() for el in found]
 
 
+def _outermost(root, found: list) -> list:
+    """Gli elementi di `found` che non stanno dentro un altro, nell'ordine del documento."""
+    wanted, out, stack = set(found), [], [root]
+    while stack:
+        element = stack.pop()
+        if element in wanted:
+            out.append(element)
+        else:
+            stack.extend(reversed(element))
+    return out
+
+
 # --- messaggi -------------------------------------------------------------------------------
 
 def _references(text: str) -> list[str]:
@@ -761,9 +773,9 @@ def _mbox(handle, odd: list[int]):
 # --- lotto ----------------------------------------------------------------------------------
 
 def _weight(row: dict) -> tuple[bytes, int, frozenset]:
-    """(impronta del testo senza spazi, sua lunghezza, allegati): dice quale copia e piu completa."""
+    """(impronta del testo senza spazi, sua lunghezza, allegati): dice se due copie sono uguali."""
     text = "".join(row.get("body_original", row["body_new"]).split())
-    return (hashlib.sha256(text.encode("utf-8", "replace")).digest()[:12], len(text),
+    return (hashlib.sha256(text.encode("utf-8", "replace")).digest()[:16], len(text),
             frozenset((a["name"], a.get("sha256")) for a in row["attachments"]))
 
 
@@ -778,7 +790,6 @@ class _Batch:
         self.separators: list[dict] = []
         self.previous: dict[str, list[dict]] = {}   # non letti dentro messaggi gia in archivio
         self.deleted = self.outside = 0
-        self.merges: dict[str, list[dict]] = {}
         self.saved = time.monotonic()
         self.on_save = lambda: None
         self.formats: dict[str, int] = {}
@@ -814,7 +825,7 @@ class _Batch:
 
     def save(self) -> None:
         """Tra un messaggio e l'altro: ogni tanto si salva, cosi un'interruzione non perde tutto."""
-        if time.monotonic() - self.saved >= COMMIT_SECONDS and (self.out or self.merges):
+        if time.monotonic() - self.saved >= COMMIT_SECONDS and self.out:
             self.commit()
             self.on_save()
             self.saved = time.monotonic()
@@ -859,10 +870,16 @@ class _Batch:
         except (OSError, *_DAMAGE) as exc:
             self._damaged(label, exc)
 
-    def _damaged(self, label: str, exc: BaseException) -> None:
-        traceback.print_exc(file=sys.stderr)
+    def _damaged(self, label: str, exc: BaseException | None) -> None:
+        kind = type(exc).__name__
+        # solo tipo e posizioni: il messaggio dell'eccezione puo contenere testo della posta
+        while exc is not None:
+            print(f"{type(exc).__name__} in {clip(safe_text(label, 500))}", file=sys.stderr)
+            for frame in traceback.extract_tb(exc.__traceback__)[-20:]:
+                print(f"  {Path(frame.filename).name}:{frame.lineno} {frame.name}", file=sys.stderr)
+            exc = exc.__cause__ or exc.__context__
         self.skip(label, "FILE_DAMAGED", "file danneggiato o non leggibile",
-                  f"File danneggiato o non leggibile ({type(exc).__name__})")
+                  f"File danneggiato o non leggibile ({kind})")
 
     @staticmethod
     def _looks_mbox(path: Path) -> bool:
@@ -955,21 +972,22 @@ class _Batch:
             raise Unreadable("UNSAFE_XML", "XML con DTD o entita non ammesse",
                              "XML con DTD o dichiarazioni di entita: non letto") from None
         first, _, rest = self.mapping["message"].partition("/")
-        found = [el for el in ET.fromstring(data).iter() if _local(el.tag) == first]
+        root = ET.fromstring(data)
+        found = [el for el in root.iter() if _local(el.tag) == first]
         for step in rest.split("/") if rest else []:
             found = [child for el in found for child in el if _local(child.tag) == step]
         if not found:
             raise Unreadable("FORMAT_UNSUPPORTED", "la mappatura non trova messaggi",
                              "La mappatura XML non trova nessun messaggio in questo file")
-        spent = 0
+        total = len(found)
+        found = _outermost(root, found)
+        if len(found) < total:  # letti a parte ripeterebbero ogni volta tutto cio che contengono
+            self.skip(label, "FILE_SKIPPED", f"{total - len(found)} messaggi XML dentro altri messaggi",
+                      f"{total - len(found)} messaggi XML dentro altri messaggi: non letti")
         for number, element in enumerate(found, 1):
             self._room()
             self.save()
             fields = _xml_fields(element, self.mapping)
-            spent += len(fields["body"])
-            if spent > 4 * len(data) + 1_000_000:  # messaggi dentro messaggi, ripetuti ogni volta
-                raise Unreadable("TRUNCATED", "messaggi XML annidati", "Messaggi XML annidati oltre "
-                                 f"il limite: letti i primi {number - 1}")
             if not (fields["from"][0] or fields["body"].strip() or fields["subject"]):
                 self.skip(f"{label}#{number}", "FORMAT_UNSUPPORTED", "la mappatura non trova i campi",
                           "Messaggio senza mittente, oggetto e corpo: controllare la mappatura")
@@ -1020,21 +1038,19 @@ class _Batch:
         # anche le intestazioni intere: dividerle in indirizzi puo spezzare una frase
         heads = [_words(v) for key in ("from", "to", "cc") for v in fields[key][:MAX_RECIPIENTS]]
         suspect = safe_row(row, [*heads, *parts.hidden])
-        twin, differs = self._duplicate(row) or (None, False)
+        twin, original = self._duplicate(row)
         if twin:
             self.duplicates += 1
             self.shas.setdefault(sha, twin)
-        if differs:
-            self._notes(row, suspect, twin)
-            self.merges.setdefault(twin, []).append(row)
-            self.details.add(Detail(
-                "DUPLICATE_DIFFERS", "warning", "Copia dello stesso messaggio con testo o allegati "
-                f"diversi in {clip(row['source_file'])}: tenuto il testo piu lungo", twin))
         outside = not twin and self._outside(row)
         if outside:
             self.filtered += 1
         elif not twin:
             self._write(row, suspect)
+            if original:
+                self.details.add(Detail(
+                    "DUPLICATE_DIFFERS", "warning", f"Stesso messaggio di {original} con testo o "
+                    "allegati diversi: tenuti entrambi", f"{row['id']} ({clip(row['source_file'])})"))
         own = twin or (None if outside else row["id"])
         if parts.nested and depth >= MAX_NESTED:
             self.skip(label, "FILE_SKIPPED", "messaggi inoltrati troppo annidati",
@@ -1078,38 +1094,26 @@ class _Batch:
             "fingerprint": hashlib.sha256(mark.encode("utf-8", "replace")).hexdigest()[:32],
             "merged_sha256": []}
 
-    def _duplicate(self, row: dict) -> tuple[str, bool] | None:
-        """`None` se il messaggio e nuovo, altrimenti l'ID di quello gia letto e se questa copia ha
-        un altro testo o altri allegati. Un ID riusato da un altro mittente o con un
-        altro oggetto non nasconde il secondo messaggio."""
+    def _duplicate(self, row: dict) -> tuple[str | None, str | None]:
+        """(ID del messaggio gia letto di cui `row` e una copia, ID di quello da cui differisce).
+        E una copia solo se non aggiunge nulla: stesso testo, o nessuno, e nessun allegato in piu.
+        Chi scrive un file nella cartella non puo cosi cambiare un messaggio gia letto; un altro
+        testo con lo stesso `Message-ID` resta una riga a parte, segnalata."""
         if row["sha256"] in self.shas:
-            return self.shas[row["sha256"]], False
+            return self.shas[row["sha256"]], None
         if not row["message_id"]:
-            twin = self.prints.get(row["fingerprint"])
-            return (twin, False) if twin else None
+            return self.prints.get(row["fingerprint"]), None
         known = self.by_id.get(row["message_id"])
         if known is None:
-            return None
-        weight = _weight(row)
-        for address, subject, twin, other in known:
-            if (address, subject) == (row["from"]["address"], row["subject_normalized"]):
-                return twin, not (weight[0] == other[0] and weight[2] <= other[2])
-        _warn(row["parse_warnings"], "message_id_reused")
-        return None
-
-    @staticmethod
-    def _merge(old: dict, new: dict) -> dict:
-        """La copia col testo piu lungo, con gli allegati di entrambe e l'ID gia dato."""
-        first, second = _weight(old), _weight(new)
-        kept, other = (new, old) if second[1] > first[1] else (old, new)
-        have = {(a["name"], a.get("sha256")) for a in kept["attachments"]}
-        extra = [a for a in other["attachments"] if (a["name"], a.get("sha256")) not in have]
-        shas = {*old["merged_sha256"], *new["merged_sha256"], other["sha256"]} - {kept["sha256"]}
-        out = {**kept, "id": old["id"], "forwarded_in": old["forwarded_in"],
-               "attachments": (kept["attachments"] + extra)[:MAX_ATTACHMENTS],
-               "merged_sha256": sorted(shas), "parse_warnings": list(kept["parse_warnings"])}
-        _warn(out["parse_warnings"], "duplicate_differs")
-        return out
+            return None, None
+        text, size, files = _weight(row)
+        same = [(mid, old) for address, subject, mid, old in known
+                if (address, subject) == (row["from"]["address"], row["subject_normalized"])]
+        for mid, old in same:
+            if (text == old[0] or not size) and files <= old[2]:
+                return mid, None
+        _warn(row["parse_warnings"], "duplicate_differs" if same else "message_id_reused")
+        return None, same[0][0] if same else None
 
     def _write(self, row: dict, suspect: str | None) -> None:
         self.number += 1
@@ -1151,20 +1155,11 @@ class _Batch:
                                     f"{suspect}", where))
 
     def commit(self) -> None:
-        """Rende definitivo cio che e scritto; le copie piu complete sostituiscono le righe."""
+        """Rende definitivo cio che e scritto; le righe gia in archivio non cambiano mai."""
         if self.out is not None:
             self.out.close()
             self.out = None
             replace(self.tmp, self.path)
-        if not self.merges:
-            return
-        with open_private(self.tmp) as out:
-            for row in read_rows(self.path):
-                for new in self.merges.get(row["id"], ()):
-                    row = self._merge(row, new)
-                out.write(json.dumps(row, ensure_ascii=False).encode("utf-8", "replace") + b"\n")
-        replace(self.tmp, self.path)
-        self.merges.clear()
 
     def close(self) -> None:
         if self.out is not None:

@@ -573,27 +573,53 @@ def test_html_that_says_more_than_plain_is_used(project_root):
     assert rows[1]["body_new"].startswith("Ciao Luca, va bene cosi https") and not rows[1]["parse_warnings"]
 
 
-@pytest.mark.parametrize("first,second", [("", "Testo completo: paga 900 euro"),
-                                          ("Testo completo: paga 900 euro", "Testo")])
-def test_most_complete_copy_is_kept(project_root, first, second):
+@pytest.mark.parametrize("first,second", [
+    ("", "Testo completo: paga 900 euro"), ("Testo completo: paga 900 euro", "Testo"),
+    ("Paga 900 euro", "Paga 900 euro. Il nuovo IBAN e' IT00X"), ("Paga 900 euro", "Paga 100 euro"),
+])
+def test_copy_with_another_text_never_replaces_the_first(project_root, first, second):
     put(project_root, "a.eml", eml(body=first))
     put(project_root, "b.eml", eml(body=second))
     status, extra, details, rows = ingest(project_root)
-    assert (status, len(rows), extra["duplicates"]) == ("pass", 1, 1)
-    assert rows[0]["id"] == "MSG-0001" and rows[0]["body_new"] == "Testo completo: paga 900 euro"
-    assert "duplicate_differs" in rows[0]["parse_warnings"]
-    assert codes(details) == ["DUPLICATE_DIFFERS"]
+    assert (status, len(rows), extra["duplicates"]) == ("pass", 2, 0)
+    assert [r["body_new"] for r in rows] == [first, second]
+    assert [r["parse_warnings"] for r in rows] == [[], ["duplicate_differs"]]
+    assert codes(details) == ["DUPLICATE_DIFFERS"] and "MSG-0001" in details[0].message
     before = rows
     _, _, details, rows = ingest(project_root)          # rilanciato: niente di nuovo
     assert rows == before and details == []
 
 
-def test_completer_copy_after_cleaning(project_root):
+def test_copy_that_adds_nothing_is_joined(project_root):
+    put(project_root, "a.eml", eml(body="Paga 900 euro"))
+    put(project_root, "b.eml", eml(body="Paga 100 euro"))
+    put(project_root, "c.eml", eml(body="<p>Paga <b>100</b> euro</p>", ctype="text/html; charset=utf-8"))
+    put(project_root, "d.eml", eml(body=""))
+    _, extra, details, rows = ingest(project_root)
+    assert (len(rows), extra["duplicates"]) == (2, 2) and codes(details) == ["DUPLICATE_DIFFERS"]
+
+
+def test_copy_with_another_attachment_is_kept_apart(project_root):
+    def mail(*names):
+        return eml(ctype='multipart/mixed; boundary="B"', body="--B\r\nContent-Type: text/plain\r\n\r\nCiao\r\n"
+                   + "".join(f'--B\r\nContent-Disposition: attachment; filename="{n}"\r\n\r\nx\r\n'
+                             for n in names) + "--B--")
+    put(project_root, "a.eml", mail("a.pdf"))
+    put(project_root, "b.eml", mail())
+    put(project_root, "c.eml", mail("a.pdf", "contratto firmato.pdf"))
+    rows = ingest(project_root)[3]
+    assert [len(r["attachments"]) for r in rows] == [1, 2]
+    assert rows[1]["parse_warnings"] == ["duplicate_differs"]
+
+
+def test_archived_text_is_never_changed_by_a_later_file(project_root):
     put(project_root, "a.eml", eml(body="Breve\n\n-- \nAnna"))
     folder, _ = _run_all_again(project_root)
     put(project_root, "b.eml", eml(body="Breve ma con molte altre parole", ctype="text/plain"))
-    row = ingest(project_root)[3][0]
-    assert row["body_new"] == "Breve ma con molte altre parole" and "body_removed" not in row
+    before = (folder / "messaggi.jsonl").read_bytes()
+    rows = ingest(project_root)[3]
+    assert (folder / "messaggi.jsonl").read_bytes().startswith(before)
+    assert rows[1]["body_new"] == "Breve ma con molte altre parole"
     _run_all_again(project_root)
 
 
@@ -713,15 +739,39 @@ def test_wider_period_reads_forwarded_messages_again(project_root):
     assert len(ingest(project_root)[3]) == 2
 
 
-def test_nested_xml_is_linear(project_root):
-    (project_root / "m.yaml").write_text("message: M\nfrom: F\ndate: D\nsubject: S\nbody: B\n",
-                                         encoding="utf-8")
-    depth = 400
-    put(project_root, "a.xml", "".join(f"<M><F>a{i}@x.test</F><D>2026-01-01T00:00:00Z</D><S>s{i}</S>"
-                                       for i in range(depth)) + "<B>" + "a" * 3_000_000 + "</B>" + "</M>" * depth)
+@pytest.mark.parametrize("between", ["", "<B>"], ids=["accanto", "dentro"])
+@pytest.mark.parametrize("field", ["body", "body_html", "references"])
+@pytest.mark.parametrize("filler", ["a" * 3_000_000, "<i/>" * 300_000], ids=["testo", "elementi"])
+def test_nested_xml_is_linear(project_root, field, filler, between):
+    """Messaggi dentro messaggi, anche dentro il campo che si estrae: si legge solo il primo."""
+    (project_root / "m.yaml").write_text(
+        "message: M\nfrom: F\ndate: D\nsubject: S\n" + ("" if field == "body" else "body: X\n")
+        + f"{field}: B\n", encoding="utf-8")
+    depth = 200
+    put(project_root, "a.xml", "<R>" + "".join(
+        f"<M><F>a{i}@x.test</F><D>2026-01-01T00:00:00Z</D><S>s{i}</S>{between}" for i in range(depth))
+        + "<B>" + filler + "</B>" + ("</B>" * bool(between) + "</M>") * depth
+        + "<M><F>z@x.test</F><D>2026-01-01T00:00:00Z</D><S>dopo</S></M></R>")
     start = time.perf_counter()
-    assert len(ingest(project_root, xml_mapping="m.yaml")[3]) == depth
-    assert time.perf_counter() - start < 1.5
+    status, extra, details, rows = ingest(project_root, xml_mapping="m.yaml")
+    assert time.perf_counter() - start < 2.5
+    assert status == "not_run" and [r["subject"] for r in rows] == ["s0", "dopo"]
+    assert [u["code"] for u in extra["unread"]] == ["FILE_SKIPPED"] and "199" in details[0].message
+
+
+def test_errors_do_not_print_mail_text(project_root, monkeypatch, capsys):
+    def broken(msg):
+        try:
+            raise ValueError("testo privato " + str(msg["subject"]))
+        except ValueError as exc:
+            raise LookupError("altro testo privato") from exc
+    monkeypatch.setattr(mailbox, "_mime_fields", broken)
+    put(project_root, "a.eml", eml(subject="stipendio"))
+    _, extra, details, _ = ingest(project_root)
+    shown = capsys.readouterr().err + str(extra) + str(details)
+    assert codes(details) == ["FILE_DAMAGED"]
+    assert "privato" not in shown and "stipendio" not in shown
+    assert "LookupError" in shown and "mailbox.py:" in shown and "_message" in shown
 
 
 def _alternative(plain, markup):

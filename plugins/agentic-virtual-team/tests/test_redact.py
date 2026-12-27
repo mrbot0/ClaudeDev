@@ -35,6 +35,29 @@ def test_italian_passwords(text):
     assert redact(f"prima {text}\ndopo").startswith("prima ") and redact(text + "\ndopo").endswith("dopo")
 
 
+@pytest.mark.parametrize("value", [
+    "Aa1xyzQQ zz9kkWW", "Aa1xyzQQ;zz9kkWW", "Aa1xyzQQ,zz9kkWW", "Aa1xyzQQ.zz9kkWW", "Aa1xyzQQ:zz9kkWW",
+    "Aa1xyzQQ=zz9kkWW", "Aa1xyzQQ/zz9kkWW", "Aa1xyzQQ(zz9kkWW", "Aa1xyzQQ!  zz9kkWW",
+])
+@pytest.mark.parametrize("before", [
+    "password ", "la password ", "password = ", "password=", "password: ", "la password è ", "la password è: ",
+    "passwd\t", "CREATE USER x IDENTIFIED BY ", "ALTER USER x PASSWORD ", "tool --password ", "--password=",
+])
+def test_quoted_passwords_are_hidden_whole(before, value):
+    for quote in "\"'":
+        out = redact(f"{before}{quote}{value}{quote}")
+        assert "xyz" not in out and "kkWW" not in out, out
+
+
+@pytest.mark.parametrize("text", [
+    "password Aa1xyzQQ;zz9kkWW", "password Aa1xyzQQ.zz9kkWW", "password Aa1xyzQQ/zz9kkWW",
+    "la password è Aa1xyzQQ;zz9kkWW", "la password è Aa1xyzQQ=zz9kkWW", "password zz9!Aa,xyzkkWW",
+])
+def test_unquoted_token_is_hidden_whole(text):
+    assert "kkWW" not in redact(text)
+    assert redact(text + ", grazie").endswith("***, grazie")
+
+
 @pytest.mark.parametrize("text", ["PIN: 4455", "il pin è 4455", "la password è 4455"])
 def test_numeric_codes(text):
     assert "4455" not in redact(text)

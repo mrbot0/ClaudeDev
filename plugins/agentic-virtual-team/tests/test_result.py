@@ -136,3 +136,20 @@ def test_lone_surrogate_still_gives_json():
     done = subprocess.run([sys.executable, "-c", program], capture_output=True)
     assert done.returncode == 1
     assert json.loads(done.stdout.decode("utf-8"))["summary"] == "nome ? fine"
+
+
+def test_unexpected_error_does_not_leak_text(capsys):
+    """Il messaggio di un errore imprevisto può citare dati letti: su stderr solo tipo e posizioni,
+    nel JSON il messaggio ripulito e corto."""
+    def handler(args):
+        try:
+            raise ValueError("riga segreta del documento")
+        except ValueError as exc:
+            raise RuntimeError("password=Segreta123 " + "x" * 5000) from exc
+    code = run_cli("demo", "1.0.0", argparse.ArgumentParser(), handler, argv=[])
+    cap = capsys.readouterr()
+    out = json.loads(cap.out)
+    assert code == 2 and out["details"][0]["code"] == "INTERNAL_ERROR"
+    assert "Segreta123" not in cap.out + cap.err and len(out["details"][0]["message"]) < 600
+    assert "riga segreta" not in cap.err and "x" * 50 not in cap.err
+    assert "RuntimeError" in cap.err and "ValueError" in cap.err and "test_result.py:" in cap.err
