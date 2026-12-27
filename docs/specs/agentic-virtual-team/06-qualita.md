@@ -303,10 +303,10 @@ La regola Semgrep la scrive l'agente nel file indicato da `rule_file` della voce
 
 Sezioni: dai flussi tra componenti agli scenari; test di contratto (consumatore e fornitore); ambiente di test (container dei servizi, dati da `TestData`); isolamento tra test; report.
 
-| Script | Comando | Codici |
+| Comando | Cosa fa | Codici |
 |---|---|---|
-| `e2e-run.py` | `--suite S [--env E]` | `TESTS_FAILED`, `ENV_NOT_READY` |
-| `contract-test.py` | riuso dal file 05 | `CONTRACT_VIOLATION` |
+| `e2e-run.py --suite S [--env E]` | esegue `checks.e2e.<S>` verso l'ambiente `E`; restituisce `passed`, `failed`, `skipped`, `flaky` e `report_path` (vuoti senza report) | `TESTS_FAILED`, `RUN_ERROR` (errore fuori dai test, o la suite dichiara più test o errori di quelli scritti), `TARGET_NOT_ALLOWED` e `PRODUCTION_TARGET` (`fail`); `ENV_NOT_READY`, `NO_CHECKS_CONFIGURED`, `TOOL_NOT_INSTALLED`, `NO_TEST_REPORT`, `NO_TESTS_RUN`, `NO_TESTS_COLLECTED` (`not_run`); `TOOL_ERROR`, `TOOL_TIMEOUT`, `CONFIG_INVALID`, `ARGS_INVALID` (`error`); avviso `TEST_FLAKY` |
+| `contract-test.py` | riuso dal file 05 (5.3) | vedi 05 |
 
 ### 4.2 `playwright-testing`
 
@@ -328,29 +328,33 @@ Sezioni: quando intervenire; esplorazione con Playwright MCP; ordine dei seletto
 
 Sezioni: convenzione degli ID (file 00, 4.3); costruzione della matrice; casi dubbi (test che cita il requisito ma non ne verifica il criterio); requisiti scoperti → task.
 
-| Script | Comando | Codici |
+| Comando | Cosa fa | Codici |
 |---|---|---|
-| `trace-tests.py` | `--requirements R --tests cartella [--results F]` | `REQ_NOT_COVERED`, `REQ_TEST_FAILING`, `ORPHAN_TEST` (avviso) |
-| `acceptance-report.py` | `--matrix F` | — |
+| `trace-tests.py --requirements R --tests cartella [--results F...]` | collega requisiti, test ed esiti; restituisce i conti e `matrix_md` | `REQ_NOT_COVERED`, `REQ_TEST_FAILING`, `RUN_ERROR` (errori fuori dai test, o meno risultati di quelli dichiarati dalla suite), `ID_FORMAT`, `ID_DUPLICATE`; `RESULTS_INVALID` (XML malformato o con DTD), `REQUIREMENTS_NOT_FOUND`, `PATH_NOT_FOUND`, `INPUT_*` (`fail`); `RESULTS_MISSING`, `RESULT_STALE` (risultati più vecchi dei test: rilancia), `NO_TESTS_RUN` (nessun requisito coperto), `NO_TEST_FILES`, `NO_REQUIREMENTS` (`not_run`); avvisi `ORPHAN_TEST`, `RESULT_STALE` (esiti con un ID che non corrispondono a nessun titolo), `TEST_FLAKY`, `FILE_SKIPPED` |
+| `acceptance-report.py --matrix F --tests cartella --results F... [--requirements R]` | confronta la matrice con i test; verdetto e `gaps` con i criteri di accettazione | come sopra, più `MATRIX_INVALID` (tabella, riga o esito non validi, o diversi dai test) (`fail`), `ARGS_INVALID` (uno solo tra `--tests` e `--results`) (`error`); avvisi `CODE_NOT_INDICATED`, `UNDEFINED_ID` |
+
+Un criterio è coperto solo da un esito verde, più recente dei test e collegato a un solo titolo che contiene l'ID. Un test rosso con lo stesso ID non sparisce mai.
 
 ### 4.4 `dynamic-security-testing`
 
 Sezioni: protezione dell'ambiente; scansione di base e completa; autenticazione con account di test; test previsti dal modello delle minacce; analisi dei risultati (falsi positivi, gravità); cosa non fare mai (produzione, sistemi di terzi, negazione del servizio).
 
-| Script | Comando | Codici |
+| Comando | Cosa fa | Codici |
 |---|---|---|
-| `target-guard.py` | `--url U` | `TARGET_NOT_ALLOWED` (blocca), `PRODUCTION_TARGET` (blocca) |
-| `zap-run.py` | `--url U --mode baseline/full [--auth F]` | `ZAP_NOT_INSTALLED`, `SCAN_FAILED` |
-| `dast-triage.py` | `--report F` | rilievi normalizzati |
+| `target-guard.py --url U` | dice se l'indirizzo è ammesso | `TARGET_NOT_ALLOWED`, `PRODUCTION_TARGET` (`fail`); `CONFIG_INVALID` (`error`) |
+| `zap-run.py --url U --mode baseline/full [--auth F] [--approval APR-n]` | esegue ZAP e conserva il rapporto | i codici di `target-guard.py`; `CREDENTIAL_EXPOSED`, `CHECK_FAILED`, `SCAN_NEEDS_APPROVAL`, `APPROVAL_NOT_FOUND`, `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `INPUT_INVALID` (`fail`); `ZAP_NOT_INSTALLED`, `AUTH_MISSING` (`not_run`); `SCAN_FAILED`, `CONFIG_INVALID`, `ARGS_INVALID` (`error`); avvisi `WARNINGS_FOUND`, `AUTH_NOT_VERIFIED`, `SCAN_INSIGHT`, `SCAN_VALIDITY_UNKNOWN`, `FOLDER_NOT_IGNORED` |
+| `dast-triage.py --report F [--task Wnn-Tnn] [--wave Wnn]` | trasforma il rapporto in rilievi | `CHECK_FAILED`, `REPORT_INVALID`, `FINDINGS_TRUNCATED`, `INPUT_NOT_FOUND`, `INPUT_TOO_LARGE` (`fail`); `SCAN_FAILED` (`error`); avvisi `WARNINGS_FOUND`, `SCAN_INSIGHT`, `SCAN_VALIDITY_UNKNOWN` |
+
+`--mode full` attacca tutto l'host: `--url` è solo `http(s)://host[:porta]` e serve un'approvazione la cui domanda contiene la riga `zap full: <indirizzo>`.
 
 ### 4.5 `test-data`
 
 Sezioni: generazione dallo schema con seed fisso; distribuzioni realistiche; casi limite (vuoti, massimi, caratteri speciali e Unicode, date ai confini, importi zero e negativi dove ammessi); caricamento nei database di test; verifica dell'assenza di dati reali.
 
-| Script | Comando | Codici |
+| Comando | Cosa fa | Codici |
 |---|---|---|
-| `gen-data.py` | `--schema S --seed N --rows R [--edge-cases]` | `SCHEMA_INVALID` |
-| `pii-scan.py` | `--path P` | `PII_FOUND` (blocca la consegna) |
+| `gen-data.py --schema S --seed N --rows R [--edge-cases] [--out F]` | genera i dati dallo schema | `SCHEMA_INVALID`, `PII_FOUND`, `OUTPUT_EXISTS`, `INPUT_TOO_LARGE`, `INPUT_NOT_FOUND` (`fail`); `CONTRACT_FORMAT_UNSUPPORTED` (`not_run`); `ARGS_INVALID` (`error`); note `EDGE_CASE_SKIPPED`, `SCHEMA_KEYWORD_UNSUPPORTED` |
+| `pii-scan.py --path P [P...]` | cerca dati personali nei file | `PII_FOUND` (`fail`); `FILE_SKIPPED`, `WALK_TRUNCATED`, `NO_FILES` (`not_run`) |
 
 ---
 

@@ -157,7 +157,7 @@ Usa il messaggio preparato da `ProjectReporter`, mai un riassunto a memoria. Una
 
 ## Agenti non installati
 
-Un agente è "non installato" quando la pagina del flusso in `references/flows/` lo marca "(non nel nucleo)" (per esempio `DebuggingRCA`, `AcceptanceTraceability`, `FeatureResearch`). Quando il flusso lo richiede:
+Un agente è "non installato" quando la pagina del flusso in `references/flows/` lo marca "(non nel nucleo)" (per esempio `DebuggingRCA`, `IaCArchitect`, `FeatureResearch`). Quando il flusso lo richiede:
 
 1. dichiaralo all'utente in una riga;
 2. salta il passo (non metterlo in coda, non sostituirlo con un altro agente);

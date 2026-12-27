@@ -60,10 +60,10 @@ def test_no_equivalent():
         ("NO_EQUIVALENT", "warning")]
 
 
-def test_map_script(run_script):
-    code, out = run_script(MAP, "--service", "S3", "--from", "aws", "--to", "gcp")
+def test_map_script(run_script, project_root):
+    code, out = run_script(MAP, "--root", str(project_root), "--service", "S3", "--from", "aws", "--to", "gcp")
     assert (code, out["status"]) == (0, "pass")
-    code, out = run_script(MAP, "--service", "S3", "--from", "aws", "--to", "aws")
+    code, out = run_script(MAP, "--root", str(project_root), "--service", "S3", "--from", "aws", "--to", "aws")
     assert (code, out["details"][0]["code"]) == (2, "ARGS_INVALID")
 
 

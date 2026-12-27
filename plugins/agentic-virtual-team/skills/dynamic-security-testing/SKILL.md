@@ -170,7 +170,7 @@ EOF_FND
 | Comando | Cosa fa | Codici |
 |---|---|---|
 | `target-guard.py --url U` | dice se l'indirizzo è ammesso | `TARGET_NOT_ALLOWED`, `PRODUCTION_TARGET` (`fail`); `CONFIG_INVALID` (`error`) |
-| `zap-run.py --url U --mode baseline/full [--auth F] [--approval APR-n]` | esegue ZAP e conserva il rapporto | i codici di `target-guard.py`; `CHECK_FAILED`, `SCAN_NEEDS_APPROVAL`, `APPROVAL_NOT_FOUND`, `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `INPUT_INVALID` (`fail`); `ZAP_NOT_INSTALLED`, `AUTH_MISSING` (`not_run`); `SCAN_FAILED`, `CONFIG_INVALID`, `ARGS_INVALID` (`error`); avvisi `WARNINGS_FOUND`, `AUTH_NOT_VERIFIED`, `SCAN_INSIGHT`, `SCAN_VALIDITY_UNKNOWN`, `FOLDER_NOT_IGNORED` |
+| `zap-run.py --url U --mode baseline/full [--auth F] [--approval APR-n]` | esegue ZAP e conserva il rapporto | i codici di `target-guard.py`; `CREDENTIAL_EXPOSED`, `CHECK_FAILED`, `SCAN_NEEDS_APPROVAL`, `APPROVAL_NOT_FOUND`, `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `INPUT_INVALID` (`fail`); `ZAP_NOT_INSTALLED`, `AUTH_MISSING` (`not_run`); `SCAN_FAILED`, `CONFIG_INVALID`, `ARGS_INVALID` (`error`); avvisi `WARNINGS_FOUND`, `AUTH_NOT_VERIFIED`, `SCAN_INSIGHT`, `SCAN_VALIDITY_UNKNOWN`, `FOLDER_NOT_IGNORED` |
 | `dast-triage.py --report F [--task Wnn-Tnn] [--wave Wnn]` | trasforma il rapporto in rilievi | `CHECK_FAILED`, `REPORT_INVALID`, `FINDINGS_TRUNCATED`, `INPUT_NOT_FOUND`, `INPUT_TOO_LARGE` (`fail`); `SCAN_FAILED` (`error`); avvisi `WARNINGS_FOUND`, `SCAN_INSIGHT`, `SCAN_VALIDITY_UNKNOWN` |
 
 Un `not_run` o un `error` non è un successo: dichiaralo nel report.

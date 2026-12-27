@@ -176,12 +176,13 @@ skills:
 ---
 name: cloud-platform-engineer
 description: AWS, GCP and Azure specialist for the Agentic Virtual Team - chooses managed services, designs least-privilege IAM, networking and environments during architecture, and writes SDK and serverless code in waves. Infrastructure itself is written as code by InfrastructureProvisioning.
-tools: Read, Grep, Glob, Bash, Write, Edit
+tools: Read, Grep, Glob, Bash, Write, Edit, Skill
 disallowedTools: Agent
 model: sonnet
 skills:
   - team-protocol
   - cloud-platform
+  - induction-method
 ---
 ```
 
@@ -367,6 +368,8 @@ Riferimenti per stack già presenti: `python.md` e `node.md` (backend), `react.m
 | `mobile-engineering` | ciclo di vita, offline e sincronizzazione, permessi, notifiche, archiviazione sicura, pubblicazione negli store | `ios.md`, `android.md`, `flutter.md`, `react-native.md` | `run-checks.py`, build per piattaforma |
 | `data-engineering` | pipeline idempotenti; migrazioni reversibili in due passi per le modifiche incompatibili (espandi, poi contrai); qualità dei dati | `postgres.md`, `mysql.md`, `sqlserver.md`, `dbt.md`, `airflow.md` | `migration-dryrun.py` (`MIGRATION_FAILED`, `ROLLBACK_FAILED`), `migration-safety.py` (`DESTRUCTIVE_OPERATION`, `LOCKING_OPERATION`) |
 
+`migration-safety.py F... [--dialect D]` legge i file SQL; ciò che non riconosce con certezza è un avviso o un errore, mai un esito pulito. `migration-dryrun.py --target A` esegue `checks.migrations.apply` e poi `rollback` sull'ambiente `A`, 900 s al massimo per comando; il rollback non parte se `apply` fallisce, e un ambiente che somiglia alla produzione è rifiutato. Codici in 00 §7.4.
+
 `bundle-size.py --build D [--limit-kb N]` somma la dimensione compressa (gzip) dei file `.js`, `.mjs` e `.css` della cartella di build e la confronta con `--limit-kb` o, senza, con `frontend.bundle_max_kb`. Oltre il limite → `BUNDLE_TOO_LARGE`, con i file più pesanti. Cartella assente → `BUILD_NOT_FOUND`; nessun file da misurare → `NO_BUNDLE_FILES` (`not_run`). I collegamenti non si seguono (`FILE_SKIPPED`).
 
 ### 5.3 `integration-engineering`
@@ -374,54 +377,64 @@ Riferimenti per stack già presenti: `python.md` e `node.md` (backend), `react.m
 Sezioni: regole di integrazione (3.3); adattatori per sistema esterno; test di contratto; sandbox e simulatori; gestione degli errori e dei ritentativi.
 
 Script:
-| Script | Comando | Codici |
+| Comando | Cosa fa | Codici |
 |---|---|---|
-| `contract-test.py` | `--contract C [--provider-url U]` (adattatore Pact o test sui contratti OpenAPI) | `CONTRACT_VIOLATION` |
-| `message-schema.py` | `--schema S --samples cartella` | `MESSAGE_INVALID` |
-| `resilience-lint.py` | `--files ...` (regole Semgrep) | `NO_TIMEOUT`, `UNBOUNDED_RETRY`, `UNHANDLED_ERROR` |
+| `contract-test.py --contract C` | esempi del contratto OpenAPI 3.0 o 3.1 contro i loro schemi | `CONTRACT_VIOLATION`, `SCHEMA_INVALID`, `SCHEMA_KEYWORD_UNSUPPORTED`, `EXAMPLE_NOT_CHECKED`, `NO_EXAMPLES` |
+| `contract-test.py --contract C --provider-url U` | risposte `GET` del fornitore contro il contratto | `CONTRACT_VIOLATION`, `OPERATION_NOT_VERIFIED`, `NO_OPERATIONS`, `ENV_NOT_READY` |
+| `message-schema.py --schema S --samples D` | ogni `.json` della cartella contro un JSON Schema | `MESSAGE_INVALID`, `SCHEMA_INVALID`, `SCHEMA_KEYWORD_UNSUPPORTED`, `NO_SAMPLES` |
+| `resilience-lint.py --files ...` | regole Semgrep per Python, JavaScript e TypeScript | `NO_TIMEOUT`, `UNBOUNDED_RETRY`, `UNHANDLED_ERROR`, `TOOL_NOT_INSTALLED` |
+
+`contract-test.py` legge contratti OpenAPI 3.0 e 3.1; con `--provider-url` fa solo richieste `GET` senza credenziali verso un ambiente di `dast_allowlist`. Dà `pass` solo se ogni operazione è stata verificata.
 
 ### 5.4 `security-engineering`
 
 Sezioni: librerie standard per stack; password (Argon2id o bcrypt con parametri correnti); sessioni e token (scadenze brevi, rotazione, revoca, niente dati sensibili nel token); OAuth 2.0/OIDC (flusso con PKCE per client pubblici); segreti dal secret store; intestazioni di sicurezza; schemi dei test di abuso.
 
 Script:
-| Script | Comando | Codici |
+| Comando | Cosa fa | Codici |
 |---|---|---|
-| `authz-matrix.py` | `--requirements R --tests cartella` | `ROLE_RESOURCE_UNTESTED` |
-| `security-headers.py` | `--url U` (solo ambienti del progetto) | `HEADER_MISSING`, `HEADER_WEAK` |
+| `authz-matrix.py --requirements R --tests C` | confronta la matrice con le dichiarazioni `authz:` dei test | `ROLE_RESOURCE_UNTESTED`, `AUTHZ_CONFLICT`, `AUTHZ_MATRIX_INVALID`, `REQUIREMENTS_NOT_FOUND`, `REQUIREMENTS_UNREADABLE`, `PATH_NOT_FOUND`, `INPUT_OUTSIDE_ROOT`, `INPUT_UNREADABLE`, `INPUT_TOO_LARGE` (`fail`); `AUTHZ_UNDECLARED` (avviso se la cella è vuota o la coppia non c'è, `fail` se il testo non si riconosce); `AUTHZ_MARKER_INVALID`, `FILE_SKIPPED` (avviso); `AUTHZ_MATRIX_MISSING` (avviso, `not_run`) |
+| `security-headers.py --url U` | legge una pagina e giudica le intestazioni | `HEADER_MISSING`, `HEADER_WEAK` (`fail` o avviso secondo la gravità); `TARGET_NOT_ALLOWED`, `PRODUCTION_TARGET` (`fail`); `PAGE_NOT_CHECKED`, `ENV_NOT_READY` (avviso, `not_run`) |
 | `gitleaks-adapter.py` | adattatore della skill `review-security-sast` (06 §3.4) | |
+
+La matrice sta nel documento dei requisiti, sezione "Utenti e attori", con il titolo `### Matrice ruoli × risorse`; i valori sono `consentito`, `negato` e `solo propri`. Un test dichiara la coppia che prova con `authz: ruolo | risorsa | consentito` (o `negato`).
 
 ### 5.5 `cloud-platform`
 
 Sezioni: tabella dei servizi equivalenti (calcolo, contenitori, serverless, archiviazione, database relazionali e non, code, eventi, identità, segreti, monitoraggio) per AWS, GCP, Azure; principi well-architected (affidabilità, sicurezza, costi, prestazioni, operatività); IAM a privilegio minimo; ambienti separati per account o progetto; etichette obbligatorie; emulatori locali.
 
 Script:
-| Script | Comando | Codici |
+| Comando | Cosa fa | Codici |
 |---|---|---|
-| `iam-lint.py` | `--policies cartella --provider aws/gcp/azure` | `WILDCARD_ACTION`, `WILDCARD_RESOURCE`, `PUBLIC_ACCESS` |
-| `service-map.py` | `--service S --from aws --to gcp` | `NO_EQUIVALENT` (avviso) |
-| infracost (adattatore) | `--path iac/` | `COST_ESTIMATE` (dati) |
+| `iam-lint.py --policies C --provider P` | cerca permessi troppo ampi in file JSON e YAML | `WILDCARD_ACTION`, `WILDCARD_RESOURCE`, `PUBLIC_ACCESS` (`fail`, avviso nei casi meno gravi), `POLICY_UNRECOGNIZED`, `PATH_NOT_FOUND`, `INPUT_OUTSIDE_ROOT`, `INPUT_TOO_LARGE` (`fail`); `PRIVILEGE_ESCALATION`, `POLICY_NOT_CHECKED` (avviso); `NO_FILES`, `POLICY_EMPTY`, `FILE_SKIPPED` (avviso, `not_run`) |
+| `service-map.py --service S --from P --to P` | servizi equivalenti dalla tabella | `NO_EQUIVALENT` (avviso); `SERVICE_UNKNOWN` (avviso, `not_run`: cerca nella documentazione) |
+| `infracost-adapter.py --path C` | stima mensile del costo | `COST_ESTIMATE` (dati); `FILE_SKIPPED` (avviso); `COST_INCOMPLETE`, `TOOL_NOT_INSTALLED`, `TOOL_NOT_CONFIGURED`, `NO_FILES` (avviso, `not_run`); `TOOL_ERROR`, `TOOL_TIMEOUT`, `CONFIG_INVALID` (`error`) |
 
 ### 5.6 `dependency-management`
 
 Sezioni: politica degli aggiornamenti (tabella 3.6); allineamento manifest/lockfile; dipendenze nuove (motivo, licenza, vulnerabilità); installazione riproducibile; conflitti sui lockfile; riferimenti per ecosistema (`npm.md`, `pip-uv-poetry.md`, `maven-gradle.md`, `nuget.md`, `cargo.md`, `go-mod.md`).
 
 Script:
-| Script | Comando | Codici |
+| Comando | Cosa fa | Codici |
 |---|---|---|
-| `deps-check.py` | `--root R` | `LOCK_OUT_OF_SYNC`, `MISSING_DEPENDENCY`, `UNUSED_DEPENDENCY`, `VERSION_CONFLICT`, `DUPLICATE_DEPENDENCY` |
-| `lock-verify.py` | `--root R` | `NOT_REPRODUCIBLE`, `HASH_MISMATCH` |
-| `deps-update.py` | `propose [--kind patch/minor/major/security]` · `apply --proposal F --branch B` | `MAJOR_NEEDS_APPROVAL`, `TESTS_FAILED_AFTER_UPDATE` (l'aggiornamento viene annullato) |
+| `deps-check.py` | manifest, lockfile e importazioni | `LOCK_OUT_OF_SYNC`, `MISSING_DEPENDENCY`, `VERSION_CONFLICT`; avvisi `UNUSED_DEPENDENCY`, `DUPLICATE_DEPENDENCY`, `IMPORTS_NOT_CHECKED`; `not_run` `PARSE_ERROR`, `NO_PACKAGE_SOURCES`, `ECOSYSTEM_UNSUPPORTED`, `PARSER_MISSING` |
+| `lock-verify.py` | installazione dal lockfile, senza installare | `NOT_REPRODUCIBLE` (anche avviso, senza impronte), `HASH_MISMATCH`; `not_run` `TOOL_NOT_INSTALLED`, `REGISTRY_UNREACHABLE`, `UNSAFE_COMMAND` |
+| `advisories.py --manifest F` | vulnerabilità note, con `osv-scanner` | `VULNERABLE`; `not_run` `ADVISORY_EXCEPTIONS`, `TOOL_NOT_INSTALLED`, `NO_PACKAGE_SOURCES`, `REGISTRY_UNREACHABLE` |
+| `license-check.py --license L --project-license P` | compatibilità delle licenze | `LICENSE_INCOMPATIBLE`, `LICENSE_UNKNOWN` |
+| `deps-update.py propose [--kind patch/minor/major/security]` | scrive le proposte | `not_run` `UPDATE_UNSUPPORTED`, `UNSAFE_COMMAND`; `VULNERABLE` se la correzione non è automatica |
+| `deps-update.py apply --proposal F --branch B [--approval APR-n]` | applica su un ramo nuovo | `MAJOR_NEEDS_APPROVAL`, `TESTS_FAILED_AFTER_UPDATE`, `UPDATE_FAILED`, `PROPOSAL_STALE`, `TREE_NOT_CLEAN`, `GIT_OPERATION_IN_PROGRESS`, `BRANCH_INVALID`, `GIT_FAILED`; avviso `CLEANUP_INCOMPLETE`; `not_run` `NO_CHECKS_CONFIGURED`, `UPDATE_UNSUPPORTED`, `UNSAFE_COMMAND` |
+
+Le versioni `0.x` seguono la stessa regola dei major: un cambio di minor può essere incompatibile. `apply` lavora in un worktree temporaneo e su un ramo nuovo; un major richiede un'approvazione la cui domanda contiene la riga `approval_line` della proposta. Un aggiornamento che porta un qualsiasi altro pacchetto a un major non approvato si annulla (`UPDATE_FAILED`).
 
 ### 5.7 `dev-environment`
 
 Sezioni: modello di devcontainer; versioni fissate; strumenti deterministici per livello (da `project.yaml`); librerie degli script delle skill; server MCP richiesti; verifica.
 
 Script:
-| Script | Comando | Codici |
+| Comando | Cosa fa | Codici |
 |---|---|---|
-| `env-doctor.py` | `--root R` | `TOOL_MISSING`, `VERSION_MISMATCH`, `MCP_UNAVAILABLE`, `MCP_AUTH_REQUIRED` |
-| `devcontainer-build.py` | `--root R` | `BUILD_FAILED`, `START_FAILED` |
+| `env-doctor.py` | strumenti, versioni e server richiesti | `TOOL_MISSING` (avviso per le librerie facoltative), `VERSION_MISMATCH`, `MCP_UNAVAILABLE`, `MCP_AUTH_REQUIRED`; `TOOL_ERROR`, `TOOL_TIMEOUT`; `not_run` `NO_CHECKS_CONFIGURED` |
+| `devcontainer-build.py [--inspect]` | costruzione e avvio di prova | `BUILD_FAILED`, `START_FAILED`; avvisi `HOST_ACCESS`, `CLEANUP_INCOMPLETE`; `not_run` `DEVCONTAINER_NOT_FOUND`, `TOOL_NOT_INSTALLED`, `ENV_NOT_READY`, `UNSAFE_COMMAND` |
 
 ---
 
@@ -445,7 +458,7 @@ Segue lo schema comune degli agenti che scrivono codice (sezione 2).
 ---
 name: api-engineer
 description: API specialist of the Agentic Virtual Team - implements REST, gRPC, GraphQL and event endpoints from APIDesign contracts with input validation, RFC 9457 errors, versioning, pagination, idempotency, auth and rate limits, generated docs and contract tests, test first.
-tools: Read, Grep, Glob, Bash, Write, Edit
+tools: Read, Grep, Glob, Bash, Write, Edit, Skill
 disallowedTools: Agent
 model: sonnet
 skills:
@@ -456,6 +469,15 @@ skills:
   - api-engineering
 ---
 ```
+
+**Script propri**
+
+| Comando | Cosa fa | Codici |
+|---|---|---|
+| `api-impl-check.py --contract C --src D --tests T` | ogni operazione ha una rotta e un test che la chiama | `OPERATION_NOT_IMPLEMENTED`, `OPERATION_NOT_TESTED`, `OPERATION_NOT_VERIFIED`, `NO_FILES`, `NO_OPERATIONS` |
+| `contract-test.py --contract C` | gli esempi del contratto rispettano i loro schemi | `CONTRACT_VIOLATION` |
+| `openapi-lint.py` | regole di stile del contratto | vedi `api-design` |
+| `api-breaking.py` | cambi incompatibili tra due versioni | vedi `api-design` |
 
 ### 6.2 Metodo di induzione sempre applicato in sviluppo [decisione dell'utente]
 

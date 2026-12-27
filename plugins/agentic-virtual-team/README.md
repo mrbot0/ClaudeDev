@@ -1,18 +1,24 @@
-# Agentic Virtual Team (fasi 1A, 1B, 1C-1, 1C-2, 1C-3 e 1C-4)
+# Agentic Virtual Team
 
-> **Stato:** è costruito il nucleo, 26 agenti sui 99 previsti. L'elenco di ciò che manca e l'ordine di costruzione sono nella specifica v5.0.0 (`docs/specs/2026-10-17-software-engineering-team-design.md`, 15.3 e 15.4).
+> **Stato:** sono costruiti 38 agenti sui 99 previsti: il nucleo (26) e il gruppo 2A, sviluppo e qualità (12). L'elenco di ciò che manca e l'ordine di costruzione sono nella specifica v5.0.0 (`docs/specs/2026-10-17-software-engineering-team-design.md`, 15.3 e 15.4).
 
 ## Scopo
 
-Plugin `agentic-virtual-team` (sigla AVT). Fase 1A: fondamenta, cioè una libreria Python (`lib/avt`) e sette script a riga di comando che gestiscono memoria condivisa, prenotazione dei file, avanzamento, registro delle ondate, scheduler, scelta del modello e approvazioni dell'utente. Fase 1B: 26 agenti, 44 skill, 15 comandi e un hook di livello 1. Fase 1C-1: nove script del manager (profilo dei flussi, gate di fase, validazione dei piani di assegnazione, controllo dei contratti, brief e pacchetto di revisione dei task, instradamento dei revisori, gate di uscita della wave, budget). Fase 1C-2: 22 script di contesto e conoscenza (lettura e controllo dei documenti, registro delle ricerche, intake, indice del codice, pacchetti di contesto con fette e delta, diario delle decisioni, lezioni, metriche del team). Fase 1C-3: 17 script di prodotto, architettura e pianificazione delle wave (documento dei requisiti, modello C4, ADR, contratti OpenAPI, grafo e dimensione delle wave). Fase 1C-4: 16 script di sviluppo e qualità (rilievi e duplicati, scostamenti dal piano, controllo dei report e delle note di induzione, controllo di eccesso di ingegneria, brief e prova delle regole delle buone pratiche, adattatori Semgrep e gitleaks, quattro script Playwright, peso del bundle) e i livelli 2-4 di `run-checks.py`. Gli script non usano input interattivo e scrivono solo nei comandi di scrittura espliciti; non usano la rete, salvo `osv-scanner` al livello 3 di `run-checks.py` (database delle vulnerabilità, sentenza S4) e gli strumenti del livello 4 (`zap-baseline` e `k6` verso un ambiente di `dast_allowlist`, mai `production`; `cosign` se la verifica lo richiede).
+Plugin `agentic-virtual-team` (sigla AVT). Fase 1A: fondamenta, cioè una libreria Python (`lib/avt`) e sette script a riga di comando che gestiscono memoria condivisa, prenotazione dei file, avanzamento, registro delle ondate, scheduler, scelta del modello e approvazioni dell'utente. Fase 1B: 26 agenti, 44 skill, 15 comandi e un hook di livello 1. Fase 1C-1: nove script del manager (profilo dei flussi, gate di fase, validazione dei piani di assegnazione, controllo dei contratti, brief e pacchetto di revisione dei task, instradamento dei revisori, gate di uscita della wave, budget). Fase 1C-2: 22 script di contesto e conoscenza (lettura e controllo dei documenti, registro delle ricerche, intake, indice del codice, pacchetti di contesto con fette e delta, diario delle decisioni, lezioni, metriche del team). Fase 1C-3: 17 script di prodotto, architettura e pianificazione delle wave (documento dei requisiti, modello C4, ADR, contratti OpenAPI, grafo e dimensione delle wave). Fase 1C-4: 16 script di sviluppo e qualità (rilievi e duplicati, scostamenti dal piano, controllo dei report e delle note di induzione, controllo di eccesso di ingegneria, brief e prova delle regole delle buone pratiche, adattatori Semgrep e gitleaks, quattro script Playwright, peso del bundle) e i livelli 2-4 di `run-checks.py`. Fase 2A: 12 agenti di sviluppo e qualità con 26 script. Gli script non usano input interattivo e scrivono solo nei comandi di scrittura espliciti; non usano la rete, salvo `osv-scanner` al livello 3 di `run-checks.py` (database delle vulnerabilità, sentenza S4) e gli strumenti del livello 4 (`zap-baseline` e `k6` verso un ambiente di `dast_allowlist`, mai `production`; `cosign` se la verifica lo richiede). Quelli del gruppo 2A che la usano sono elencati nella specifica (00 §7.3): registri dei pacchetti oppure ambienti di prova, mai la produzione.
 
 Ogni script stampa su stdout **un solo** JSON con `tool`, `version`, `status`, `summary`, `details`, `duration_ms`. `status` è `pass` | `fail` | `error` | `not_run` con codici di uscita 0 | 1 | 2 | 3. Senza argomenti, o senza radice del progetto, lo script risponde con codice 2 e `ARGS_INVALID` / `ROOT_MISSING`.
+
+## Installazione
+
+```
+/plugin install agentic-virtual-team --marketplace mrbot0/ClaudeDev
+```
 
 ## Struttura
 
 ```
 .claude-plugin/plugin.json   manifest del plugin
-agents/                      26 agenti
+agents/                      38 agenti
 hooks/hooks.json             hook di livello 1 (PostToolUse)
 tests/pending-scripts.yaml   script citati dalle skill e non ancora realizzati (oggi vuoto)
 lib/avt/                     libreria condivisa (orario, ID, lock, percorsi, risultati, ...)
@@ -143,6 +149,42 @@ I 16 script seguenti e i livelli 2-4 di `run-checks.py` (22 righe, perché `find
 | `skills/playwright-testing/scripts/pw-flaky.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/playwright-testing/scripts/pw-flaky.py" --root "${CLAUDE_PROJECT_DIR}" --tests tests/e2e/a.spec.ts,tests/e2e/b.spec.ts [--repeat 10]` | ripete i test e segnala i `FLAKY` sotto `playwright.flaky_pass_rate` |
 | `skills/frontend-engineering/scripts/bundle-size.py` | `python "${CLAUDE_PLUGIN_ROOT}/skills/frontend-engineering/scripts/bundle-size.py" --root "${CLAUDE_PROJECT_DIR}" --build dist [--limit-kb 300]` | peso gzip di `.js`, `.mjs` e `.css` contro il limite |
 
+### Script del gruppo 2A (sviluppo e qualità)
+
+Si lanciano come gli altri, con `--root "${CLAUDE_PROJECT_DIR}"`. I codici di ognuno sono nella tabella `Script` della sua skill.
+
+| Script | Argomenti | Cosa fa |
+|---|---|---|
+| `skills/api-engineering/scripts/api-impl-check.py` | `api-impl-check.py --contract C --src D --tests T` | ogni operazione ha una rotta e un test che la chiama |
+| `skills/integration-engineering/scripts/contract-test.py` | `contract-test.py --contract C` | esempi del contratto OpenAPI 3.0 o 3.1 contro i loro schemi |
+| `skills/integration-engineering/scripts/contract-test.py` | `contract-test.py --contract C --provider-url U` | risposte `GET` del fornitore contro il contratto |
+| `skills/integration-engineering/scripts/message-schema.py` | `message-schema.py --schema S --samples D` | ogni `.json` della cartella contro un JSON Schema |
+| `skills/integration-engineering/scripts/resilience-lint.py` | `resilience-lint.py --files ...` | regole Semgrep per Python, JavaScript e TypeScript |
+| `skills/data-engineering/scripts/migration-safety.py` | `migration-safety.py F... [--dialect D]` | legge i file SQL e segnala ciò che perde dati, rompe il codice in uso o blocca le tabelle |
+| `skills/data-engineering/scripts/migration-dryrun.py` | `migration-dryrun.py --target A` | esegue `checks.migrations.apply`, poi `checks.migrations.rollback` sull'ambiente `A` |
+| `skills/security-engineering/scripts/authz-matrix.py` | `authz-matrix.py --requirements R --tests C` | confronta la matrice con le dichiarazioni `authz:` dei test |
+| `skills/security-engineering/scripts/security-headers.py` | `security-headers.py --url U` | legge una pagina e giudica le intestazioni |
+| `skills/cloud-platform/scripts/iam-lint.py` | `iam-lint.py --policies C --provider P` | cerca permessi troppo ampi in file JSON e YAML |
+| `skills/cloud-platform/scripts/service-map.py` | `service-map.py --service S --from P --to P` | servizi equivalenti dalla tabella |
+| `skills/cloud-platform/scripts/infracost-adapter.py` | `infracost-adapter.py --path C` | stima mensile del costo |
+| `skills/dependency-management/scripts/deps-check.py` | `deps-check.py` | manifest, lockfile e importazioni |
+| `skills/dependency-management/scripts/lock-verify.py` | `lock-verify.py` | installazione dal lockfile, senza installare |
+| `skills/dependency-management/scripts/advisories.py` | `advisories.py --manifest F` | vulnerabilità note, con `osv-scanner` |
+| `skills/dependency-management/scripts/license-check.py` | `license-check.py --license L --project-license P` | compatibilità delle licenze |
+| `skills/dependency-management/scripts/deps-update.py` | `deps-update.py propose [--kind patch/minor/major/security]` | scrive le proposte |
+| `skills/dependency-management/scripts/deps-update.py` | `deps-update.py apply --proposal F --branch B [--approval APR-n]` | applica su un ramo nuovo |
+| `skills/dev-environment/scripts/env-doctor.py` | `env-doctor.py` | strumenti, versioni e server richiesti |
+| `skills/dev-environment/scripts/devcontainer-build.py` | `devcontainer-build.py [--inspect]` | costruzione e avvio di prova |
+| `skills/acceptance-traceability/scripts/trace-tests.py` | `trace-tests.py --requirements R --tests cartella [--results F...]` | collega requisiti, test ed esiti; restituisce i conti e `matrix_md` |
+| `skills/acceptance-traceability/scripts/acceptance-report.py` | `acceptance-report.py --matrix F --tests cartella --results F... [--requirements R]` | confronta la matrice con i test; verdetto e `gaps` con i criteri di accettazione |
+| `skills/dynamic-security-testing/scripts/target-guard.py` | `target-guard.py --url U` | dice se l'indirizzo è ammesso |
+| `skills/dynamic-security-testing/scripts/zap-run.py` | `zap-run.py --url U --mode baseline/full [--auth F] [--approval APR-n]` | esegue ZAP e conserva il rapporto |
+| `skills/dynamic-security-testing/scripts/dast-triage.py` | `dast-triage.py --report F [--task Wnn-Tnn] [--wave Wnn]` | trasforma il rapporto in rilievi |
+| `skills/test-data/scripts/gen-data.py` | `gen-data.py --schema S --seed N --rows R [--edge-cases] [--out F]` | genera i dati dallo schema |
+| `skills/test-data/scripts/pii-scan.py` | `pii-scan.py --path P [P...]` | cerca dati personali nei file |
+
+Strumenti esterni facoltativi: `osv-scanner`, `semgrep`, ZAP, `infracost`, `devcontainer`. Se mancano l'esito è `not_run`, mai un successo.
+
 ## Sviluppo e qualità
 
 **Livelli dei controlli.** `run-checks.py` ha quattro livelli: 1 (formatter e linter sul singolo file, dal hook), 2 (tipi e test collegati ai file cambiati), 3 (suite intera e scansioni del codice) e 4 (DAST, carico, SBOM e firme). Gli strumenti si dichiarano in `checks.level2.<linguaggio>`, `checks.level3` e `checks.level4` di `.team-memory/config/project.yaml`; un elenco vuoto dà `not_run` `NO_CHECKS_CONFIGURED`, mai `pass`. Livello 2: `pytest-module`, `mypy`, `tsc`, `vitest-module`. Livello 3: `pytest`, `vitest`, `osv-scanner`, `openapi-lint`, `semgrep`, `gitleaks`. Livello 4: `zap-baseline`, `k6`, `syft`, `cosign`. Con `--wave W` il livello 3 scrive `stato/wave/<W>.tools/<nome>.json`, che legge `wave-gate.py`.
@@ -232,20 +274,20 @@ I test non richiedono nessuna di queste librerie. L'OCR non c'è: le pagine PDF 
 
 ## Agenti, skill e comandi
 
-### Agenti (26)
+### Agenti (38)
 
 - **Manager**: `engineering-manager` (sessione principale, coordina il team), `project-reporter`, `team-evaluator`.
 - **Contesto e conoscenza**: `context-knowledge`, `document-ingestion`, `document-synthesis`, `decision-scribe`, `lessons-learned`.
 - **Prodotto**: `product-lead`, `requirements-elicitation`, `requirements-quality`.
 - **Architettura**: `architecture-lead`, `architecture-modeling`, `api-design`, `devils-advocate`.
-- **Sviluppo**: `development-lead`, `wave-planner`, `backend-engineer`, `frontend-engineer`.
-- **Qualità e revisori del nucleo**: `quality-lead`, `playwright-test`, `best-practice-idiomatic`, `testing-regression`, `security-sast`, `refactoring-synthesizer`, `model-budget-meta`.
+- **Sviluppo**: `development-lead`, `wave-planner`, `backend-engineer`, `frontend-engineer`, `api-engineer`, `mobile-engineer`, `data-engineer`, `integration-engineer`, `security-engineer`, `cloud-platform-engineer`, `dependency-manager`, `dev-environment`.
+- **Qualità e revisori del nucleo**: `quality-lead`, `playwright-test`, `e2e-quality`, `acceptance-traceability`, `dynamic-security-testing`, `test-data`, `best-practice-idiomatic`, `testing-regression`, `security-sast`, `refactoring-synthesizer`, `model-budget-meta`.
 
 I cinque revisori `best-practice-idiomatic`, `testing-regression`, `security-sast`, `refactoring-synthesizer` e `model-budget-meta` passeranno al plugin `agentic-virtual-team-review` nella fase 4.
 
-### Skill (44)
+### Skill (56)
 
-`api-design`, `architecture-design`, `backend-engineering`, `budget-control`, `context-intake`, `context-pack`, `contract-first`, `coordination-board`, `decision-journal`, `deterministic-checks`, `dev-tracking`, `devils-advocate`, `document-ingestion`, `document-synthesis`, `frontend-engineering`, `induction-method`, `lead-planning`, `lessons-learned`, `mcp-usage`, `orchestrate-flow`, `overengineering-guardrails`, `patch-synthesis`, `playwright-testing`, `practice-brief`, `project-reporting`, `regression-testing`, `requirements-elicitation`, `requirements-gate`, `requirements-quality`, `review-best-practices`, `review-protocol`, `review-security-sast`, `reviewer-routing`, `rulings`, `tdd-cycle`, `team-evaluation`, `team-protocol`, `team-scheduler`, `untrusted-content`, `user-checkpoint`, `wave-execution`, `wave-exit-gate`, `wave-planning`, `web-research-policy`.
+`acceptance-traceability`, `api-design`, `api-engineering`, `architecture-design`, `backend-engineering`, `budget-control`, `cloud-platform`, `context-intake`, `context-pack`, `contract-first`, `coordination-board`, `data-engineering`, `decision-journal`, `dependency-management`, `deterministic-checks`, `dev-environment`, `dev-tracking`, `devils-advocate`, `document-ingestion`, `document-synthesis`, `dynamic-security-testing`, `e2e-integration-testing`, `frontend-engineering`, `induction-method`, `integration-engineering`, `lead-planning`, `lessons-learned`, `mcp-usage`, `mobile-engineering`, `orchestrate-flow`, `overengineering-guardrails`, `patch-synthesis`, `playwright-testing`, `practice-brief`, `project-reporting`, `regression-testing`, `requirements-elicitation`, `requirements-gate`, `requirements-quality`, `review-best-practices`, `review-protocol`, `review-security-sast`, `reviewer-routing`, `rulings`, `security-engineering`, `tdd-cycle`, `team-evaluation`, `team-protocol`, `team-scheduler`, `test-data`, `untrusted-content`, `user-checkpoint`, `wave-execution`, `wave-exit-gate`, `wave-planning`, `web-research-policy`.
 
 ### Comandi (15)
 

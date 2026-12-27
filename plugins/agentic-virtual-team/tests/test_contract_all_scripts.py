@@ -68,7 +68,33 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/playwright-testing/scripts/pw-trace-summary.py",
            "skills/playwright-testing/scripts/pw-run.py",
            "skills/playwright-testing/scripts/pw-flaky.py",
-           "skills/frontend-engineering/scripts/bundle-size.py"]
+           "skills/frontend-engineering/scripts/bundle-size.py",
+           "skills/acceptance-traceability/scripts/acceptance-report.py",
+           "skills/acceptance-traceability/scripts/trace-tests.py",
+           "skills/api-engineering/scripts/api-impl-check.py",
+           "skills/cloud-platform/scripts/iam-lint.py",
+           "skills/cloud-platform/scripts/infracost-adapter.py",
+           "skills/cloud-platform/scripts/service-map.py",
+           "skills/data-engineering/scripts/migration-dryrun.py",
+           "skills/data-engineering/scripts/migration-safety.py",
+           "skills/dependency-management/scripts/advisories.py",
+           "skills/dependency-management/scripts/deps-check.py",
+           "skills/dependency-management/scripts/deps-update.py",
+           "skills/dependency-management/scripts/license-check.py",
+           "skills/dependency-management/scripts/lock-verify.py",
+           "skills/dev-environment/scripts/devcontainer-build.py",
+           "skills/dev-environment/scripts/env-doctor.py",
+           "skills/dynamic-security-testing/scripts/dast-triage.py",
+           "skills/dynamic-security-testing/scripts/target-guard.py",
+           "skills/dynamic-security-testing/scripts/zap-run.py",
+           "skills/e2e-integration-testing/scripts/e2e-run.py",
+           "skills/integration-engineering/scripts/contract-test.py",
+           "skills/integration-engineering/scripts/message-schema.py",
+           "skills/integration-engineering/scripts/resilience-lint.py",
+           "skills/security-engineering/scripts/authz-matrix.py",
+           "skills/security-engineering/scripts/security-headers.py",
+           "skills/test-data/scripts/gen-data.py",
+           "skills/test-data/scripts/pii-scan.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -148,6 +174,42 @@ READ_ONLY_COMMANDS = {
     "skills/playwright-testing/scripts/pw-run.py": [],
     "skills/playwright-testing/scripts/pw-flaky.py": ["--tests", "a"],
     "skills/frontend-engineering/scripts/bundle-size.py": ["--build", "dist"],
+    "skills/acceptance-traceability/scripts/acceptance-report.py": ["--matrix", "m.md"],
+    "skills/acceptance-traceability/scripts/trace-tests.py":
+        ["--requirements", "r.md", "--tests", "tests"],
+    "skills/api-engineering/scripts/api-impl-check.py":
+        ["--contract", "c.yaml", "--src", "src", "--tests", "tests"],
+    "skills/cloud-platform/scripts/iam-lint.py": ["--policies", "iam", "--provider", "aws"],
+    "skills/cloud-platform/scripts/infracost-adapter.py": ["--path", "iac"],
+    "skills/cloud-platform/scripts/service-map.py":
+        ["--service", "S3", "--from", "aws", "--to", "gcp"],
+    "skills/data-engineering/scripts/migration-dryrun.py": ["--target", "dev"],
+    "skills/data-engineering/scripts/migration-safety.py": ["a.sql"],
+    "skills/dependency-management/scripts/advisories.py": ["--manifest", "package.json"],
+    "skills/dependency-management/scripts/deps-check.py": [],
+    "skills/dependency-management/scripts/deps-update.py": ["propose"],
+    "skills/dependency-management/scripts/license-check.py":
+        ["--license", "MIT", "--project-license", "MIT"],
+    "skills/dependency-management/scripts/lock-verify.py": [],
+    "skills/dev-environment/scripts/devcontainer-build.py": [],
+    "skills/dev-environment/scripts/env-doctor.py": [],
+    "skills/dynamic-security-testing/scripts/dast-triage.py": ["--report", "r.json"],
+    "skills/dynamic-security-testing/scripts/target-guard.py":
+        ["--url", "http://localhost:1"],
+    "skills/dynamic-security-testing/scripts/zap-run.py":
+        ["--url", "http://localhost:1", "--mode", "baseline"],
+    "skills/e2e-integration-testing/scripts/e2e-run.py": ["--suite", "ordini"],
+    "skills/integration-engineering/scripts/contract-test.py": ["--contract", "c.yaml"],
+    "skills/integration-engineering/scripts/message-schema.py":
+        ["--schema", "s.json", "--samples", "esempi"],
+    "skills/integration-engineering/scripts/resilience-lint.py": ["--files", "a.py"],
+    "skills/security-engineering/scripts/authz-matrix.py":
+        ["--requirements", "r.md", "--tests", "tests"],
+    "skills/security-engineering/scripts/security-headers.py":
+        ["--url", "http://localhost:1"],
+    "skills/test-data/scripts/gen-data.py":
+        ["--schema", "s.json", "--seed", "1", "--rows", "1"],
+    "skills/test-data/scripts/pii-scan.py": ["--path", "a.json"],
 }
 
 

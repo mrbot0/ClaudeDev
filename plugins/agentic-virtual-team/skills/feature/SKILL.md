@@ -16,5 +16,5 @@ Quando l'utente digita `/agentic-virtual-team:feature` per aggiungere una funzio
 2. Esegui il flusso `feature` come dice `orchestrate-flow` (la pagina del flusso `feature` è tra i riferimenti di quella skill), con la richiesta dell'utente: $ARGUMENTS
    Se `$ARGUMENTS` è vuoto, chiedi all'utente una sola domanda per ottenere la richiesta.
 3. Note del comando:
-- `AcceptanceTraceability` non è nel nucleo: dichiaralo all'utente, salta il passo e registra il ruling `salto:<fase>:AcceptanceTraceability` come descritto in `orchestrate-flow` (sezione Agenti non installati).
+- Un agente segnato "(non nel nucleo)" nella pagina del flusso si salta come descritto in `orchestrate-flow` (sezione Agenti non installati).
 - Se manca la configurazione del progetto, `orchestrate-flow` ti dice come inizializzarla.

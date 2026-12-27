@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
-from avt import servicemap  # noqa: E402
+from avt import paths, servicemap  # noqa: E402
 from avt.errors import AvtError  # noqa: E402
 from avt.result import Result, Status, run_cli  # noqa: E402
 from avt.text import clip  # noqa: E402
@@ -16,6 +16,7 @@ VERSION = "1.0.0"
 
 
 def handler(args) -> Result:
+    paths.project_root(args.root)
     if args.source == args.target:
         raise AvtError("ARGS_INVALID", "--from e --to devono essere diversi.")
     status, extra, details = servicemap.find(args.service, args.source, args.target)

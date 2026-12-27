@@ -1073,7 +1073,7 @@ La definizione dettagliata delle **skill** di ogni agente (contenuto di ogni `SK
 
 ### 15.4 Stato della costruzione
 
-Agenti costruiti: **26 su 99**. "Costruito" vuol dire presente nel plugin con le sue skill; tutto il resto di questo documento è progetto.
+Agenti costruiti: **38 su 99**. "Costruito" vuol dire presente nel plugin con le sue skill; tutto il resto di questo documento è progetto.
 
 | Gruppo | Costruiti | Mancano |
 |---|---|---|
@@ -1081,8 +1081,8 @@ Agenti costruiti: **26 su 99**. "Costruito" vuol dire presente nel plugin con le
 | Contesto e conoscenza | `ContextKnowledge`, `DocumentIngestion`, `DocumentSynthesis`, `LessonsLearned`, `DecisionScribe`, `ProjectReporter`, `TeamEvaluator` | `MailArchiveAnalyst`, `KnowledgeCurator`, `RiskRegister` |
 | Prodotto e requisiti | `RequirementsElicitation`, `RequirementsQuality` | `UXDesign`, `Prototyping`, `FeatureResearch` |
 | Architettura | `ArchitectureModeling`, `APIDesign`, `DevilsAdvocate` | `DomainModeling`, `ThreatModeling`, `TechnologyAdvisor`, `IaCArchitect` |
-| Sviluppo | `WavePlanner`, `BackendEngineer`, `FrontendEngineer` | `APIEngineer`, `MobileEngineer`, `DataEngineer`, `IntegrationEngineer`, `SecurityEngineer`, `CloudPlatformEngineer`, `DependencyManager`, `DevEnvironment` |
-| Qualità | `PlaywrightTest` | `E2EQuality`, `AcceptanceTraceability`, `DynamicSecurityTesting`, `TestData` |
+| Sviluppo | `WavePlanner`, `BackendEngineer`, `FrontendEngineer`, `APIEngineer`, `MobileEngineer`, `DataEngineer`, `IntegrationEngineer`, `SecurityEngineer`, `CloudPlatformEngineer`, `DependencyManager`, `DevEnvironment` | — |
+| Qualità | `PlaywrightTest`, `E2EQuality`, `AcceptanceTraceability`, `DynamicSecurityTesting`, `TestData` | — |
 | Revisori esistenti | `BestPracticeIdiomatic`, `TestingRegression`, `SecuritySAST`, `RefactoringSynthesizer`, `ModelBudgetMeta` | gli altri 18 |
 | Rilascio e operazioni | — | tutti (10) |
 | Porting | — | tutti (4) |
@@ -1091,6 +1091,7 @@ Agenti costruiti: **26 su 99**. "Costruito" vuol dire presente nel plugin con le
 
 - **Comandi completi:** `new-project`, `feature`, `fix`, `review`, `ingest-docs`, `status`, `resume`. **Segnaposto**, che rispondono solo che la funzione non c'è ancora: `port`, `release`, `mail`, `studio`, `business`, `browser`, `calibrate`, `local-mode`.
 - **Script:** ci sono tutti quelli citati dalle skill del nucleo. Quelli degli agenti mancanti si costruiscono con il loro agente.
+- **Mai provati con lo strumento vero**, solo con programmi finti: `uv`, `poetry`, `cargo`, `go`, `osv-scanner`, `devcontainer`, `semgrep`, ZAP e `infracost`.
 - **Lavori rimandati sul nucleo:** costo di lettura degli scalari YAML molto lunghi; un solo lettore YAML protetto per tutti i moduli; prova di FIFO e collegamenti simbolici su Linux e macOS prima di una pubblicazione.
 
 ### 15.5 Registro delle lacune

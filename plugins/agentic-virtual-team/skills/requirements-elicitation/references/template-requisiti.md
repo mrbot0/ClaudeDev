@@ -39,6 +39,19 @@ File: `.team-memory/progetto/requisiti/requisiti.md`. Le versioni precedenti sta
 - **Stato:** approvato
 ```
 
+## Permessi (facoltativo, in "Utenti e attori")
+
+```markdown
+### Matrice ruoli × risorse
+
+| Risorsa | Amministratore | Cliente |
+|---|---|---|
+| ordini: esporta | consentito | negato |
+| ordini: leggi | consentito | solo propri |
+```
+
+Serve quando ci sono più ruoli: `SecurityEngineer` ne ricava i test di autorizzazione. Valori ammessi: `consentito`, `negato`, `solo propri`.
+
 ## Regole
 
 - Gli ID hanno il formato `REQ-nnnn` e `NFR-nnnn` e si prendono da `req-id.py next`.

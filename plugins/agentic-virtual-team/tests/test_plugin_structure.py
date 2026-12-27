@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,19 @@ NUCLEUS_AGENTS: list[str] = [
     "testing-regression",
     "security-sast",
     "refactoring-synthesizer",
+    # fase 2A
+    "acceptance-traceability",
+    "api-engineer",
+    "cloud-platform-engineer",
+    "data-engineer",
+    "dependency-manager",
+    "dev-environment",
+    "dynamic-security-testing",
+    "e2e-quality",
+    "integration-engineer",
+    "mobile-engineer",
+    "security-engineer",
+    "test-data",
 ]
 NUCLEUS_SKILLS: list[str] = [
     "deterministic-checks",
@@ -80,6 +94,19 @@ NUCLEUS_SKILLS: list[str] = [
     "regression-testing",
     "review-security-sast",
     "patch-synthesis",
+    # fase 2A
+    "acceptance-traceability",
+    "api-engineering",
+    "cloud-platform",
+    "data-engineering",
+    "dependency-management",
+    "dev-environment",
+    "dynamic-security-testing",
+    "e2e-integration-testing",
+    "integration-engineering",
+    "mobile-engineering",
+    "security-engineering",
+    "test-data",
 ]
 FULL = ["new-project", "feature", "fix", "review", "ingest-docs", "status", "resume"]
 STUBS = ["port", "release", "mail", "studio", "business", "browser", "calibrate", "local-mode"]
@@ -102,6 +129,17 @@ def test_skill(path):
 
 def test_agents_match_expected():
     assert {p.stem for p in AGENT_FILES} == set(NUCLEUS_AGENTS)
+
+
+@pytest.mark.parametrize("path", sorted((PLUGIN_ROOT / "skills/orchestrate-flow/references/flows").glob("*.md")),
+                         ids=lambda p: p.stem)
+def test_flow_pages_mark_missing_agents(path):
+    """Il manager salta solo gli agenti segnati "(non nel nucleo)": il segno deve dire il vero."""
+    installed = {p.stem.replace("-", "") for p in AGENT_FILES}
+    text = path.read_text(encoding="utf-8")
+    wrong = [name for name, mark in re.findall(r"`([A-Z][A-Za-z]+)`(,? ?\(?non nel nucleo)?", text)
+             if (name.lower() in installed) == bool(mark)]
+    assert wrong == []
 
 
 def test_skills_match_expected():

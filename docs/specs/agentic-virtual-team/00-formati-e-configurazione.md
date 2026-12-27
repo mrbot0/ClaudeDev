@@ -828,7 +828,7 @@ Tempo scaduto, uscita illeggibile, interruzione da segnale o codice di uscita no
 
 - Python ≥ 3.10, solo libreria standard, salvo le eccezioni dichiarate nel `requirements.txt` della skill (lettura dei documenti, OCR).
 - Percorsi passati come argomenti, mai dedotti dalla cartella corrente; la radice del progetto si passa con `--root` o con la variabile `AVT_PROJECT_ROOT`.
-- Nessuna rete, salvo gli script che la dichiarano (`registry-check.py`, `advisories.py`); senza rete restituiscono `not_run`.
+- Nessuna rete, salvo gli script che la dichiarano; senza rete restituiscono `not_run`. Oggi sono: `advisories.py`, `lock-verify.py`, `deps-update.py`, `infracost-adapter.py` e `devcontainer-build.py` (registri e servizi degli strumenti); `e2e-run.py`, `contract-test.py --provider-url`, `security-headers.py`, `zap-run.py`, `migration-dryrun.py` e i livelli 3 e 4 di `run-checks.py` (ambienti di prova del progetto, mai la produzione). È previsto `registry-check.py`.
 
 Variabili d'ambiente:
 
@@ -873,7 +873,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 
 | Codice | Severità / stato | Significato | Chi lo emette |
 |---|---|---|---|
-| `INPUT_NOT_FOUND` | `fail` | file indicato inesistente | `options-score.py`, `findings.py`, `brief-size.py` |
+| `INPUT_NOT_FOUND` | `fail` | file indicato inesistente | chi legge un file indicato |
 | `INPUT_OUTSIDE_ROOT` | `fail` | percorso fuori dalla radice del progetto | chi legge un file indicato |
 | `INPUT_UNREADABLE` | `fail` | collegamento, file non regolare o testo non UTF-8 | chi legge un file indicato |
 | `ECOSYSTEM_UNSUPPORTED` | avviso, `not_run` | gestore di pacchetti riconosciuto ma non gestito (Maven, Gradle, NuGet, pnpm, yarn) | script delle dipendenze |
@@ -979,7 +979,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 
 | Codice | Severità / stato | Significato | Chi lo emette |
 |---|---|---|---|
-| `NO_CHECKS_CONFIGURED` | avviso, `not_run` | nessuno strumento per il livello | `run-checks.py` |
+| `NO_CHECKS_CONFIGURED` | avviso, `not_run` | nessuno strumento per il livello, o nessun comando dichiarato in `checks` | `run-checks.py`, `migration-dryrun.py`, `e2e-run.py`, `env-doctor.py`, `deps-update.py` |
 | `NO_RELATED_TESTS` | avviso | nessun test collegato ai file cambiati | `run-checks.py`, livello 2 |
 | `NO_TESTS_COLLECTED` | avviso | lo strumento non ha trovato test | `run-checks.py` |
 | `NO_PACKAGE_SOURCES` | avviso, `not_run` | nessun elenco di dipendenze da controllare | `run-checks.py` (`osv-scanner`) |
@@ -1018,13 +1018,87 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | Codice | Severità / stato | Significato | Chi lo emette |
 |---|---|---|---|
 | `NO_TEST_FILES` | avviso, `not_run` | nessun file di test da controllare | `pw-lint.py` |
-| `NO_TESTS_RUN` | avviso, `not_run` | nessun test eseguito | `pw-run.py`, `pw-flaky.py` |
-| `RUN_ERROR` | rilievo | errore fuori dai singoli test | `pw-run.py`, `pw-flaky.py` |
+| `NO_TESTS_RUN` | avviso, `not_run` | nessun test eseguito | `pw-run.py`, `pw-flaky.py`, `e2e-run.py`, `trace-tests.py` |
+| `RUN_ERROR` | rilievo | errore fuori dai singoli test | `pw-run.py`, `pw-flaky.py`, `e2e-run.py`, `trace-tests.py` |
 | `TEST_FLAKY` | avviso | test superato solo dopo una ripetizione | `pw-run.py` |
 | `TESTS_UNLISTED` | avviso; rilievo in `pw-flaky.py` | test oltre il tetto o non riconducibili all'elenco | `pw-run.py`, `pw-flaky.py` |
 | `TRACE_INVALID` | `fail` | traccia illeggibile o oltre i tetti | `pw-trace-summary.py` |
 | `LINES_SKIPPED` | avviso | righe della traccia non leggibili, saltate | `pw-trace-summary.py` |
 | `MEMBER_IGNORED` | avviso | file dell'archivio con percorso non sicuro, ignorato | `pw-trace-summary.py` |
+
+**Gruppo Sviluppo: API, integrazioni e dati**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `OPERATION_NOT_IMPLEMENTED` | rilievo | operazione del contratto senza rotta, in codice letto senza dubbi | `api-impl-check.py` |
+| `OPERATION_NOT_TESTED` | rilievo | nessun test chiama l'operazione | `api-impl-check.py` |
+| `OPERATION_NOT_VERIFIED` | avviso, `not_run` | operazione che lo script non sa giudicare o non può chiamare, con il motivo | `api-impl-check.py`, `contract-test.py` |
+| `NO_OPERATIONS` | avviso, `not_run` | nessuna operazione da controllare | `api-impl-check.py`, `contract-test.py` |
+| `EXAMPLE_NOT_CHECKED` | avviso | esempio che non si può confrontare con il suo schema | `contract-test.py` |
+| `NO_EXAMPLES` | avviso, `not_run` | il contratto non ha esempi | `contract-test.py` |
+| `NO_SAMPLES` | avviso, `not_run` | nessun messaggio di esempio nella cartella | `message-schema.py` |
+| `SCHEMA_KEYWORD_UNSUPPORTED` | avviso; nota in `gen-data.py` | parola chiave o formato dello schema non controllato | `contract-test.py`, `message-schema.py`, `gen-data.py` |
+| `NO_SQL_STATEMENTS` | avviso; `not_run` se nessun file ha istruzioni | file SQL senza istruzioni | `migration-safety.py` |
+| `SQL_UNREADABLE` | rilievo | SQL che non si divide in istruzioni in modo certo | `migration-safety.py` |
+| `SQL_UNCHECKED` | avviso | istruzione non riconosciuta: va letta da una persona | `migration-safety.py` |
+| `DYNAMIC_SQL` | avviso | SQL composto durante l'esecuzione o letto da altrove | `migration-safety.py` |
+
+**Gruppo Sviluppo: sicurezza e cloud**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `AUTHZ_MATRIX_MISSING` | avviso, `not_run` | il documento dei requisiti non ha la matrice ruoli × risorse | `authz-matrix.py` |
+| `AUTHZ_MATRIX_INVALID` | `fail` | matrice illeggibile o con righe o colonne ripetute | `authz-matrix.py` |
+| `AUTHZ_UNDECLARED` | avviso; rilievo se il testo della cella non si riconosce | cella vuota o coppia assente dalla matrice | `authz-matrix.py` |
+| `AUTHZ_CONFLICT` | rilievo | la matrice e un test si contraddicono | `authz-matrix.py` |
+| `AUTHZ_MARKER_INVALID` | avviso | dichiarazione `authz:` malformata o fuori da un test che gira | `authz-matrix.py` |
+| `PAGE_NOT_CHECKED` | avviso, `not_run` | la risposta non è la pagina attesa (reindirizzamento, errore) | `security-headers.py` |
+| `POLICY_UNRECOGNIZED` | rilievo | permesso in una forma non letta: mai trattato come sicuro | `iam-lint.py` |
+| `POLICY_NOT_CHECKED` | avviso | valore calcolato o riferimento da verificare a mano | `iam-lint.py` |
+| `POLICY_EMPTY` | avviso, `not_run` | nessuna politica nei file | `iam-lint.py` |
+| `PRIVILEGE_ESCALATION` | avviso | permesso con cui ci si può dare altri permessi | `iam-lint.py` |
+| `SERVICE_UNKNOWN` | avviso, `not_run` | servizio assente dalla tabella | `service-map.py` |
+| `COST_INCOMPLETE` | avviso, `not_run` | risorse senza prezzo: la stima è parziale | `infracost-adapter.py` |
+| `TOOL_NOT_CONFIGURED` | avviso, `not_run` | infracost senza chiave o configurazione | `infracost-adapter.py` |
+
+**Gruppo Sviluppo: dipendenze e ambiente**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `IMPORTS_NOT_CHECKED` | avviso | importazioni non confrontate, con il motivo | `deps-check.py` |
+| `ADVISORY_EXCEPTIONS` | avviso, `not_run` | `osv-scanner.toml` esclude vulnerabilità: l'esito non può essere `pass` | `advisories.py` |
+| `UNSAFE_COMMAND` | avviso, `not_run` | il progetto farebbe eseguire codice o contattare un percorso di rete allo strumento, che non parte | script delle dipendenze, `devcontainer-build.py` |
+| `UPDATE_UNSUPPORTED` | avviso, `not_run` | aggiornamento non gestito per l'ecosistema | `deps-update.py` |
+| `UPDATE_FAILED` | `fail` | aggiornamento annullato: comando fallito o major non approvato nel lockfile | `deps-update.py apply` |
+| `PROPOSAL_STALE` | `fail` | manifest o lockfile cambiati dopo la proposta | `deps-update.py apply` |
+| `TREE_NOT_CLEAN` | `fail` | modifiche non salvate in un commit | `deps-update.py apply` |
+| `GIT_OPERATION_IN_PROGRESS` | `fail` | merge, rebase o simili in corso | `deps-update.py apply` |
+| `BRANCH_INVALID` | `fail` | ramo già esistente o nome non ammesso | `deps-update.py apply` |
+| `CLEANUP_INCOMPLETE` | avviso | cartella o contenitore di prova non rimosso | `deps-update.py`, `devcontainer-build.py` |
+| `HOST_ACCESS` | avviso | il devcontainer chiede, o può chiedere, accesso alla macchina | `devcontainer-build.py` |
+| `DEVCONTAINER_NOT_FOUND` | avviso, `not_run` | nessun `devcontainer.json` | `devcontainer-build.py` |
+
+**Gruppo Qualità: end-to-end, accettazione, sicurezza dinamica, dati di prova**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `NO_TEST_REPORT` | avviso, `not_run` | il comando non usa `{report}`: non si sa se dei test sono girati | `e2e-run.py` |
+| `RESULTS_INVALID` | `fail` | risultati JUnit malformati o con DTD | `trace-tests.py`, `acceptance-report.py` |
+| `RESULTS_MISSING` | avviso, `not_run` | nessun file di risultati | `trace-tests.py` |
+| `RESULT_STALE` | avviso, `not_run`; `fail` se c'è un test rosso | risultati più vecchi dei test, o senza un test corrispondente | `trace-tests.py`, `acceptance-report.py` |
+| `NO_REQUIREMENTS` | avviso, `not_run` | documento senza requisiti attivi | `trace-tests.py` |
+| `CODE_NOT_INDICATED` | avviso | riga della matrice senza il codice che realizza il requisito | `acceptance-report.py` |
+| `SCAN_NEEDS_APPROVAL` | `fail` | la scansione completa richiede un'approvazione con la riga prevista | `zap-run.py` |
+| `SCAN_INSIGHT` | avviso | ZAP segnala un problema della scansione | `zap-run.py`, `dast-triage.py` |
+| `SCAN_VALIDITY_UNKNOWN` | avviso | la versione di ZAP non dice se la scansione è valida | `zap-run.py`, `dast-triage.py` |
+| `AUTH_MISSING` | avviso, `not_run` | variabile con la credenziale assente | `zap-run.py` |
+| `AUTH_NOT_VERIFIED` | avviso | accesso riuscito, o host contattati, non verificabili | `zap-run.py` |
+| `CREDENTIAL_EXPOSED` | rilievo | la credenziale di prova è arrivata a un host dal nome simile: va revocata | `zap-run.py` |
+| `REPORT_INVALID` | `fail` | rapporto di ZAP illeggibile | `dast-triage.py` |
+| `FINDINGS_TRUNCATED` | rilievo | avvisi oltre il tetto: non tutti sono diventati rilievi | `dast-triage.py` |
+| `FOLDER_NOT_IGNORED` | avviso | `stato/dast/` o `stato/e2e/` ha un `.gitignore` diverso da `*` | `zap-run.py`, `e2e-run.py` |
+| `OUTPUT_EXISTS` | `fail` | il file da scrivere esiste già | `gen-data.py` |
+| `EDGE_CASE_SKIPPED` | nota | caso limite non ammesso dallo schema | `gen-data.py` |
 
 ---
 
@@ -1091,6 +1165,8 @@ checks:                              # strumenti per livello (13.2); vuoto = sal
   migrations:                                        # facoltativo: prova delle migrazioni
     apply: [alembic, upgrade, head]
     rollback: [alembic, downgrade, "-1"]
+  e2e:                                               # facoltativo: suite end-to-end
+    ordini: [pytest, tests/integration, "--junitxml={report}"]
 environment:                         # facoltativo: versioni attese da env-doctor.py
   versions: {python: "3.12", node: 22}
 environments:
@@ -1137,6 +1213,8 @@ user_approvals:                      # punti [A] (protetti: si possono solo aggi
 - `k6_script` è un percorso nel progetto; lo script riceve l'indirizzo nella variabile `AVT_TARGET_URL`.
 - `cosign` elenca al massimo 100 terne `{artifact, signature, key}` di percorsi nel progetto.
 - `migrations` ha un solo comando per `apply` e uno per `rollback`, entrambi obbligatori, come liste di argomenti. Il comando riceve il nome dell'ambiente nella variabile `AVT_TARGET`: indirizzo e credenziali del database li legge dalla propria configurazione, mai da `project.yaml`.
+- `e2e` associa il nome di una suite a un comando, come lista di argomenti. `{url}` diventa l'indirizzo controllato dell'ambiente e `{report}` un file temporaneo in cui il comando scrive i risultati JUnit; senza `{report}` l'esito è `not_run` (`NO_TEST_REPORT`). Il comando riceve anche `AVT_TARGET` e `AVT_TARGET_URL`, e non può nominare l'host di produzione. I risultati, senza l'uscita dei test, restano in `stato/e2e/<suite>.xml`.
+- `tools.zap-baseline` e `tools.zap-full` devono finire con `zap-baseline.py` e `zap-full-scan.py`: un'opzione in coda cambierebbe il bersaglio (`CONFIG_INVALID`). `zap-full` non è uno strumento di `level4`: lo usa solo `zap-run.py --mode full`, con approvazione e un tempo massimo di 4 ore.
 - `environment.versions` associa uno strumento alla versione attesa, testo o intero. Un decimale è rifiutato, perché YAML legge `3.10` come 3.1: si scrive `"3.10"`.
 - Un livello senza strumenti dà `not_run` con `NO_CHECKS_CONFIGURED`.
 
