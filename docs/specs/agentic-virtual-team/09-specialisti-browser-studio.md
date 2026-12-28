@@ -35,7 +35,7 @@ Contenuto:
 | Voce | `DesktopEngineer` | `MLEngineer` | `OnPremInfrastructure` | `BIReporting` |
 |---|---|---|---|---|
 | **Scopo** | app desktop (Windows, macOS, Linux, Electron, .NET): integrazione col sistema, aggiornamenti, installer, firma | machine learning classico: contratto dei dati, baseline, addestramento riproducibile, valutazione, servizio, deriva | server propri, macchine virtuali, Windows Server/IIS, reti aziendali, certificati, backup | modello analitico, trasformazioni, metriche con definizione unica, report e cruscotti |
-| **Chi lo chiama** | `DevelopmentLead` | `ArchitectureLead`, `DevelopmentLead` | `DeliveryLead` (al posto dei componenti cloud se `stack.cloud: none`) | `ProductLead`, `DevelopmentLead` |
+| **Chi lo chiama** | `DevelopmentLead` | `ArchitectureLead`, `DevelopmentLead` | `DeliveryLead` (al posto dei componenti cloud se `stack.cloud: none` e ci sono server propri da configurare) | `ProductLead`, `DevelopmentLead` |
 | **Skill** | `desktop-engineering` | `ml-engineering` | `on-prem-infrastructure` | `bi-reporting` |
 | **Deterministico** | build per sistema operativo, `signature-check.py`, `installer-test.py` | `data-contract.py`, `leakage-check.py`, `eval-offline.py` | `config-check.py` (lint e modalità di prova), `cert-check.py`, `ports-check.py` | `data-tests.py`, `totals-reconcile.py` |
 | **Modelli** | haiku–sonnet–opus | sonnet–opus–opus | haiku–sonnet–opus | haiku–sonnet–opus |

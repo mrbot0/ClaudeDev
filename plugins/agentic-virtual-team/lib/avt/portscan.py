@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from xml.parsers import expat
 
-from avt import inputs, options
+from avt import inputs, slo
 from avt.errors import AvtError
 from avt.result import Detail
 from avt.text import CappedDetails
@@ -75,7 +75,7 @@ def _number(text) -> int:
 
 def read_expected(root: Path, arg: str) -> dict[str, Expected]:
     text = inputs.read_text(root, arg, label="--expected", missing_code="INPUT_NOT_FOUND")[1]
-    data = options.parse_yaml_map(text, "--expected")
+    data = slo.unique_map(text, "--expected")
     hosts = data.get("hosts")
     if set(data) != {"hosts"} or not isinstance(hosts, dict) or not 1 <= len(hosts) <= MAX_HOSTS:
         raise _invalid(f"--expected: serve solo `hosts`, da 1 a {MAX_HOSTS} server")

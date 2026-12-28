@@ -29,6 +29,21 @@ def one(check, value, **rule):
     return check(["id,x", f"1,{value}"], {"id": {"type": "integer"}, "x": rule})
 
 
+@pytest.mark.parametrize("word", ["NULL", "null", "NaN", "None", "n/a", "\\N", "NA", "#N/A", "#N/D", "n/d", "nil", "<NA>"])
+def test_every_word_for_null_is_a_doubt(check, word):
+    """Lo stesso elenco di `data-tests.py`: due letture dello stesso file non possono dire cose diverse."""
+    status, _, details = one(check, word, type="string")
+    assert (status, codes(details)) == ("not_run", {"NULL_AMBIGUOUS"})
+
+
+def test_a_file_without_header_shows_no_value(check):
+    status, _, details = check(["101,Mario Rossi,mario.rossi@example.com", "102,Anna Bianchi,anna@example.com"],
+                               {"id": {"type": "integer"}, "nome": {"type": "string"}, "email": {"type": "string"}})
+    said = " ".join(d.message for d in details)
+    assert status == "fail" and "colonna 2 del file" in said and "intestazione" in said
+    assert not any(value in said for value in ("101", "Mario", "mario", "example"))
+
+
 def test_good_file(check):
     status, extra, details = check(
         ["id,eta,citta,peso", "1,30,Roma,70.5", "2,41,Oslo,", '3,25,"L\'Aquila, AQ",1e2'],

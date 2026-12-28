@@ -28,7 +28,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import unquote
 
-from avt import clock, inputs, piiscan, slo
+from avt import inputs, piiscan, slo, tabular
 from avt.errors import AvtError
 from avt.redact import redact
 from avt.result import Detail
@@ -61,6 +61,8 @@ _DIRECT = _BIRTH | set(
     "gps uid userid deviceid ga gid fbp gclid fbclid".split())
 _PAIRS = [set(pair.split()) for pair in ("codice fiscale", "tax code", "tax id", "first name", "last name", "full name", "nome completo",
                                          "numero carta", "card number")]
+# il nome intero, non una parte: `indirizzo_pagina_ip` resta personale
+_NOT_OF_A_PERSON = [set(pair.split()) for pair in ("indirizzo pagina", "indirizzo sito", "page address", "ip version", "ip versione")]
 # `id_utente`, `customerName`: una di queste con una di quelle
 _WHO = set("user utente customer cliente client visitor visitatore anonymous anonimo distinct device dispositivo session sessione account "
            "member persona person paziente patient dipendente employee".split())
@@ -72,10 +74,8 @@ _SECRET_PAIRS = [pair.split() for pair in (
 
 
 def _timestamp(value) -> bool:
-    try:
-        return isinstance(value, str) and clock.parse_iso(value) is not None
-    except AvtError:
-        return False
+    found = tabular.moment(value) if isinstance(value, str) else None  # come `data-contract.py`, su ogni versione di Python
+    return found is not None and found[0] == "aware"
 
 
 _TYPES = {
@@ -121,6 +121,8 @@ def _hides(name: str) -> bool:
 def _tells(name: str, kind: str) -> bool:
     """Vero se il nome di una proprietà di questo tipo dice un dato personale. `email_inviata: boolean` è onesta."""
     words = _words(name)
+    if any(words == pair for pair in _NOT_OF_A_PERSON):
+        return False
     if kind == "timestamp":
         return bool(words & _BIRTH)
     return kind in ("string", "integer", "number") and bool(

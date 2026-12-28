@@ -225,7 +225,8 @@ def test_malformed_surveys(check, scan, kind):
     "", "hosts: {}\n", "hosts: []\n", "hosts: {web-1: [22]}\n", "hosts: {web-1: {open: [22]}}\n",
     "hosts: {web-1: {open: [0/tcp]}}\n", "hosts: {web-1: {open: [22/sctp]}}\n", "hosts: {web-1: {aperte: []}}\n",
     "hosts: {web-1: {address: web, open: []}}\n", "hosts: {web-1: {open: []}}\naltro: 1\n",
-    "hosts:\n  a: {address: 10.0.0.5, open: []}\n  b: {address: 10.0.0.5, open: []}\n"])
+    "hosts:\n  a: {address: 10.0.0.5, open: []}\n  b: {address: 10.0.0.5, open: []}\n",
+    "hosts:\n  web-1: {open: [22/tcp]}\n  web-1: {open: [22/tcp, 443/tcp, 3306/tcp]}\n"])
 def test_malformed_expected(check, text):
     with pytest.raises(AvtError) as err:
         check(GOOD, text)
@@ -266,6 +267,8 @@ def test_script(project_root, run_script):
     (project_root / "r.xml").write_text(GOOD, encoding="utf-8")
     args = ("--expected", "attese.yml", "--scan", "r.xml", "--format", "nmap")
     assert run_script(SCRIPT, *args)[0] == 0
+    code, out = run_script(SCRIPT, *args, "--scan", "altro.xml")  # l'ultimo vincerebbe in silenzio
+    assert code == 2 and out["details"][0]["code"] == "ARGS_INVALID" and "un solo rilievo" in out["details"][0]["message"]
     (project_root / "r.xml").write_text(_nmap(_host(_port(22), _port(443), _port(23))), encoding="utf-8")
     assert run_script(SCRIPT, *args)[0] == 1
     (project_root / "r.xml").write_text(_nmap(_host(_port(22), _port(443)), services="1-1000"), encoding="utf-8")

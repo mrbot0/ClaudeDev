@@ -25,7 +25,7 @@ from decimal import Decimal
 from hashlib import blake2b
 from pathlib import Path
 
-from avt import dataverify, inputs, slo
+from avt import dataverify, inputs, slo, tabular
 from avt.errors import AvtError
 from avt.result import Detail
 from avt.text import CappedDetails, clip
@@ -35,7 +35,7 @@ MAX_VALUES = 10_000
 MAX_KEYS = 3_000_000  # chiavi tenute in memoria per le prove di una tabella
 _MAX_ROWS = 5  # righe indicate in un rilievo
 _TABLE = re.compile(r"\w[\w $.-]{0,127}")
-_NULL_WORDS = {b"null", b"nan", b"none", b"na", b"n/a", b"#n/a", b"n/d", b"#n/d", b"\\n"}  # `#N/D` è di Excel in italiano
+_NULL_WORDS = {word.encode() for word in tabular.NULL_TEXTS}
 
 
 def invalid(message: str) -> AvtError:

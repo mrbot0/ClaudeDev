@@ -36,7 +36,7 @@ Una fuga è un'informazione che in produzione, nel momento della previsione, non
 
 | In produzione | Divisione | Opzioni di `leakage-check.py` |
 |---|---|---|
-| si prevede il futuro di oggetti già noti (le vendite degli stessi negozi) | per data: addestramento prima, prova dopo, con un intervallo pari al tempo in cui il risultato matura | `--key --time` |
+| si prevede il futuro di oggetti già noti (le vendite degli stessi negozi) | per data: addestramento prima, prova dopo, con un intervallo pari al tempo in cui il risultato matura | `--key --time`; `--key` è una colonna diversa per ogni riga, **non** il negozio |
 | arrivano persone, macchine o pazienti nuovi, con più righe ciascuno | per gruppo: tutte le righe da una parte sola | `--key --group` |
 | tutte e due | per data, poi via dalla prova i gruppi già visti | `--key --time --group` |
 | righe indipendenti, nessuna data | a caso, per proporzione di classe | `--key` |
@@ -110,7 +110,7 @@ columns:
 Tipi: `string`, `integer`, `number`, `boolean`, `date`, `datetime`. Una colonna non dichiarata è una violazione.
 
 **`leakage-check.py`**
-- `--key` sempre, se una chiave esiste. `--time` solo se hai diviso per data, `--group` solo se in produzione arrivano gruppi nuovi: altrove boccerebbero una divisione giusta. Un'opzione che manca dà `NOT_COMPARED`, e il motivo va nel report.
+- `--key` è **una colonna diversa per ogni riga**, e si dà sempre se esiste. Più `--key` si giudicano una per una: `--key negozio` boccia una divisione per data fatta bene. Se l'esempio è negozio più giorno, aggiungi ai file una colonna che li unisce (`N12_2026-03-01`), oppure ometti `--key` e scrivi il motivo nel report. `--time` solo se hai diviso per data, `--group` solo se in produzione arrivano gruppi nuovi: altrove boccerebbero una divisione giusta. Un'opzione che manca dà `NOT_COMPARED`, e il motivo va nel report.
 - È un errore ciò che i file dimostrano: chiave o gruppo in due parti, molti più esempi in comune di quanti se ne ripetono dentro la prova, una colonna che dà il risultato senza eccezioni. Ogni `LEAKAGE_SUSPECTED` che resta un avviso va spiegato nel report: una colonna con troppo poche prove (con meno di una ventina di gruppi capita spesso anche su dati giusti), pochi esempi in comune, chiavi uguali solo senza maiuscole o spazi, una colonna con eccezioni fino all'1%, una correlazione con il risultato oltre 0,999.
 - Le copie di una riga (classe rara ricampionata) e, con `--group`, le righe che ripetono il risultato fisso della persona non contano come prova contro una colonna.
 - `--ignore` è per le colonne che il modello non usa davvero, non per far passare il controllo: ogni colonna ignorata va nel report.

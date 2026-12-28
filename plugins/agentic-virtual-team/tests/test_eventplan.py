@@ -364,6 +364,18 @@ def test_fillers_are_not_answers(project_root, filler):
     assert _check(project_root, _plan(_ev(when="nessuno risponde entro 5 secondi")))[0] == "pass"
 
 
+@pytest.mark.parametrize("stamp", ["2026-12-27T10:00:00.1234567+01:00", "2026-12-27T09:00:00.5Z", "2026-12-27T10:00+0100"])
+def test_timestamps_read_the_same_on_every_python(project_root, stamp):
+    """`fromisoformat` di Python 3.10 rifiuta le frazioni che non sono di 3 o 6 cifre."""
+    assert "EVENT_INVALID" not in _codes(_check(project_root, events=[{**GOOD, "timestamp": stamp}, SEARCH]))
+
+
+@pytest.mark.parametrize("name, personal", [("indirizzo_pagina", False), ("ip_version", False), ("page_address", False),
+                                            ("indirizzo", True), ("indirizzo_ip", True), ("indirizzo_pagina_ip", True)])
+def test_an_address_that_is_not_of_a_person(project_root, name, personal):
+    assert (_check(project_root, _plan(_prop(name=name)))[0] == "fail") is personal
+
+
 def test_a_date_of_birth_is_personal_as_a_timestamp_too(project_root):
     assert _check(project_root, _plan(_prop(name="data_nascita", type="timestamp")))[0] == "fail"
 

@@ -49,6 +49,12 @@ def test_three_good_measures_pass(project_root):
                                "cls": {"value": 0.04, "source": "trace", "measures": 3}}]
 
 
+def test_a_repeated_key_is_refused(project_root):
+    row = json.dumps(_measure()).replace('"lcp_ms": 2100', '"lcp_ms": 9000, "lcp_ms": 2000')
+    with pytest.raises(AvtError, match="ripetuta"):
+        webvitals.check(project_root, _write(project_root, f'{{"measures": [{row}, {row}, {row}]}}'), [])
+
+
 def test_the_median_decides_not_the_best_nor_the_mean(project_root):
     good = _check(project_root, [_measure(0, lcp_ms=9000), _measure(1), _measure(2)])
     assert good[0] == "pass"

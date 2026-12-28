@@ -365,12 +365,12 @@ Codici, formati e limiti di ognuno sono nella sua skill.
 | `skills/bi-reporting/scripts/totals-reconcile.py` | `--model A --source B --metrics m.yaml [...]` | totali del modello analitico confrontati con la fonte |
 | `skills/embedded-iot/scripts/mem-budget.py` | `--map f.map [--limit REGIONE=N] [--reserve REGIONE=BYTE]` | memoria usata per regione, dal file di GNU ld |
 | `skills/desktop-engineering/scripts/signature-check.py` | `--file <programma>` | firma presente, valida e del firmatario atteso |
-| `skills/desktop-engineering/scripts/installer-test.py` | nessuno | installa, verifica, aggiorna e disinstalla; **solo in CI o in una macchina usa e getta**, mai lanciato da un agente |
+| `skills/desktop-engineering/scripts/installer-test.py` | nessuno | installa, verifica, aggiorna e disinstalla; **solo in CI o in una macchina usa e getta**: lanciato da un agente controlla solo la configurazione |
 | `skills/web-performance-seo/scripts/cwv-check.py` | `--measures f.yaml \| --lighthouse r.json --page P` | Core Web Vitals delle pagine critiche, da misure già fatte |
 | `skills/web-performance-seo/scripts/structured-data-check.py` | `--file pagina.html` | dati strutturati JSON-LD |
 | `skills/on-prem-infrastructure/scripts/config-check.py` | `lint\|check --tool ansible\|dsc --env E [--approval APR]` | forma e prova delle configurazioni; **`check` si collega ai server e vuole sempre un sì** |
 | `skills/on-prem-infrastructure/scripts/cert-check.py` | `--file f.pem \| --env E [--name H] [--ca F] [--days N]` | scadenza, nome e catena di un certificato |
-| `skills/on-prem-infrastructure/scripts/ports-check.py` | `--expected p.yaml --scan F --format nmap\|ss\|windows` | porte attese contro un rilievo già fatto; non fa scansioni |
+| `skills/on-prem-infrastructure/scripts/ports-check.py` | `--expected p.yaml --scan F --format nmap\|ss\|windows [--host H]` | porte attese contro un rilievo già fatto; non fa scansioni |
 
 **Mai provati dal vivo:** fornitori di AI veri, Ansible e `ansible-lint`, DSC su un server raggiungibile, nmap e `ss` veri, firme su macOS, installer veri e Windows Sandbox, il file di un linker GNU vero (il formato viene dalla documentazione).
 

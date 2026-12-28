@@ -586,7 +586,8 @@ def _production(project: dict, entries: dict, target: _Target, names: set[str], 
 
 
 def _fingerprint(target: _Target, command: list[str]) -> str:
-    """SHA-256 del comando e di tutti i file della cartella (non `.git`)."""
+    """SHA-256 del comando e di tutti i file della cartella (non `.git`): nome, contenuto e se è eseguibile, perché Ansible
+    lancia un inventario eseguibile invece di leggerlo."""
     skipped = CappedDetails()
     found, truncated = bounded_walk(target.root, target.folder, accept=lambda name: True, max_entries=MAX_WALK_ENTRIES,
                                     skipped=skipped, skip_dir=lambda name: name == ".git")
@@ -598,7 +599,7 @@ def _fingerprint(target: _Target, command: list[str]) -> str:
         raise AvtError("INPUT_TOO_LARGE", f"{clip(target.rel)}: oltre {MAX_WALK_ENTRIES} voci o {MAX_HASHED_BYTES} "
                        "byte", status="fail")
     total = hashlib.sha256(json.dumps(command).encode())
-    for path, _ in sorted(found):
+    for path, info in sorted(found, key=lambda item: item[0]):
         try:
             with open(path, "rb") as handle:
                 digest = hashlib.sha256()
@@ -608,12 +609,15 @@ def _fingerprint(target: _Target, command: list[str]) -> str:
             raise AvtError("INPUT_UNREADABLE", f"{clip(rel_posix(target.root, path))}: illeggibile",
                            status="fail") from None
         name = path.relative_to(target.folder).as_posix().encode("utf-8", "surrogateescape")
-        total.update(len(name).to_bytes(4, "big") + name + digest.digest())
+        total.update(len(name).to_bytes(4, "big") + name + bytes([bool(info.st_mode & 0o111)]) + digest.digest())
     return total.hexdigest()
 
 
-def _question(target: _Target, command: list[str], line: str, names: set[str], sure: bool, production: str) -> Detail:
-    """Il rilievo che dice all'utente che cosa sta per approvare, e la riga da approvare."""
+def _question(target: _Target, command: list[str], line: str, names: set[str], sure: bool, production: str,
+              refused: str | None) -> Detail:
+    """Il rilievo che dice all'utente che cosa sta per approvare, e la riga da approvare. `refused` è un sì che non basta."""
+    why = (f"{refused} non vale per questa prova: la riga qui in fondo non è da sola su una riga della sua `question`, oppure dopo "
+           "il sì sono cambiati la cartella o il programma. " if refused else "")
     shown = _listed(names) or "nessun nome"
     if not sure:
         shown = f"{shown} (l'elenco può non essere completo)"
@@ -624,7 +628,7 @@ def _question(target: _Target, command: list[str], line: str, names: set[str], s
                if target.tool == "ansible" else "i moduli DSC installati, il programma stesso")
     code = ("compiti con `check_mode: false`, lookup, plugin" if target.tool == "ansible" else
             "il `TestScript` delle risorse Script")
-    return Detail("PLAN_NEEDS_APPROVAL", "error", "Serve il sì dell'utente. La prova si collega a questi server: "
+    return Detail("PLAN_NEEDS_APPROVAL", "error", f"{why}Serve il sì dell'utente. La prova si collega a questi server: "
                   f"{shown}. Programma: {redact(program)}. Può eseguire codice del progetto su questa macchina e sui "
                   f"server anche in prova ({code}). Produzione: {production}. L'impronta copre il comando e la "
                   f"cartella dichiarata senza `.git`; non copre i file fuori dalla cartella: {outside}. Serve "
@@ -823,7 +827,7 @@ def check(root: Path, tool: str, env: str, approval: str | None) -> tuple[str, d
         line = f"config check: {env} {target.names()} sha256:{fingerprint}"
         if approval is None or approvals.missing_lines(target.root, approval, [line]):
             production = _production(project, entries, target, names, sure)
-            details.extend([_question(target, command, line, names, sure, production), *scan.notes(),
+            details.extend([_question(target, command, line, names, sure, production, approval), *scan.notes(),
                             *scan.details.result(), _NOT_COMPLETE])
             return "fail", extra, _one_line(details.result())
         details.extend([*(d for d in scan.details.result() if d.code == "CHECK_MODE_BYPASS"), _NOT_COMPLETE])

@@ -33,7 +33,7 @@ def main() -> int:
     parser.add_argument("--test", required=True, help="CSV di prova")
     parser.add_argument("--validation", help="CSV di validazione")
     parser.add_argument("--target", required=True, help="colonna del risultato da prevedere")
-    parser.add_argument("--key", action="append", help="colonna che identifica l'esempio (ripetibile)")
+    parser.add_argument("--key", action="append", help="colonna con un valore diverso per ogni riga (ripetibile: ognuna si giudica da sola)")
     parser.add_argument("--group", action="append", help="colonna della persona o dell'oggetto a cui appartengono più righe (ripetibile)")
     parser.add_argument("--time", help="colonna con la data dell'esempio")
     parser.add_argument("--ignore", action="append", help="colonna che il modello non usa (ripetibile)")

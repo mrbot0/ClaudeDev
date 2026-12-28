@@ -647,9 +647,11 @@ def test_output_text_never_comes_out_whole(ev):
 def test_secrets_and_personal_data_of_the_output_are_hidden(ev):
     ev.set["groups"]["normale"] = 1
     texts = {"roma": "password: Gatto99! " + "x" * 200, "oslo": "scrivi a mario.rossi@azienda.it " + "x" * 200}
-    _, extra, details = ev.run(lambda text, n: reply(texts.get(text, "no")))
-    shown = json.dumps(extra) + str(details)
-    assert "Gatto99" not in shown and "rossi" not in shown
+    for hidden in ("", "\u200b", "\x00"):  # un carattere che non si vede non deve spezzare la parola
+        said = {"roma": texts["roma"].replace("ssw", f"s{hidden}sw"), "oslo": texts["oslo"].replace("rossi", f"ros{hidden}si")}
+        _, extra, details = ev.run(lambda text, n: reply(said.get(text, "no")))
+        shown = json.dumps(extra) + str(details)
+        assert "Gatto99" not in shown and "rossi" not in shown
 
 
 def test_the_history_of_the_set_is_reported(ev):

@@ -418,7 +418,8 @@ def _json(text: str):
 def _shown(text: str, limit: int, *, end: bool = False) -> str:
     """L'inizio di un testo non fidato, o con `end` la fine: niente segreti, dati personali o caratteri di controllo.
     Prima si ripulisce il testo intero, poi si taglia: un segreto a metà non si riconosce più."""
-    clean = inputcapture.visible(text)
+    # un carattere che non si vede spezzerebbe la parola che rivela un segreto
+    clean = inputcapture.visible("".join(c for c in text if c.isprintable() or c.isspace()))
     near, size = limit * 4, len(clean)
     if any(stop > size - near if end else start < near for start, stop, _ in piiscan.find(clean)):
         return "(contiene dati personali: non mostrato)"

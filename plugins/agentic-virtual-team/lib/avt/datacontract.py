@@ -219,9 +219,11 @@ def check(root: Path, data: str, contract: str) -> tuple[str, dict, list[Detail]
         if column.name not in index:
             details.add(Detail("CONTRACT_VIOLATION", "error", f"{clip(column.name, 60)}: la colonna manca", where))
     declared = {column.name for column in columns}
-    for name in names:
-        if name not in declared:
-            details.add(Detail("CONTRACT_VIOLATION", "error", f"{clip(name, 60)}: colonna non dichiarata nel contratto", where))
+    headed = any(name in declared for name in names)
+    for number, name in enumerate(names, 1):
+        if name not in declared:  # senza intestazione il nome sarebbe un valore: si dice solo dov'è
+            details.add(Detail("CONTRACT_VIOLATION", "error", f"La colonna {number} del file non è nel contratto"
+                               + ("" if headed else ". Nessun nome corrisponde: la prima riga è l'intestazione?"), where))
     present = [(index[column.name], column) for column in columns if column.name in index]
     count = 0
     for line, values in rows:

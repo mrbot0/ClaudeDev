@@ -39,6 +39,25 @@ def parts(project_root):
     return Parts(project_root)
 
 
+def test_a_file_without_header_shows_no_value(parts, project_root):
+    parts.write("train.csv", parts.train)
+    parts.write("test.csv", [], ["1000", "Mario Rossi", "mario@example.com", "RSSMRA80A01H501U", "si"])
+    with pytest.raises(AvtError) as caught:
+        leakage.check(project_root, train="train.csv", test="test.csv", target="esito", keys=["id"], groups=["cliente"], times="giorno")
+    assert "intestazione" in caught.value.message and "saldo" in caught.value.message
+    assert not any(value in caught.value.message for value in ("Mario", "mario", "RSSMRA"))
+
+
+def test_a_column_of_a_longer_key_is_not_a_key(project_root):
+    """Vendite per negozio e giorno, divise bene per data: `negozio` da solo si ripete, e il messaggio lo dice."""
+    def rows(days):
+        return "negozio,giorno,vendite\n" + "".join(f"N{shop},2026-{day},{shop * 7 + n}\n" for n, day in enumerate(days) for shop in range(40))
+    (project_root / "a.csv").write_text(rows([f"01-{d:02}" for d in range(1, 29)]), encoding="utf-8")
+    (project_root / "b.csv").write_text(rows([f"02-{d:02}" for d in range(1, 11)]), encoding="utf-8")
+    status, _, details = leakage.check(project_root, train="a.csv", test="b.csv", target="vendite", keys=["negozio"], groups=[], times="giorno")
+    assert status == "fail" and any("da sola non identifica l'esempio" in d.message for d in details)
+
+
 def errors(details):
     return [d for d in details if d.severity == "error"]
 

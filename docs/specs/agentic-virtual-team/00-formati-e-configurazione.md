@@ -1226,6 +1226,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 |---|---|---|---|
 | `PARSE_ERROR` | rilievo | documento fuori dal formato fisso della skill, con la riga | `domain-check.py`, `threat-coverage.py`, `arch-model-validate.py` |
 | `SQL_UNCHECKED` | avviso | con Python precedente alla 3.12 alcuni nomi tra virgolette non sono verificati | `ddl-compile.py` |
+| `OUTSIDE_WINDOW` | `fail` | il sì a un `config apply:` si controlla prima o dopo la finestra scritta nella riga; non si consuma | `approval.py check` |
 | `APPROVAL_MISMATCH` | rilievo o `fail` | l'approvazione non contiene la riga esatta richiesta | `threat-coverage.py`, `approval.py check`, `flow-halt.py` |
 | `PROVIDER_NOT_PINNED` | rilievo | versione del provider senza limite superiore | `iac-structure-check.py` |
 | `MODULE_NOT_PINNED` | rilievo | modulo senza versione fissata | `iac-structure-check.py` |
@@ -1420,7 +1421,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `METRICS_CHANGED` | avviso | il file delle metriche ha più di un commit: le soglie sono cambiate | `eval-offline.py` |
 | `HISTORY_INCOMPLETE` | `not_run`; avviso in `eval-run.py` | clone parziale: la storia del file non si vede | `eval-offline.py`, `eval-run.py` |
 | `EXAMPLES_DIFFER` | `not_run` | modello, baseline o ripetizione su esempi diversi | `eval-offline.py` |
-| `PII_FOUND` | errore o avviso | dato personale nel set di valutazione, nei dati o in un evento | `eval-run.py`, `data-contract.py`, `event-schema.py` |
+| `PII_FOUND` | errore o avviso | dato personale nel set di valutazione o in un evento | `eval-run.py`, `event-schema.py` |
 
 Hanno qui un emittente in più, con lo stesso significato: `RUN_INCOMPLETE` e, con stato `not_run`, `STATE_LOCKED`, `GIT_FAILED` e `GIT_MISSING` (`eval-run.py`: senza repository non c'è dove tenere il conto), `NOT_REPRODUCIBLE` e `NOT_ENOUGH_DATA` (`eval-offline.py`), `DATE_UNCLEAR` (`leakage-check.py`), e nei tre script sui dati `KEY_DUPLICATE`, `NOT_COMPARED`, `TABLE_EMPTY`, `NULL_AMBIGUOUS`, `COLUMN_NOT_COMPARED`.
 
@@ -1847,7 +1848,7 @@ rules:
     reviewers: [DataEncodingFormat]
   - match: {content_patterns: ["ctypes", "cffi", "wasm", "WebAssembly.", "JNI", "System.loadLibrary", "import \"C\"", "extern \"C\"", "extern \"system\"", "#[no_mangle]", "pyo3", "#[pyfunction]", "#[pymodule]", "pybind11", "napi", "Napi::", "node_api.h", "DllImport", "LibraryImport"]}
     reviewers: [LanguageInteroperability]
-  - match: {globs: [".github/workflows/**", ".gitlab-ci.yml", "azure-pipelines.yml", "**/Dockerfile", "**/Dockerfile.*", "**/Containerfile", "**/*.tf", "**/k8s/**", "**/helm/**", "**/ansible/**", "**/playbooks/**", "**/roles/*/tasks/**"]}
+  - match: {globs: [".github/workflows/**", ".gitlab-ci.yml", "azure-pipelines.yml", "**/Dockerfile", "**/Dockerfile.*", "**/Containerfile", "**/*.tf", "**/k8s/**", "**/helm/**", "**/ansible/**", "**/dsc/**", "**/playbooks/**", "**/roles/*/tasks/**"]}
     reviewers: [CICDRelease]
   - match: {globs: ["**/prompts/**", "**/*.prompt"]}     # un prompt è codice, anche in un file .md
     reviewers: [SecuritySAST, TestingRegression]

@@ -301,7 +301,7 @@ skills:
 
 **Workflow**
 1. Verifica i prerequisiti: accettazione completata, nessun rilievo critico aperto, pipeline verde.
-2. Pianifica la Fase 6 nell'ordine del profilo; usa `OnPremInfrastructure` al posto dei componenti cloud se `stack.cloud: none`.
+2. Pianifica la Fase 6 nell'ordine del profilo; usa `OnPremInfrastructure` al posto dei componenti cloud se `stack.cloud: none` e ci sono server propri da configurare.
 3. A staging verificato esegue `release-checklist.py`, fa preparare la richiesta a `ProjectReporter` e la passa all'`EngineeringManager`.
 4. Dopo l'approvazione assegna `DeploymentOrchestrator` per la produzione, poi `ObservabilitySRE` per il controllo post-rilascio.
 

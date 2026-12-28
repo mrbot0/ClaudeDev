@@ -14,7 +14,7 @@ from pathlib import Path
 from statistics import median
 from urllib.parse import urlsplit
 
-from avt import clock, inputs, options
+from avt import clock, inputs, slo
 from avt.errors import AvtError
 from avt.redact import redact
 from avt.result import Detail
@@ -97,7 +97,7 @@ class _Rows:
 
 def _read_measures(root: Path, arg: str, rows: _Rows) -> None:
     text = inputs.read_text(root, arg, label="--measures", missing_code="INPUT_NOT_FOUND")[1]
-    data = options.parse_yaml_map(text, "--measures")
+    data = slo.unique_map(text, "--measures")
     entries = data.get("measures")
     if set(data) != {"measures"} or not isinstance(entries, list) or not 1 <= len(entries) <= MAX_ROWS:
         raise _invalid(f"--measures: serve solo `measures`, un elenco da 1 a {MAX_ROWS} voci")

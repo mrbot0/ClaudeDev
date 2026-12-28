@@ -35,6 +35,7 @@ def handler(args) -> Result:
         spent = approvals.used(root, args.id)
         if spent is not None:
             raise AvtError("APPROVAL_STALE", f"{args.id} è già servita: {clip(spent)}", status="fail")
+        approvals.check_window(line)
         if args.once:
             approvals.mark_used(root, args.id, line)
         return Result(TOOL, VERSION, Status.PASS, f"{args.id} autorizza questa azione"

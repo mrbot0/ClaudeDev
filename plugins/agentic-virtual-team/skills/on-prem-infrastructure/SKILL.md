@@ -9,7 +9,7 @@ user-invocable: false
 
 ## Quando usare questa skill
 
-Quando il prodotto gira su server dell'utente o dell'azienda: `stack.cloud: none`, macchine virtuali in casa, Windows Server e IIS, un server in affitto gestito a mano. La precarica `OnPremInfrastructure`, che in quel caso prende il posto di `InfrastructureProvisioning`. Risorse create in un cloud, o con Terraform: `infrastructure-as-code`.
+Quando il prodotto gira su server dell'utente o dell'azienda che il progetto deve configurare: macchine virtuali in casa, Windows Server e IIS, un server in affitto gestito a mano. La precarica `OnPremInfrastructure`, che in quel caso prende il posto di `InfrastructureProvisioning`. Risorse create in un cloud, o con Terraform: `infrastructure-as-code`.
 
 Le fonti citate sono state lette il 2026-12-27.
 
@@ -66,7 +66,21 @@ Poi la prova, in quattro passi:
 python "${CLAUDE_PLUGIN_ROOT}/skills/on-prem-infrastructure/scripts/config-check.py" --root "${CLAUDE_PROJECT_DIR}" check --tool ansible --env staging
 ```
 
-2. Passa al manager il messaggio **intero** e la riga copiata identica, per un'`action` (`user-checkpoint`), e chiudi con `NEEDS_CONTEXT`.
+2. Passa al manager il messaggio **intero** e la riga copiata identica, per un'`action` (`user-checkpoint`), e chiudi con `NEEDS_CONTEXT`. La riga vale solo da sola su una riga di `question`, scritto con `|`: nel testo sotto, o in fondo a una frase, `approval.py create` la rifiuta.
+
+```yaml
+question: |
+  Autorizzi la prova della configurazione sui server di staging?
+  config check: staging ansible infra/ansible/site.yml infra/ansible/inventari/staging.ini sha256:<impronta>
+options:
+  - id: approve
+    label: "Autorizzo"
+    consequences: "La prova si collega ai server elencati sotto e può eseguire codice del progetto; non applica niente"
+  - id: reject
+    label: "Non autorizzo"
+    consequences: "La configurazione resta non provata e non si può applicare"
+```
+
 3. Richiamato con l'`APR`, ripeti il comando con `--approval`:
 
 ```
@@ -75,6 +89,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/on-prem-infrastructure/scripts/config-check
 
 4. Leggi `hosts`: per ogni server quanti compiti cambierebbero qualcosa. Un numero che non ti aspetti è una domanda, non un dettaglio.
 
+- Se con `--approval` esce ancora `PLAN_NEEDS_APPROVAL`, il messaggio comincia con il motivo: la riga non era in `question`, o dopo il sì sono cambiati la cartella o il programma. Non richiedere la stessa cosa senza averlo corretto.
+- In una cartella scrivibile da tutti, come `/mnt/c` in WSL, Ansible ignora l'`ansible.cfg` del progetto e lo dice solo in un avviso: `ansible --version`, riga `config file`, dice quale legge. Tieni il progetto nel disco di Linux.
 - La riga contiene l'impronta della cartella (senza `.git`) e del programma che parte. **Se cambia un file, o `tools.ansible-playbook`, serve un sì nuovo**: finisci le modifiche e il lint, poi chiedi.
 - Il messaggio dice ciò che l'impronta non copre: ruoli e collezioni installati altrove, i percorsi dell'`ansible.cfg` (`roles_path`, `library`), i file citati con `../` o un percorso assoluto. Dillo a chi approva. Un'inclusione o un ruolo che porta fuori dalla cartella è `LINT_ERROR`: la prova non parte, porta il file dentro. Con una variabile nel percorso non si può dire: resta l'avviso.
 - I rilievi che accompagnano la domanda (`CHECK_MODE_BYPASS`, segreti, chiavi degli host) aiutano a decidere e **non sono completi**: lookup, plugin e il `TestScript` delle risorse `Script` non si riconoscono.
@@ -89,7 +105,7 @@ Un'applicazione è una seconda decisione, con una sua `action`, anche in staging
 1. Prova riuscita e capita. Chiedi il sì **a ridosso della finestra**: uno già salvato in Git decade (`APPROVAL_COMMITTED`). Vale anche per il sì della prova, che al passo 2 serve ancora: se nel frattempo la memoria è finita in un commit, chiedili insieme, nuovi tutti e due. La domanda contiene, da sola su una riga, la riga della prova con `config apply:` al posto di `config check:` e in fondo ` window:<inizio>/<fine>`, due orari ISO 8601 con il fuso. Scrivi anche: server, che cosa cambia, come si torna indietro, chi è avvisato.
 2. Alla finestra ripeti la prova con la sua approvazione: se la cartella o il programma sono cambiati viene rifiutata, e si ricomincia. Con `pass` l'uscita ha `apply_command`, il comando da lanciare.
 3. Guarda l'ora (`date -Iseconds`): deve stare nella finestra, con il tempo per finire e per tornare indietro. Se no, fermati.
-4. Subito prima di applicare controlla il sì. `--once` lo segna come usato: un secondo tentativo dà `APPROVAL_STALE` e vuole un sì nuovo, anche se l'applicazione è fallita.
+4. Subito prima di applicare controlla il sì. Fuori dalla finestra dà `OUTSIDE_WINDOW` e il sì resta com'è: se è passata ne serve uno nuovo. `--once` lo segna come usato: un secondo tentativo dà `APPROVAL_STALE` e vuole un sì nuovo, anche se l'applicazione è fallita.
 
 ```
 python "${CLAUDE_PLUGIN_ROOT}/skills/user-checkpoint/scripts/approval.py" --root "${CLAUDE_PROJECT_DIR}" check --id APR-0002 --line "config apply: staging ansible infra/ansible/site.yml infra/ansible/inventari/staging.ini sha256:<impronta> window:2027-01-12T22:00+01:00/2027-01-12T23:00+01:00" --once
@@ -130,7 +146,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/on-prem-infrastructure/scripts/cert-check.p
 
 | Formato | Come si ottiene | Che cosa vede |
 |---|---|---|
-| `nmap` | da un'altra macchina: `nmap -p- -sT -oX porte.xml <server>` | ciò che si raggiunge davvero, firewall compreso |
+| `nmap` | da un'altra macchina: `nmap -p- -sT -oX porte.xml <server1> <server2>` | ciò che si raggiunge davvero, firewall compreso |
 | `ss` | sul server Linux: `ss -tuln > porte.txt` | ciò che è in ascolto; il firewall no |
 | `windows` | sul server Windows, con il comando qui sotto | come `ss`, solo TCP |
 
@@ -138,7 +154,7 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/on-prem-infrastructure/scripts/cert-check.p
 Get-NetTCPConnection -State Listen | Select-Object LocalAddress,LocalPort,State | Export-Csv -NoTypeInformation -Encoding utf8 porte.csv
 ```
 
-Il file di `ss` si consegna intero: senza l'intestazione è passato da un filtro, ed è `not_run`. nmap guarda una versione di IP per volta: per i server con IPv6 serve un secondo rilievo con `-6`; per l'UDP, `-sU`.
+Il file di `ss` si consegna intero: senza l'intestazione è passato da un filtro, ed è `not_run`. **Un rilievo di nmap copre tutti i server dell'elenco**, nello stesso comando: quelli che mancano danno `SCAN_INCOMPLETE`. nmap guarda una versione di IP per volta: per i server con IPv6 servono un secondo rilievo con `-6` e **un secondo elenco**, con gli indirizzi IPv6 in `address`; per l'UDP, `-sU`. Con `ss` e `windows` il rilievo è di un server solo, e l'elenco pure: `infra/porte/web-1.yml`.
 
 ```yaml
 hosts:
@@ -147,7 +163,7 @@ hosts:
 ```
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/skills/on-prem-infrastructure/scripts/ports-check.py" --root "${CLAUDE_PROJECT_DIR}" --expected infra/porte.yml --scan infra/rilievi/web-1.xml --format nmap
+python "${CLAUDE_PLUGIN_ROOT}/skills/on-prem-infrastructure/scripts/ports-check.py" --root "${CLAUDE_PROJECT_DIR}" --expected infra/porte.yml --scan infra/rilievi/porte.xml --format nmap
 ```
 
 Con `ss` e `windows` serve `--host web-1`. Un intervallo è tollerato, non obbligatorio. Una porta fuori da ciò che il rilievo ha guardato non è chiusa: è sconosciuta (`SCAN_INCOMPLETE`). Per una porta inattesa trova il servizio e chi lo usa **prima** di chiuderla; non aggiungerla all'elenco solo per far passare il controllo.

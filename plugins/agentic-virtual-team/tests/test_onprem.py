@@ -596,6 +596,18 @@ def test_skipped_ignored_and_unmatched_are_declared(infra, monkeypatch):
     assert result[0] == "pass" and _codes(result) == ["CHECK_MODE_BYPASS"] + ["TASKS_NOT_CHECKED"] * 3
 
 
+def test_a_renamed_file_needs_a_new_yes(infra, monkeypatch):
+    fake = Tools(monkeypatch, ansible_playbook={"stdout": GOOD})
+    apr = _approve(infra, _line(_ask(infra)))
+    (infra / "infra/ansible/altro.txt").write_text("a", encoding="utf-8")
+    apr = _approve(infra, _line(_ask(infra)))
+    (infra / "infra/ansible/altro.txt").rename(infra / "infra/ansible/nuovo.txt")
+    result = _ask(infra, approval=apr)
+    assert _codes(result)[0] == "PLAN_NEEDS_APPROVAL" and fake.calls == []
+    # il messaggio dice perché quel sì non vale, invece di ripetere la domanda di prima
+    assert result[2][0].message.startswith(f"{apr} non vale per questa prova") and "question" in result[2][0].message
+
+
 def test_links_cannot_be_fingerprinted(infra, monkeypatch, tmp_path):
     Tools(monkeypatch, ansible_playbook={"stdout": GOOD})
     link = infra / "infra/ansible/roles/comune"

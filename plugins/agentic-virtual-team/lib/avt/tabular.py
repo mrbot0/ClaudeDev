@@ -21,7 +21,8 @@ _NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 _INTEGER = re.compile(r"-?(?:0|[1-9][0-9]*)")
 _MOMENT = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})(?:[T ]([0-9]{2}:[0-9]{2})(:[0-9]{2})?(?:\.([0-9]{1,9}))?"
                      r"(Z|[+-][0-9]{2}:?[0-9]{2})?)?")
-_NULL_TEXTS = frozenset({"null", "na", "n/a", "#n/a", "nan", "none", "nil", "<na>", "\\n"})
+# Le scrive chi esporta un vuoto: un elenco solo, anche per `datatests`. `#N/D` è di Excel in italiano.
+NULL_TEXTS = frozenset({"null", "na", "n/a", "#n/a", "n/d", "#n/d", "nan", "none", "nil", "<na>", "\\n"})
 
 Rows = Iterator[tuple[int, list[str]]]
 
@@ -80,7 +81,7 @@ def _invalid(message: str) -> AvtError:
 def null_like(text: str) -> bool:
     """`NULL`, `NA`, `NaN` e simili: chi legge non può sapere se è un vuoto o un testo."""
     text = text.strip()
-    return len(text) <= 5 and text.casefold() in _NULL_TEXTS
+    return len(text) <= 5 and text.casefold() in NULL_TEXTS
 
 
 def number(text: str) -> float | None:

@@ -80,7 +80,7 @@ def test_null_in_sqlite(project_root):
     assert _codes(result) == ["NULLS_FOUND"] and "2 " in result[2][0].message and "righe: 4, 5" in result[2][0].message
 
 
-@pytest.mark.parametrize("word", ["NULL", "null", "NaN", "None", "n/a", "\\N", "NA", "#N/A", "#N/D", "n/d"])
+@pytest.mark.parametrize("word", ["NULL", "null", "NaN", "None", "n/a", "\\N", "NA", "#N/A", "#N/D", "n/d", "nil", "<NA>"])
 def test_a_word_for_null_is_not_guessed(project_root, word):
     rows = [*SALES, ("3", "1", word, "pagato", "1")]
     status, _, details = _one(project_root, "not_null", ["cliente"], rows)

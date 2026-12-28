@@ -58,6 +58,7 @@ Testo del messaggio: che cosa è successo, che cosa si chiede.
 
 - Per `approval` e `action` `question` e `options` (almeno 2, tra cui `reject`) sono obbligatori; `recommendation` è l'`id` di una delle opzioni.
 - Per una notifica bastano `question` e il testo; le opzioni sono facoltative.
+- La riga che autorizza un'azione sta **da sola su una riga di `question`**, scritto con `question: |`. Nel testo sotto, o in fondo a una frase, il sì non varrebbe: per le righe che conosce `create` lo rifiuta subito.
 
 ## Registrare
 
@@ -89,7 +90,7 @@ La fase resta in `gate`; `status` la mostra come in attesa. Non proseguire e non
 
 | Comando | Cosa fa | Codici |
 |---|---|---|
-| `approval.py create --phase F --kind approval\|action\|notification --file messaggio.md` | crea la voce `APR` | `PHASE_UNKNOWN`, `SCHEMA_INVALID` (anche un'`approval` con la riga di un'azione) |
+| `approval.py create --phase F --kind approval\|action\|notification --file messaggio.md` | crea la voce `APR` | `PHASE_UNKNOWN`, `SCHEMA_INVALID` (anche un'`approval` con la riga di un'azione, o un'`action` con la riga fuori posto) |
 | `approval.py record --id APR-n --answer X [--notes S]` | registra la risposta dell'utente | `APPROVAL_NOT_FOUND`, `OPTION_UNKNOWN` |
-| `approval.py check --id APR-n --line "<riga>" [--once]` | dice se l'utente ha approvato proprio quell'azione; con `--once` segna il sì come usato, e da lì in poi non vale più: si lancia subito prima dell'azione | `APPROVAL_STALE` (già usata), `APPROVAL_NOT_FOUND` (anche se non è di tipo `action`), `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `APPROVAL_MISMATCH`, `APPROVAL_COMMITTED` (la voce, con o senza risposta, è già in un commit o nell'indice: può venire da un ramo altrui, serve un'approvazione nuova), `GIT_FAILED` |
+| `approval.py check --id APR-n --line "<riga>" [--once]` | dice se l'utente ha approvato proprio quell'azione; con `--once` segna il sì come usato, e da lì in poi non vale più: si lancia subito prima dell'azione | `APPROVAL_STALE` (già usata), `OUTSIDE_WINDOW` (un `config apply:` prima o dopo la sua finestra), `APPROVAL_NOT_FOUND` (anche se non è di tipo `action`), `APPROVAL_PENDING`, `APPROVAL_NEGATIVE`, `APPROVAL_MISMATCH`, `APPROVAL_COMMITTED` (la voce, con o senza risposta, è già in un commit o nell'indice: può venire da un ramo altrui, serve un'approvazione nuova), `GIT_FAILED` |
 | `approval.py pending` | elenco delle approvazioni senza risposta | n/d |

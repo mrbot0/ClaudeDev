@@ -83,8 +83,12 @@ def _identity(text: str) -> tuple[str, str] | None:
     return text, "".join(text.casefold().split())
 
 
-def _way_out(column: str, tracker: "_Tracker | None") -> str:
-    """Che cosa fare di un gruppo che sta in due parti: dipende da come varia il suo risultato nell'addestramento."""
+def _way_out(column: str, tracker: "_Tracker | None", repeated: bool) -> str:
+    """Che cosa fare di un valore che sta in due parti. Per un gruppo dipende da come varia il suo risultato
+    nell'addestramento; una chiave che si ripete (`repeated`) dentro la stessa parte non è la chiave di un esempio."""
+    if repeated:
+        return (". Si ripete anche dentro la stessa parte: da sola non identifica l'esempio. Passa a --key una colonna diversa per ogni "
+                "riga (se servono negozio e giorno, aggiungine una che li unisce), oppure togli --key e scrivi il motivo nel report")
     if tracker is None or column not in tracker.fixed:
         return ""
     if tracker.fixed[column]:
@@ -383,9 +387,10 @@ class _Check:
                     f"({found[what].where()} di {part.name}); dentro {other.name} se ne ripetono {repeated}")
         for column in part.values:
             kind = "chiave" if column in names.keys else "gruppo"
+            again = kind == "chiave" and 2 * len(other.values[column]) <= other.count
             if found[column].count:
                 suspect("error", f"{pair}: {found[column].count} righe hanno un valore di `{clip(column, 60)}` ({kind}) presente in "
-                        f"tutte e due ({found[column].where()} di {part.name}){_way_out(column, tracker)}")
+                        f"tutte e due ({found[column].where()} di {part.name}){_way_out(column, tracker, again)}")
             alike = found["alike", column]
             if alike.count:
                 suspect("warning", f"{pair}: {alike.count} righe hanno un valore di `{clip(column, 60)}` ({kind}) che nell'altra parte "
@@ -502,8 +507,13 @@ def check(root: Path, *, train: str, test: str, target: str, validation: str | N
     names.check(columns)
     for name, own, _ in opened:
         if set(own) != set(columns):
-            odd = sorted(clip(c, 60) for c in set(own) ^ set(columns))
-            raise AvtError("INPUT_INVALID", f"train e {name} hanno colonne diverse: {', '.join(odd[:5])}", status="fail")
+            # i nomi di train sono un'intestazione, perché ci sono le colonne chieste; gli altri potrebbero essere valori
+            lost = [clip(c, 60) for c in columns if c not in own]
+            extra = [str(i) for i, c in enumerate(own, 1) if c not in columns]
+            raise AvtError("INPUT_INVALID", f"train e {name} hanno colonne diverse. "
+                           + (f"In {name} mancano: {', '.join(lost[:5])}. " if lost else "")
+                           + (f"In {name} sono in più quelle in posizione {', '.join(extra[:5])}. " if extra else "")
+                           + "La prima riga dev'essere l'intestazione", status="fail")
     run = _Check(names, columns)
     tracker = _Tracker(names, columns, tabular.rows(root, train, label="File train")[1])
     counts = {name: run.read(name, own, rows, tracker if name == "train" else None).count for name, own, rows in opened}
