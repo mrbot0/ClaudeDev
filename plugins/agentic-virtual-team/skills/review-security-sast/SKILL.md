@@ -41,6 +41,8 @@ python "${CLAUDE_PLUGIN_ROOT}/skills/review-security-sast/scripts/gitleaks-adapt
 5. **Validazione dell'input**: lunghezze, tipi, liste di valori ammessi, parsing sicuro. Fidarsi del client non basta.
 6. **Segreti**: chiavi API, token, password, stringhe di connessione scritte nel codice, nei test o nei file di configurazione versionati.
 
+**In più, per un componente che usa un modello di AI** (categoria `injection`): il testo di utenti, documenti e pagine entra nel prompt separato dalle istruzioni e trattato come dato; ciò che il modello risponde si convalida prima di usarlo in query, comandi, HTML o chiamate; un'azione con effetti (scrivere, spendere, inviare) ha un controllo nel codice, non una frase nel prompt; niente segreti né dati personali non necessari nel prompt. Il gruppo `injection` del set di valutazione deve coprire i casi nuovi.
+
 Le categorie dei rilievi sono i nomi di questa lista (per esempio `injection`, `crypto`, `authz`, `input-validation`, `secrets`, `xss`, `path-traversal`).
 
 ## 3. Gravità tipica

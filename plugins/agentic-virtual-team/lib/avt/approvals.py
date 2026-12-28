@@ -27,7 +27,7 @@ DEPLOY_LINE = re.compile(r"deploy production: \S.*")
 RESUME_PREFIX = "flow resume: "
 _ACTION_LINE = re.compile(
     r"(?:budget run|flow resume|accept risk|accept difference|skip equivalence|deploy production|zap [a-z]+|git push"
-    r"|pr (?:create|comment|review|label|merge)|terraform (?:plan|apply)|irreversible migration): *\S.*"
+    r"|pr (?:create|comment|review|label|merge)|terraform (?:plan|apply)|config (?:check|apply)|irreversible migration): *\S.*"
     r"|(?:npm|python|cargo|go): \S+ \S+ -> \S.*", re.IGNORECASE)  # aggiornamento major di deps-update.py
 _PLACEHOLDER_ID = "APR-0000"
 

@@ -17,11 +17,14 @@ LEAD_GROUPS: dict[str, frozenset[str]] = {
 }
 SHARED_GROUPS = frozenset({"pool", "contesto", "browser", "studio"})
 LEAD_EXTRA: dict[str, frozenset[str]] = {
-    "ArchitectureLead": frozenset({"CloudPlatformEngineer", "CloudCostFinOps"}),
+    "ProductLead": frozenset({"ProductAnalytics", "BIReporting"}),
+    "ArchitectureLead": frozenset({"CloudPlatformEngineer", "CloudCostFinOps", "AIIntegration", "EmbeddedIoT",
+                                   "MLEngineer"}),
     "DevelopmentLead": frozenset({"CIPipelineEngineer", "ContainerOrchestration", "InfrastructureProvisioning"}),
-    "QualityLead": frozenset({"TechnicalWriter", "SupplyChainSecurity"}),
+    "QualityLead": frozenset({"TechnicalWriter", "SupplyChainSecurity", "WebPerformanceSEO", "ProductAnalytics"}),
     "PortingLead": frozenset({"WavePlanner"}),
-    "DeliveryLead": frozenset({"PlaywrightTest", "DynamicSecurityTesting", "OnPremInfrastructure"}),
+    "DeliveryLead": frozenset({"PlaywrightTest", "DynamicSecurityTesting", "OnPremInfrastructure",
+                               "WebPerformanceSEO"}),
 }
 PROTECTED_TASK_TYPES = frozenset({"design", "final_review"})
 _NEVER_ASSIGNED_GROUPS = frozenset({"manager", "supervisione"})
@@ -198,6 +201,10 @@ def validate(root: Path, plan: dict, lead: str) -> list[Detail]:
             elif ttype and not task_type_allowed(models, agent, str(ttype)):
                 details.append(_err("TASK_TYPE_NOT_ALLOWED",
                                     f"Tipo di compito {ttype!r} non ammesso per {agent}", where))
+            reason = a.get("reason")
+            if AGENTS.get(agent) == "specialisti" and not (isinstance(reason, str) and reason.strip()):
+                details.append(_err("PLAN_INVALID", f"{agent} è uno specialista: scrivi in 'reason' perché il software lo "
+                                    "richiede (requisito, ADR o componente)", where))
         if not task or shared:
             continue
         if isinstance(a.get("files"), list):

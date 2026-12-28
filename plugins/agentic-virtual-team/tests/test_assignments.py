@@ -90,6 +90,31 @@ def test_agent_rules(root, lead, agent, expected):
     assert codes(root, agent_plan(agent, lead=lead), lead) == expected
 
 
+SPECIALISTS = {
+    "AIIntegration": ("ArchitectureLead", "DevelopmentLead"), "EmbeddedIoT": ("ArchitectureLead", "DevelopmentLead"),
+    "WebPerformanceSEO": ("QualityLead", "DeliveryLead"), "ProductAnalytics": ("ProductLead", "QualityLead"),
+    "DesktopEngineer": ("DevelopmentLead",), "MLEngineer": ("ArchitectureLead", "DevelopmentLead"),
+    "OnPremInfrastructure": ("DeliveryLead",), "BIReporting": ("ProductLead", "DevelopmentLead")}
+
+
+@pytest.mark.parametrize("agent", SPECIALISTS)
+def test_specialists_by_lead(agent):
+    """La riga "Chi lo chiama" della specifica 09; `DevelopmentLead` li ha tutti nel suo gruppo."""
+    leads = {lead for lead in assignments.LEAD_GROUPS if assignments.allowed(lead, agent)}
+    assert leads == {*SPECIALISTS[agent], "DevelopmentLead"}
+
+
+def test_specialist_needs_a_reason(root):
+    """Si attiva solo se il software lo richiede: il piano dice perché."""
+    plan = agent_plan("AIIntegration")
+    for reason in (None, "", "  ", 3):
+        plan["assignments"][0]["reason"] = reason
+        details = assignments.validate(root, plan, "DevelopmentLead")
+        assert [d.code for d in details] == ["PLAN_INVALID"] and "reason" in details[0].message, reason
+    plan["assignments"][0]["reason"] = "ADR-0004: riassunto dei documenti con un modello linguistico"
+    assert codes(root, plan) == []
+
+
 def test_task_types(root):
     assert codes(root, agent_plan("DependencyManager", "design")) == ["TASK_TYPE_NOT_ALLOWED"]
     assert codes(root, agent_plan("WavePlanner", "design")) == []

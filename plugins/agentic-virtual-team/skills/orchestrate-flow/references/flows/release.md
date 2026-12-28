@@ -3,7 +3,7 @@
 Notazione: `→` dopo, **[A]** approvazione obbligatoria. "(non nel nucleo)" = agente non installato: si dichiara e si salta il passo. Ordine dei controlli e codici: skill `release-gate`.
 
 ## Sequenza
-`ContextKnowledge` → `DeliveryLead` (piano) → `InfrastructureProvisioning` e `ContainerOrchestration` (se cambia l'infrastruttura) → `SupplyChainSecurity` → `DeploymentOrchestrator` in staging → `DynamicSecurityTesting` e `PlaywrightTest` (se servono) → `ObservabilitySRE` → `CloudCostFinOps` (se c'è un cloud) → `TechnicalWriter` (note di rilascio) → `DecisionScribe` **[A]** → produzione.
+`ContextKnowledge` → `DeliveryLead` (piano) → `InfrastructureProvisioning` (`OnPremInfrastructure` con server propri) e `ContainerOrchestration` (se cambia l'infrastruttura) → `SupplyChainSecurity` → `DeploymentOrchestrator` in staging → `DynamicSecurityTesting` e `PlaywrightTest` (se servono) → `ObservabilitySRE` → `CloudCostFinOps` (se c'è un cloud) → `TechnicalWriter` (note di rilascio) → `DecisionScribe` **[A]** → produzione.
 
 ## Prima di cominciare
 1. L'utente dice la versione. Gli artefatti sono file già costruiti o immagini con l'impronta: se non esistono, li costruisce la pipeline del progetto, una volta sola.
@@ -30,7 +30,7 @@ Notazione: `→` dopo, **[A]** approvazione obbligatoria. "(non nel nucleo)" = a
 - **Primo rilascio in assoluto**: non c'è una versione a cui tornare. Il piano dice `nessuna`, in staging si prova a spegnere il servizio e il canary non si applica.
 - **Il gate non si può aprire** (pacchetti rpm, spesso binari Go, vulnerabilità alta senza correzione): il plugin non rilascia, nemmeno in staging, e non c'è un'eccezione. Dillo subito all'utente: può cambiare immagine o dipendenza, oppure rilasciare fuori dal gate sotto la propria responsabilità.
 - **Produzione assente**: il flusso finisce con staging verificato. Dichiaralo e non chiedere l'approvazione. `phase-gate.py rilascio` resta `APPROVAL_PENDING`: è giusto così, non è un lavoro da finire.
-- **`stack.cloud: none`**: l'infrastruttura è di `OnPremInfrastructure` (non nel nucleo). Dichiaralo.
+- **`stack.cloud: none` con server propri**: l'infrastruttura è di `OnPremInfrastructure`. Ogni prova sui server vuole un'`action` con la riga di `config-check.py`, anche in staging; applicare ne vuole una seconda. Se cambia un file della cartella, il sì non vale più.
 
 ## Chiusura
 Registro dei rilasci chiuso con l'esito vero, controllo dopo il rilascio fatto, note di rilascio pronte, audit eseguito. Nel riepilogo scrivi i controlli **non** eseguiti.

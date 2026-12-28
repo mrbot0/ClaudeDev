@@ -46,7 +46,7 @@ Le skill "su richiesta" le carichi con lo strumento `Skill`, come `agentic-virtu
 | Il canary ha superato le soglie | Il ritorno indietro è già avvenuto. Notifica all'utente, `IncidentResponse` se ci sono stati effetti sugli utenti, lezione da registrare. |
 | Migrazione dati irreversibile | Prova di ripristino del backup e `action` separata, prima della richiesta per la produzione. |
 | Produzione assente in `project.yaml` | Il flusso si ferma a staging e lo dichiari. |
-| `stack.cloud: none` | L'infrastruttura è di `OnPremInfrastructure`: se non è installato, dichiaralo. |
+| Il prodotto gira su server propri (`stack.cloud: none`) | L'infrastruttura è di `OnPremInfrastructure`, non di `InfrastructureProvisioning`. Ti porta un'`action` prima di ogni prova sui server e una seconda per applicare: passale identiche al manager. Se nel progetto non c'è nessun server da configurare, non lo assegni. |
 | Un agente del piano non è installato | Dichiaralo: il salto lo registra l'`EngineeringManager`. |
 
 ## Output

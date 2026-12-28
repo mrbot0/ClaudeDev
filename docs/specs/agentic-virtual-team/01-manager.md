@@ -540,17 +540,16 @@ Script `validate-assignment.py`:
 **Agenti ammessi** per responsabile (altrimenti `AGENT_NOT_IN_GROUP`):
 | Responsabile | Gruppi | In più |
 |---|---|---|
-| `ProductLead` | Prodotto, Business | — |
-| `ArchitectureLead` | Architettura | `CloudPlatformEngineer`, `CloudCostFinOps` |
-| `DevelopmentLead` | Sviluppo, Specialisti | `CIPipelineEngineer`, `ContainerOrchestration`, `InfrastructureProvisioning` |
-| `QualityLead` | Qualità | `TechnicalWriter`, `SupplyChainSecurity` |
+| `ProductLead` | Prodotto, Business | `ProductAnalytics`, `BIReporting` |
+| `ArchitectureLead` | Architettura | `CloudPlatformEngineer`, `CloudCostFinOps`, `AIIntegration`, `EmbeddedIoT`, `MLEngineer` |
+| `DevelopmentLead` | Sviluppo, Specialisti, Porting | `CIPipelineEngineer`, `ContainerOrchestration`, `InfrastructureProvisioning` |
+| `QualityLead` | Qualità | `TechnicalWriter`, `SupplyChainSecurity`, `WebPerformanceSEO`, `ProductAnalytics` |
 | `PortingLead` | Porting | `WavePlanner` |
-| `DeliveryLead` | Rilascio | `PlaywrightTest`, `DynamicSecurityTesting`, `OnPremInfrastructure` |
-| `PortingLead` | Porting | — |
+| `DeliveryLead` | Rilascio | `PlaywrightTest`, `DynamicSecurityTesting`, `OnPremInfrastructure`, `WebPerformanceSEO` |
 
 Tutti possono assegnare anche gli agenti di pool, Contesto, Browser e Studio. Nessun responsabile assegna un manager o `OversightMonitor`; l'`EngineeringManager` può assegnare ogni agente tranne `OversightMonitor`.
 
-**Altre regole.** Il tipo di compito deve essere tra quelli di `models.yaml`; `design` e `final_review` sono rifiutati per gli agenti con predefinito `haiku`. I file di un'assegnazione sono quelli del campo `files` o, per un task di wave, quelli del file di wave: due assegnazioni che toccano lo stesso file devono dipendere l'una dall'altra, anche indirettamente. `PLAN_INVALID` copre piano illeggibile, `--lead` non valido, campi mancanti, ID di wave ripetuti e `step` non valido. In un piano di fase tutte le assegnazioni hanno l'ID della fase, l'unico che il gate conta; l'ordine lo dà `step` (numeri uguali in parallelo) o, se manca ovunque, l'elenco; `depends_on` tra agenti della stessa fase è un errore.
+**Altre regole.** Il tipo di compito deve essere tra quelli di `models.yaml`; `design` e `final_review` sono rifiutati per gli agenti con predefinito `haiku`. I file di un'assegnazione sono quelli del campo `files` o, per un task di wave, quelli del file di wave: due assegnazioni che toccano lo stesso file devono dipendere l'una dall'altra, anche indirettamente. Uno specialista (file 09, parte A) vuole in `reason` il requisito, l'ADR o il componente che lo richiede. `PLAN_INVALID` copre `reason` assente per uno specialista, piano illeggibile, `--lead` non valido, campi mancanti, ID di wave ripetuti e `step` non valido. In un piano di fase tutte le assegnazioni hanno l'ID della fase, l'unico che il gate conta; l'ordine lo dà `step` (numeri uguali in parallelo) o, se manca ovunque, l'elenco; `depends_on` tra agenti della stessa fase è un errore.
 
 ### 3.5 `user-checkpoint`
 

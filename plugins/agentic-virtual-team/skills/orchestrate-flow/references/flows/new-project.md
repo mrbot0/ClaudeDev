@@ -42,9 +42,9 @@ Chiusura: gate `wave_exit` (`wave-exit-gate`) con `pass`.
 `AcceptanceTraceability` → `TechnicalWriter` → `DecisionScribe` **[N]**.
 
 ## Fase 6 - rilascio (responsabile `DeliveryLead`)
-`InfrastructureProvisioning` ∥ `ContainerOrchestration` (se servono) → `SupplyChainSecurity` → `DeploymentOrchestrator` (staging) → `DynamicSecurityTesting` (staging) → `PlaywrightTest` (test di fumo, se previsti) → `ObservabilitySRE` → `CloudCostFinOps` (solo se `stack.cloud` non è `none`) → `DecisionScribe` **[A]** → produzione.
+`InfrastructureProvisioning` (`OnPremInfrastructure` con server propri) ∥ `ContainerOrchestration` (se servono) → `SupplyChainSecurity` → `DeploymentOrchestrator` (staging) → `DynamicSecurityTesting` (staging) → `PlaywrightTest` (test di fumo, se previsti) → `ObservabilitySRE` → `CloudCostFinOps` (solo se `stack.cloud` non è `none`) → `DecisionScribe` **[A]** → produzione.
 
-Segui la pagina del flusso `release`, dalla sezione "Fasi", punto 2: controlli, approvazione e produzione sono gli stessi. Con `stack.cloud: none` l'infrastruttura è di `OnPremInfrastructure` (non nel nucleo): dichiaralo.
+Segui la pagina del flusso `release`, dalla sezione "Fasi", punto 2: controlli, approvazione e produzione sono gli stessi. Con `stack.cloud: none` e server propri l'infrastruttura è di `OnPremInfrastructure`.
 
 ## Fine del flusso
 Tutte le fasi chiuse, riepilogo aggiornato, nessuna approvazione in attesa, coda vuota.

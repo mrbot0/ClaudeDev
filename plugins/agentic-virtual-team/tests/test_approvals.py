@@ -178,7 +178,8 @@ def _action_lines():
     out = [dast.approval_line("full", "https://s.example.com"), "budget run: 5000000",
            threats.acceptance_line("M-06", row), "accept difference: ordini sha256:0a1b", "skip equivalence: ordini", "git push: h/a/b ramo 0a1b",
            "pr merge: h/a/b #12 squash 0a1b", "terraform plan: infra/prod",
-           "terraform apply: infra/prod 0a1b", "irreversible migration: 0042 (1.4.0)"]
+           "terraform apply: infra/prod 0a1b", "config check: staging ansible infra/a sha256:0a",
+           "config apply: staging ansible infra/a sha256:0a", "irreversible migration: 0042 (1.4.0)"]
     out += [depupdate.approval_line(eco, "web", "@a/b", "1.4.0", "2.0.0") for eco in depupdate._NAMES]
     return out + [oversight.resume_line(code) for code in oversight.HALT_CODES]
 
@@ -249,3 +250,20 @@ def test_a_yes_can_be_marked_once(project_root, tmp_path):
     with pytest.raises(AvtError) as e:
         approvals.mark_used(project_root, apr, "altro")
     assert e.value.code == "APPROVAL_STALE" and approvals.used(project_root, apr) == "1.4.0 in production"
+
+
+def test_check_once_spends_the_yes(project_root, tmp_path, run_script):
+    """`--once` segna il sì come usato: un secondo controllo, con o senza `--once`, non autorizza più niente."""
+    import subprocess
+    subprocess.run(["git", "init", "-q", str(project_root)], check=True)
+    line = "config apply: staging ansible infra/a sha256:0a"
+    apr = create(project_root, "rilascio", "action", _msg(tmp_path, _asking(line).replace("id: A,", "id: approve,")))
+    record(project_root, apr, "approve")
+
+    def check(text, *more):
+        code, out = run_script(SCRIPT, "--root", str(project_root), "check", "--id", apr, "--line", text, *more)
+        return code, [d["code"] for d in out["details"]]
+    assert check(line) == (0, []) and check(line) == (0, [])
+    assert check("config apply: altro", "--once") == (1, ["APPROVAL_MISMATCH"])
+    assert check(line, "--once") == (0, [])
+    assert check(line, "--once") == check(line) == (1, ["APPROVAL_STALE"])

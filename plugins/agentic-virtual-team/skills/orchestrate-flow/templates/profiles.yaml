@@ -69,7 +69,7 @@ flows:
       - id: rilascio
         lead: DeliveryLead
         steps:
-          - parallel: [InfrastructureProvisioning, ContainerOrchestration]
+          - parallel: [InfrastructureProvisioning, OnPremInfrastructure, ContainerOrchestration]
             optional: true
           - [SupplyChainSecurity]
           - [DeploymentOrchestrator]
@@ -90,7 +90,7 @@ flows:
       - id: rilascio
         lead: DeliveryLead
         steps:
-          - parallel: [CIPipelineEngineer, InfrastructureProvisioning, ContainerOrchestration]
+          - parallel: [CIPipelineEngineer, InfrastructureProvisioning, OnPremInfrastructure, ContainerOrchestration]
             optional: true
           - [SupplyChainSecurity]
           - [DeploymentOrchestrator]                     # staging; la produzione è il task rilascio-produzione
