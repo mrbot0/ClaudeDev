@@ -81,10 +81,10 @@ Il sì vale per **quel** piano: l'impronta del file è nella riga da approvare.
 2. `terraform-run.py plan --env <ambiente> --approval <APR> --save` conserva il piano e restituisce `plan.path`, `plan.sha256` e, se l'ambiente è la produzione, `plan.apply_line`.
 3. Consegna al manager riepilogo, distruzioni spiegate, costo e `apply_line`, da copiare identica in una **seconda** `action`.
 4. Prima di ogni `apply`, anche in staging, controlla a mano che backend, chiave dello stato e account siano quelli dell'ambiente: gli script riconoscono solo i casi evidenti. Con l'avviso `BACKEND_NOT_COMPARED` questo controllo è **obbligatorio** e il suo esito va scritto nel report: lo stato della produzione non è stato confrontato, e potrebbe essere lo stesso. Non copiare i valori del backend nel report.
-5. Dopo la risposta, controlla la riga e l'impronta (`sha256sum "<piano>"`), poi applica. Se uno dei due non torna, non applicare.
+5. Dopo la risposta, controlla l'impronta (`sha256sum "<piano>"`), poi la riga, subito prima di applicare: `--once` segna il sì come usato, e un secondo tentativo vuole piano e sì nuovi. Se uno dei due non torna, non applicare.
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/skills/user-checkpoint/scripts/approval.py" --root "${CLAUDE_PROJECT_DIR}" check --id <APR> --line "<plan.apply_line>"
+python "${CLAUDE_PLUGIN_ROOT}/skills/user-checkpoint/scripts/approval.py" --root "${CLAUDE_PROJECT_DIR}" check --id <APR> --line "<plan.apply_line>" --once
 ```
 
 ```

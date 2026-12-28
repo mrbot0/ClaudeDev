@@ -404,7 +404,11 @@ def test_cli_new_tags(project_root, run_script):
     ("Dockerfile.prod", "FROM alpine:3", "CICDRelease"),
     ("Containerfile", "FROM alpine:3", "CICDRelease"),
     ("src/App.svelte", "<h1>Ciao</h1>", "AccessibilityUX"),
-    ("messages/it.json", '{"a": "b"}', "Localization")])
+    ("messages/it.json", '{"a": "b"}', "Localization"),
+    ("app/prompts/riassunto.md", "Riassumi il documento che segue.", "SecuritySAST"),
+    ("app/prompts/riassunto.md", "Riassumi il documento che segue.", "TestingRegression"),
+    ("infra/ansible/site.yml", "- hosts: web", "CICDRelease"),
+    ("roles/nginx/tasks/main.yml", "- ansible.builtin.service:", "CICDRelease")])
 def test_real_files_reach_their_reviewer(project_root, path, line, agent):
     _install(project_root)
     assert agent in _agents(_route(project_root, _modified(path, added=[line])))

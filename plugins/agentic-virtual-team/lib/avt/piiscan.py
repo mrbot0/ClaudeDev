@@ -77,9 +77,10 @@ def _reserved(text: str, at: int) -> bool:
     return any(host == d or host.endswith(f".{d}") for d in RESERVED_DOMAINS)
 
 
-def find(text: str) -> list[tuple[int, int, str]]:
+def find(text: str, *, reserved: bool = False) -> list[tuple[int, int, str]]:
     """(inizio, fine, tipo) dei dati personali di `text`, in ordine; di un'email si indica la
-    chiocciola. Costo lineare: una passata per tipo sul testo intero, anche su una riga sola."""
+    chiocciola. Con `reserved` contano anche le email sui domini riservati agli esempi.
+    Costo lineare: una passata per tipo sul testo intero, anche su una riga sola."""
     found: list[tuple[int, int, str]] = []
     left = text
     for kind, regex, valid in _RECOGNIZERS:
@@ -92,7 +93,7 @@ def find(text: str) -> list[tuple[int, int, str]]:
     git = {match.start() + 3 for match in _GIT.finditer(text)}
     found += [(m.start(), m.end(), "email") for m in _EMAIL.finditer(text)
               if m.group(1).lower() not in _NOT_TLD and m.start() not in git
-              and not _reserved(text, m.end())]
+              and (reserved or not _reserved(text, m.end()))]
     return sorted(found)
 
 

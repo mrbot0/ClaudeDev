@@ -2,7 +2,7 @@
 
 **Parte di:** specifiche dettagliate di Agentic Virtual Team
 **Riferimenti:** documento principale (sezioni 4.9, 4.10, 4.12, 7.7, 7.9, 9.9, 9.11, 9.12, 11.5, 11.6, 17.14, 17.15, 17.17) · formati e configurazione (`00-formati-e-configurazione.md`, browser in 13)
-**Plugin:** `agentic-virtual-team-specialists` · `agentic-virtual-team` (operatore del browser) · `agentic-virtual-team-studio`
+**Plugin:** `agentic-virtual-team` (specialisti e operatore del browser) · `agentic-virtual-team-studio`
 
 Contenuto:
 - **Parte A — Specialisti condizionali** (8): `AIIntegration`, `EmbeddedIoT`, `WebPerformanceSEO`, `ProductAnalytics`, `DesktopEngineer`, `MLEngineer`, `OnPremInfrastructure`, `BIReporting`.
@@ -15,7 +15,7 @@ Contenuto:
 
 ## A.1 Regole comuni
 
-- Si attivano **solo** se il software lo richiede: il responsabile dell'area ne rileva il bisogno (es. `ArchitectureLead` per un componente AI, `DeliveryLead` per un rilascio on-premise) e lo registra con il motivo.
+- Si attivano **solo** se il software lo richiede: il responsabile dell'area ne rileva il bisogno (es. `ArchitectureLead` per un componente AI, `DeliveryLead` per un rilascio on-premise) e lo registra con il motivo, nel campo `reason` del piano. I segnali stanno nella skill `lead-planning`.
 - Riportano al responsabile che li chiama e seguono le sequenze del suo gruppo.
 - Chi scrive codice segue lo schema comune del file 05 (sezione 2) e precarica `dev-tracking` e `coordination-board`.
 - Revisione: le loro patch passano dai revisori della tabella `routing.yaml` come tutte le altre.
@@ -25,9 +25,9 @@ Contenuto:
 | Voce | `AIIntegration` | `EmbeddedIoT` | `WebPerformanceSEO` | `ProductAnalytics` |
 |---|---|---|---|---|
 | **Scopo** | integrare modelli AI (prompt, strumenti, RAG), con valutazione, protezioni e limiti di costo | firmware e dispositivi: memoria, energia, tempo reale, protocolli, aggiornamenti sicuri | prestazioni percepite delle pagine e indicizzazione | piano di misura dell'uso e esperimenti A/B |
-| **Chi lo chiama** | `ArchitectureLead`, `DevelopmentLead` | `ArchitectureLead`, `DevelopmentLead` | `QualityLead`, `DeliveryLead` | `ProductLead` |
+| **Chi lo chiama** | `ArchitectureLead`, `DevelopmentLead` | `ArchitectureLead`, `DevelopmentLead` | `QualityLead`, `DeliveryLead` | `ProductLead`; `QualityLead` per confrontare gli eventi registrati con il piano |
 | **Skill** | `ai-integration` | `embedded-iot` | `web-performance-seo` | `product-analytics` |
-| **Deterministico** | `eval-run.py`, conteggio dei token | cross-compilazione, analisi statica, `mem-budget.py` | Lighthouse (Chrome DevTools MCP), `structured-data-check.py` | `event-schema.py`, `sample-size.py` |
+| **Deterministico** | `eval-run.py`, conteggio dei token | cross-compilazione, analisi statica, `mem-budget.py` | `cwv-check.py` sulle tracce di Chrome DevTools MCP o sui dati reali, `structured-data-check.py` | `event-schema.py`, `sample-size.py` |
 | **Modelli** | sonnet–opus–opus | sonnet–sonnet–opus | haiku–haiku–sonnet | haiku–haiku–sonnet |
 | **Criteri di fine** | set di valutazione con soglie superate; costo per richiesta entro il limite; protezioni contro input non fidati testate | memoria e tempi entro i limiti; aggiornamento via rete firmato e con ritorno alla versione precedente | Core Web Vitals "buoni" (LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1) sulle pagine critiche; dati strutturati validi | eventi con schema validato, nessun dato personale non necessario; dimensione del campione calcolata prima di ogni esperimento |
 | **Limiti** | nessun dato personale verso modelli esterni senza base giuridica e approvazione; prompt versionati come codice | nessun aggiornamento non firmato | nessun trucco che peggiora l'accessibilità | nessun tracciamento senza consenso dove richiesto |
@@ -35,12 +35,12 @@ Contenuto:
 | Voce | `DesktopEngineer` | `MLEngineer` | `OnPremInfrastructure` | `BIReporting` |
 |---|---|---|---|---|
 | **Scopo** | app desktop (Windows, macOS, Linux, Electron, .NET): integrazione col sistema, aggiornamenti, installer, firma | machine learning classico: contratto dei dati, baseline, addestramento riproducibile, valutazione, servizio, deriva | server propri, macchine virtuali, Windows Server/IIS, reti aziendali, certificati, backup | modello analitico, trasformazioni, metriche con definizione unica, report e cruscotti |
-| **Chi lo chiama** | `DevelopmentLead` | `ArchitectureLead`, `DevelopmentLead` | `DeliveryLead` (al posto dei componenti cloud se `stack.cloud: none`) | `ProductLead`, `DevelopmentLead` |
+| **Chi lo chiama** | `DevelopmentLead` | `ArchitectureLead`, `DevelopmentLead` | `DeliveryLead` (al posto dei componenti cloud se `stack.cloud: none` e ci sono server propri da configurare) | `ProductLead`, `DevelopmentLead` |
 | **Skill** | `desktop-engineering` | `ml-engineering` | `on-prem-infrastructure` | `bi-reporting` |
-| **Deterministico** | build per sistema operativo, verifica della firma, test dell'installer | `data-contract.py`, `leakage-check.py`, `eval-offline.py` | lint delle configurazioni, esecuzione in modalità di prova, `cert-check.py`, `ports-check.py` | `data-tests.py`, `totals-reconcile.py` |
+| **Deterministico** | build per sistema operativo, `signature-check.py`, `installer-test.py` | `data-contract.py`, `leakage-check.py`, `eval-offline.py` | `config-check.py` (lint e modalità di prova), `cert-check.py`, `ports-check.py` | `data-tests.py`, `totals-reconcile.py` |
 | **Modelli** | haiku–sonnet–opus | sonnet–opus–opus | haiku–sonnet–opus | haiku–sonnet–opus |
 | **Criteri di fine** | build firmate per ogni sistema; installazione e aggiornamento provati | metriche fissate prima dell'addestramento superate rispetto alla baseline; nessuna fuga di dati; addestramento riproducibile con seed e versioni | configurazioni applicate in modalità di prova senza errori; certificati validi; prova di ripristino | test sui dati verdi; totali riconciliati con la fonte |
-| **Limiti** | nessun permesso di sistema non necessario | nessun dato reale fuori dagli ambienti autorizzati; nessun modello in produzione senza monitoraggio della deriva | nessuna modifica ai server di produzione senza approvazione e finestra concordata | nessuna metrica con due definizioni diverse |
+| **Limiti** | nessun permesso di sistema non necessario | nessun dato reale fuori dagli ambienti autorizzati; nessun modello in produzione senza monitoraggio della deriva | nessuna prova né modifica sui server senza approvazione; in produzione anche una finestra concordata | nessuna metrica con due definizioni diverse |
 
 **Frontmatter** (esempio; gli altri cambiano nome, descrizione e skill)
 ```yaml
@@ -55,20 +55,23 @@ skills:
   - ai-integration
   - dev-tracking
   - coordination-board
+  - induction-method
 ---
 ```
+
+Chi scrive codice ha anche lo strumento `Skill`. `ProductAnalytics` e `WebPerformanceSEO` non ne scrivono: niente `Skill`, `Edit`, `dev-tracking`, `coordination-board` e `induction-method`.
 
 ## A.3 Skill degli specialisti
 
 | Skill | Sezioni principali | Script e codici |
 |---|---|---|
-| `ai-integration` | scelta del modello in base a qualità, costo e latenza; prompt come codice versionato; strumenti; RAG (suddivisione dei documenti, recupero, citazioni); protezioni contro istruzioni nei contenuti; set di valutazione con casi attesi e soglie; limiti di costo | `eval-run.py --set S` (`EVAL_BELOW_THRESHOLD`), conteggio dei token (`COST_LIMIT_EXCEEDED`) |
-| `embedded-iot` | vincoli di memoria, energia, tempo reale; protocolli (MQTT, BLE, Modbus…); aggiornamenti sicuri via rete con ritorno alla versione precedente | `mem-budget.py --map F --limit N` (`MEMORY_OVER_BUDGET`) |
-| `web-performance-seo` | Core Web Vitals; immagini e caratteri; caricamento differito; metadati; dati strutturati; sitemap e robots | Lighthouse via Chrome DevTools MCP (`CWV_POOR`), `structured-data-check.py` (`STRUCTURED_DATA_INVALID`) |
+| `ai-integration` | scelta del modello in base a qualità, costo e latenza; prompt come codice versionato; strumenti; RAG (suddivisione dei documenti, recupero, citazioni); protezioni contro istruzioni nei contenuti; set di valutazione con casi attesi e soglie; limiti di costo | `eval-run.py --set S` (`EVAL_BELOW_THRESHOLD`, `COST_LIMIT_EXCEEDED`); parte solo con un tetto di spesa scelto dall'utente |
+| `embedded-iot` | vincoli di memoria, energia, tempo reale; protocolli (MQTT, BLE, Modbus…); aggiornamenti sicuri via rete con ritorno alla versione precedente | `mem-budget.py --map F --limit REGIONE=N` (`MEMORY_OVER_BUDGET`) |
+| `web-performance-seo` | Core Web Vitals; immagini e caratteri; caricamento differito; metadati; dati strutturati; sitemap e robots | `cwv-check.py` (`CWV_POOR`): LCP e CLS da una traccia di caricamento, INP da una traccia con un clic, perché il Lighthouse del server MCP esclude le prestazioni; `structured-data-check.py` (`STRUCTURED_DATA_INVALID`) |
 | `product-analytics` | piano degli eventi (nomi, proprietà, momento); privacy e consenso; esperimenti A/B (ipotesi, metrica, dimensione del campione, durata) | `event-schema.py` (`EVENT_INVALID`), `sample-size.py` (dimensione necessaria) |
-| `desktop-engineering` | framework desktop; integrazione con il sistema; aggiornamenti automatici; installer; firma del codice per sistema | build e firma (`SIGNATURE_MISSING`), test dell'installer (`INSTALL_FAILED`) |
+| `desktop-engineering` | framework desktop; integrazione con il sistema; aggiornamenti automatici; installer; firma del codice per sistema | `signature-check.py` (`SIGNATURE_MISSING`), `installer-test.py` (`INSTALL_FAILED`), solo in CI o in una macchina usa e getta |
 | `ml-engineering` | contratto dei dati; baseline semplice; divisione dei dati senza fughe; addestramento riproducibile; metriche fissate prima; servizio; monitoraggio della deriva | `data-contract.py` (`CONTRACT_VIOLATION`), `leakage-check.py` (`LEAKAGE_SUSPECTED`), `eval-offline.py` (`BELOW_BASELINE`) |
-| `on-prem-infrastructure` | configurazione come codice (Ansible, PowerShell DSC); servizi; certificati; backup; rilascio su server con finestra concordata | lint e modalità di prova (`CHECK_MODE_FAILED`), `cert-check.py` (`CERT_EXPIRING`), `ports-check.py` (`UNEXPECTED_OPEN_PORT`) |
+| `on-prem-infrastructure` | configurazione come codice (Ansible, PowerShell DSC); servizi; certificati; backup; rilascio su server con finestra concordata | `config-check.py lint` e `check` (`CHECK_MODE_FAILED`), il secondo sempre con approvazione, `cert-check.py` (`CERT_EXPIRING`), `ports-check.py` (`UNEXPECTED_OPEN_PORT`) |
 | `bi-reporting` | modello a fatti e dimensioni; trasformazioni versionate; definizione unica delle metriche; cruscotti (in coordinamento con `DataVisualization`) | `data-tests.py` (`NULLS_FOUND`, `DUPLICATE_KEYS`), `totals-reconcile.py` (`TOTALS_MISMATCH`) |
 
 ---

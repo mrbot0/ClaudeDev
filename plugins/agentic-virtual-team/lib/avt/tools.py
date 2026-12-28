@@ -21,6 +21,7 @@ from pathlib import Path
 from avt.errors import AvtError
 from avt.links import is_link
 from avt.openapi import check_argv
+from avt.redact import redact
 
 MAX_TOOL_OUTPUT = 2 * 1024 * 1024
 # Lanciatori .cmd/.bat (cmd.exe: 8191). Margine per gli shim di npm, che ripetono nella riga
@@ -73,7 +74,7 @@ def plain_command(name: str, project: dict | None, root: Path | str) -> list[str
     plain = len(command) == 1 or (len(command) == 3 and command[1] == "-m"
                                   and not command[2].startswith("-"))
     if not plain or command[0].startswith("-"):
-        shown = " ".join(command)
+        shown = redact(" ".join(command))
         raise AvtError("CONFIG_INVALID",
                        f"tools.{name}: ammessi solo il programma o la forma "
                        f"[<interprete>, -m, <modulo>], senza opzioni proprie: "

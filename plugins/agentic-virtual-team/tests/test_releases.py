@@ -324,7 +324,7 @@ def test_more_productions_name_the_environment_in_the_line(project):
     ("Pubblico?\ndeploy production: 1.4.1 <A>", "action", "approve", "APPROVAL_MISMATCH"),
     ("Pubblico?\ndeploy production: 1.4.0-rc1 <A>", "approval", "approve", "APPROVAL_MISMATCH"),
     ("Pubblico?\ndeploy production: 1.4.0 staging <A>", "approval", "approve", "APPROVAL_MISMATCH"),
-    ("Pubblico deploy production: 1.4.0 <A>", "action", "approve", "APPROVAL_MISMATCH"),
+    ("Pubblico-deploy production: 1.4.0 <A>", "action", "approve", "APPROVAL_MISMATCH"),
     ("Pubblico?\nDeploy production: 1.4.0 <A>", "action", "approve", "APPROVAL_MISMATCH"),
     ("Pubblico?\ndeploy staging: 1.4.0", "action", "approve", "APPROVAL_MISMATCH"),
     ("Pubblico?\ngit push: h/a/b ramo", "action", "approve", "APPROVAL_MISMATCH"),

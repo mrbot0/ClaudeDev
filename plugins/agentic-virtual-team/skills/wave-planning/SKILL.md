@@ -46,11 +46,18 @@ Una wave è un gruppo di task senza dipendenze reciproche e su file disgiunti, e
 | autenticazione, autorizzazione, segreti, crittografia, contromisure del modello delle minacce | `SecurityEngineer` |
 | risorse cloud, permessi IAM, costi | `CloudPlatformEngineer` |
 | devcontainer, versioni, strumenti di sviluppo | `DevEnvironment` |
+| prompt, strumenti, recupero di documenti e valutazione di un componente che usa un modello di AI | `AIIntegration` |
+| dati, addestramento, valutazione e servizio di un modello del progetto | `MLEngineer` |
+| firmware e protocolli di un dispositivo | `EmbeddedIoT` |
+| finestre, integrazione con il sistema, installer e aggiornamenti di un'app desktop | `DesktopEngineer` |
+| modello analitico, trasformazioni, metriche e report | `BIReporting` |
 | flusso `port`: un modulo da tradurre in un altro linguaggio o framework | `CodePorting` |
 | flusso `port`: codice legato a sistema operativo, architettura hardware o cloud | `PlatformPorting` |
 | flusso `port`: schema, query e dati da spostare su un altro database | `DatabasePorting` |
 
-Nel flusso `port` le ultime tre righe vincono sulle altre: un modulo da portare non va a `BackendEngineer` né a `DataEngineer`, che non partono dai test di caratterizzazione del vecchio. Parti da `.team-memory/progetto/architettura/piano-porting.md` (ordine dei gruppi, criteri) e scrivi nel frontmatter di ogni wave `port_modules`: i moduli che porta, con i nomi che avranno in `porting.modules`, oppure `[]`. Il gate della wave pretende l'equivalenza di ognuno.
+Nel flusso `port` le tre righe del porting vincono sulle altre: un modulo da portare non va a `BackendEngineer` né a `DataEngineer`, che non partono dai test di caratterizzazione del vecchio. Parti da `.team-memory/progetto/architettura/piano-porting.md` (ordine dei gruppi, criteri) e scrivi nel frontmatter di ogni wave `port_modules`: i moduli che porta, con i nomi che avranno in `porting.modules`, oppure `[]`. Il gate della wave pretende l'equivalenza di ognuno.
+
+Le righe dei cinque specialisti valgono solo se l'architettura ha quel componente (segnali in `lead-planning`, "Specialisti"): il motivo va scritto nella scheda del task, perché `DevelopmentLead` lo riporta in `reason`. Fuori dal componente il codice resta agli sviluppatori di sempre: il pulsante che chiama il servizio AI è di `FrontendEngineer`.
 
 Se un task ricade in due righe, prima prova a dividerlo. Se non si divide vince `SecurityEngineer`, poi la riga con più file. In un progetto piccolo un'API semplice può restare a `BackendEngineer`: non creare un task solo per usare un agente in più. `DependencyManager` non prende task del piano: interviene a fine wave.
 

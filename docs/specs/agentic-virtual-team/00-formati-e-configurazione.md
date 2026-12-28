@@ -107,7 +107,9 @@ I contatori stanno in `stato/ids.json` (progetto) e in `config/ids.json` della m
 │   ├── runbook/, postmortem/          # IncidentResponse
 │   ├── supporto/                      # SupportTriage
 │   ├── utente/                        # TechnicalWriter
+│   ├── misura/                        # piano-eventi.yaml, piano-di-misura.md (ProductAnalytics)
 │   └── riepilogo-progetto.md          # mantenuto da DecisionScribe
+├── bi/                                # metriche.yaml, prove.yaml (BIReporting)
 └── ...
 
 ~/.claude/team-memory/                 # memoria generale (fuori dai progetti)
@@ -438,7 +440,7 @@ notes: null
 
 Servono almeno 2 opzioni con `id` univoco, `label` e `consequences`; `recommendation` è uno degli `id`. Un messaggio di approvazione contiene sempre l'opzione di rifiuto con `id: reject`.
 
-`action` è il sì a una sola azione chiesta da un agente (scansione completa, aggiornamento major): ha le stesse regole di `approval`, ma il gate di fase non la conta. La accettano solo i controlli che confrontano la domanda con l'azione esatta: `zap-run.py`, `deps-update.py`, `approval.py check`, `flow-halt.py clear`, `threat-coverage.py`, `terraform-run.py plan`, `drift.py`, `release-record.py start`, `rollback-plan-check.py` e l'audit di supervisione. Una `approval` chiude soltanto la sua fase: budget, rischi accettati, ripresa di un flusso fermo e scansioni vogliono una `action`. `adr.py activate` vuole una `approval`.
+`action` è il sì a una sola azione chiesta da un agente (scansione completa, aggiornamento major): ha le stesse regole di `approval`, ma il gate di fase non la conta. La accettano solo i controlli che confrontano la domanda con l'azione esatta: `zap-run.py`, `deps-update.py`, `approval.py check`, `flow-halt.py clear`, `threat-coverage.py`, `terraform-run.py plan`, `drift.py`, `config-check.py check`, `release-record.py start`, `rollback-plan-check.py` e l'audit di supervisione. Una `approval` chiude soltanto la sua fase: budget, rischi accettati, ripresa di un flusso fermo e scansioni vogliono una `action`. `adr.py activate` vuole una `approval`.
 
 **Rilascio in produzione.** Vale un'`action`, oppure l'`approval` della fase `rilascio`, con la riga `deploy production: <versione> [<ambiente>] sha256:<impronta>` da sola nella domanda. La riga la prepara `release-checklist.py` (`approval_line`) e non si compone a mano. L'ambiente compare solo se le produzioni sono più d'una. L'impronta è lo sha256 dell'artefatto; con più artefatti è lo sha256 delle loro impronte distinte, ordinate e unite da un a capo. Il sì vale per un solo avvio: `release-record.py start` lo segna nel campo `used` dell'`APR`.
 
@@ -764,6 +766,8 @@ assignments:
     done_when: "controllo di uscita del task"
 ```
 
+Per uno specialista (file 09, parte A) serve anche `reason`: il requisito, l'ADR o il componente che lo richiede.
+
 In un piano di fase `task` è l'ID della fase per tutte le assegnazioni e `step` (intero da 1) ne dà l'ordine: numeri uguali partono insieme.
 
 Il piano **non** fissa il modello: indica il tipo di compito e lascia la scelta a `model-select.py` (sezione 15). Validato da `validate-assignment.py` (agente esistente e del gruppo giusto o del pool, nessun ciclo, `task_type` ammesso per quell'agente, file disgiunti per i task senza dipendenze reciproche). Un'assegnazione può avere un elenco `files` esplicito; altrimenti i file si leggono dal file di wave.
@@ -844,7 +848,7 @@ Tempo scaduto, uscita illeggibile, interruzione da segnale o codice di uscita no
 
 - Python ≥ 3.10, solo libreria standard, salvo le eccezioni dichiarate nel `requirements.txt` della skill (lettura dei documenti, OCR).
 - Percorsi passati come argomenti, mai dedotti dalla cartella corrente; la radice del progetto si passa con `--root` o con la variabile `AVT_PROJECT_ROOT`.
-- Nessuna rete, salvo gli script che la dichiarano; senza rete restituiscono `not_run`. Oggi sono: `advisories.py`, `lock-verify.py`, `deps-update.py`, `infracost-adapter.py` e `devcontainer-build.py` (registri e servizi degli strumenti); `e2e-run.py`, `contract-test.py --provider-url`, `security-headers.py`, `zap-run.py`, `migration-dryrun.py` e i livelli 3 e 4 di `run-checks.py` (ambienti di prova del progetto, mai la produzione). `registry-check.py` interroga i registri pubblici ed `eol-check.py` `endoflife.date`; `proto-smoke.py` parla solo con la macchina locale.
+- Nessuna rete, salvo gli script che la dichiarano; senza rete restituiscono `not_run`. Oggi sono: `advisories.py`, `lock-verify.py`, `deps-update.py`, `infracost-adapter.py` e `devcontainer-build.py` (registri e servizi degli strumenti); `e2e-run.py`, `contract-test.py --provider-url`, `security-headers.py`, `zap-run.py`, `migration-dryrun.py` e i livelli 3 e 4 di `run-checks.py` (ambienti di prova del progetto, mai la produzione). `registry-check.py` interroga i registri pubblici ed `eol-check.py` `endoflife.date`; `proto-smoke.py` parla solo con la macchina locale. `cert-check.py --env` si collega a un ambiente di prova di `dast_allowlist`; `config-check.py check` ai server di `onprem`, solo dopo il sì dell'utente; `eval-run.py` avvia il componente AI del progetto, che chiama il suo fornitore entro i tetti di spesa.
 
 Variabili d'ambiente:
 
@@ -853,6 +857,7 @@ Variabili d'ambiente:
 | `AVT_PROJECT_ROOT` | radice del progetto, se manca `--root` |
 | `AVT_GENERAL_MEMORY` | percorso della memoria generale |
 | `AVT_CHECK_TIMEOUT_S` | tempo massimo complessivo di un livello di controllo (sezione 9) |
+| `AVT_DISPOSABLE` | `1` dichiara che la macchina è usa e getta: `installer-test.py` avvia l'installer solo così. La impostano la CI o la sandbox, mai un agente; se c'è `CLAUDECODE` lo script non parte comunque |
 | `AVT_NOW`, `AVT_HOME` | solo per i test: ora corrente e cartella utente |
 
 **File in ingresso.** Regole per ogni file indicato come argomento. Eccezione, in sola lettura: il documento dei requisiti, i contratti, il modello dell'architettura, la cartella delle wave, i file di `options-score.py` e lo YAML di `findings.py add` possono stare anche fuori dalla radice; così la cartella di posta, solo con `mail-ingest.py --allow-outside`.
@@ -1176,7 +1181,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `HALT_REMOVED` | rilievo | fermo tolto senza la risposta dell'utente | `oversight-audit.py` |
 | `HALT_LOG_CORRUPT` | avviso | registro dei fermi illeggibile; l'audit lo riporta come `RULE_NOT_EVALUATED` | `flow-halt.py` |
 | `NOT_HALTED` | `fail` | il flusso non è fermo | `flow-halt.py` |
-| `APPROVAL_STALE` | `fail` | risposta precedente al fermo, già usata, annullata da una richiesta successiva o di un altro flusso | `flow-halt.py`, `rollback-plan-check.py`; nel messaggio di `PROD_APPROVAL_MISSING` |
+| `APPROVAL_STALE` | `fail` | risposta precedente al fermo, già usata, annullata da una richiesta successiva o di un altro flusso | `flow-halt.py`, `rollback-plan-check.py`, `approval.py check`; nel messaggio di `PROD_APPROVAL_MISSING` |
 | `FACT_CONFLICT` | `fail` | fatto già registrato con un altro valore, o che toglierebbe un'approvazione | `flow-profile.py fact` |
 | `FLOW_OPEN` | `fail` | l'esecuzione corrente non è chiusa: lavori attivi (sempre), oppure coda, approvazioni di fase respinte o senza risposta, stato illeggibile (serve `--restart "<motivo>"`) | `flow-profile.py <flusso> --record` |
 | `FLOW_RESTARTED` | avviso; nell'audit regola importante | un'esecuzione abbandonata con `--restart` aveva ancora qualcosa di aperto | `flow-profile.py <flusso> --record`, `oversight-audit.py` |
@@ -1221,6 +1226,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 |---|---|---|---|
 | `PARSE_ERROR` | rilievo | documento fuori dal formato fisso della skill, con la riga | `domain-check.py`, `threat-coverage.py`, `arch-model-validate.py` |
 | `SQL_UNCHECKED` | avviso | con Python precedente alla 3.12 alcuni nomi tra virgolette non sono verificati | `ddl-compile.py` |
+| `OUTSIDE_WINDOW` | `fail` | il sì a un `config apply:` si controlla prima o dopo la finestra scritta nella riga; non si consuma | `approval.py check` |
 | `APPROVAL_MISMATCH` | rilievo o `fail` | l'approvazione non contiene la riga esatta richiesta | `threat-coverage.py`, `approval.py check`, `flow-halt.py` |
 | `PROVIDER_NOT_PINNED` | rilievo | versione del provider senza limite superiore | `iac-structure-check.py` |
 | `MODULE_NOT_PINNED` | rilievo | modulo senza versione fissata | `iac-structure-check.py` |
@@ -1307,7 +1313,7 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `VALIDATE_ERROR` | `fail` | configurazione Terraform non valida | `terraform-run.py` |
 | `PLAN_DESTROYS_RESOURCES` | avviso | il piano distrugge o sostituisce una risorsa: uno per risorsa | `terraform-run.py` |
 | `PLAN_NOT_READ` | `not_run` | piano non letto per intero | `terraform-run.py` |
-| `PLAN_NEEDS_APPROVAL` | `fail` | ambiente di produzione, o che può esserlo, senza approvazione | `terraform-run.py`, `drift.py` |
+| `PLAN_NEEDS_APPROVAL` | `fail` | ambiente di produzione, o che può esserlo, senza approvazione; per `config-check.py check` in ogni ambiente | `terraform-run.py`, `drift.py`, `config-check.py` |
 | `PROVIDER_UNAVAILABLE` | `not_run` | provider o moduli non scaricati | `terraform-run.py`, `drift.py` |
 | `BACKEND_NOT_COMPARED` | avviso | non si può confrontare lo stato con quello di produzione | `terraform-run.py`, `drift.py` |
 | `DRIFT_DETECTED` | `fail` | le risorse vere sono diverse dal codice | `drift.py` |
@@ -1390,6 +1396,102 @@ Codici comuni e codici degli script. I codici che non compaiono qui sono definit
 | `DIFFERENCE_OPEN`, `PORT_BUG`, `CLASSIFICATION_INVALID` | `fail` | differenza senza classe, bug nel nuovo, classe non ammessa o differenza che non si può accettare: una regola nasconde altro, gli orari sono spostati o il nuovo non si ripete uguale | `diff-report.py` |
 | `DIFFERENCE_ACCEPTED`, `CLASSIFICATION_UNUSED` | avviso | differenza accettata dall'utente; classe che non serve più | `diff-report.py` |
 | `OLD_BUG_PRESERVED` | nota | bug del vecchio riprodotto uguale nel nuovo | `diff-report.py` |
+
+**Specialisti: componenti AI e modelli**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `COST_LIMIT_MISSING` | `not_run` | manca `ai.max_total_cost`: nessuna chiamata | `eval-run.py` |
+| `SET_NOT_FIXED` | avviso | il set dei casi non è in un commit, o è diverso dall'ultimo: una soglia abbassata non si vedrebbe | `eval-run.py` |
+| `COST_NOT_MEASURED` | `not_run` | una chiamata non dichiara i token, ha chiavi non previste o un altro modello: ci si ferma | `eval-run.py` |
+| `MODEL_NOT_CALLED` | avviso; `not_run` se non è mai chiamato | un gruppo di casi non chiama mai il modello | `eval-run.py` |
+| `PRICES_UNVERIFIED` | avviso | un prezzo a zero, o prezzi letti da più di 90 giorni | `eval-run.py` |
+| `COST_LIMIT_EXCEEDED` | `fail` | una richiesta costa più di `max_cost_per_request`: ci si ferma lì | `eval-run.py` |
+| `RUN_COST_REACHED`, `TOTAL_COST_REACHED` | avviso, `not_run` | un'altra richiesta potrebbe superare il tetto dell'esecuzione, o quello di tutte insieme | `eval-run.py` |
+| `SPEND_LOG_UNUSABLE` | `not_run` | registro della spesa che non si legge o non si scrive, o in un'altra valuta: nessuna chiamata, lo sistema l'utente | `eval-run.py` |
+| `EVAL_BELOW_THRESHOLD` | `fail` | gruppo o metrica sotto la soglia | `eval-run.py`, `eval-offline.py` |
+| `EVAL_UNSTABLE` | avviso | casi che cambiano esito ripetendoli: contano come non superati | `eval-run.py` |
+| `OUTPUT_CONSTANT` | `fail` | stessa risposta per tutti i casi | `eval-run.py` |
+| `CONTRACT_VIOLATION` | `fail` | righe che non rispettano il contratto dei dati | `data-contract.py` |
+| `LEAKAGE_SUSPECTED` | `fail`, o avviso | esempi, persone o date in comune tra i due insiemi, o colonna che dà già il risultato | `leakage-check.py` |
+| `PREPROCESSING_NOT_CHECKED` | avviso, sempre | le trasformazioni calcolate sui dati interi non si vedono dai file | `leakage-check.py` |
+| `BELOW_BASELINE` | `fail` | il modello non fa meglio della soluzione semplice | `eval-offline.py` |
+| `BASELINE_NOT_DISTINGUISHED` | avviso, `not_run` | il vantaggio sulla soluzione semplice può essere un caso, o la soluzione semplice vale 0 per costruzione | `eval-offline.py` |
+| `METRICS_NOT_FIXED` | `fail`, o `not_run` se non è dimostrato | nessun commit precedente alle predizioni ha queste soglie: `fail` se la storia mostra che sono cambiate dopo | `eval-offline.py` |
+| `METRICS_CHANGED` | avviso | il file delle metriche ha più di un commit: le soglie sono cambiate | `eval-offline.py` |
+| `HISTORY_INCOMPLETE` | `not_run`; avviso in `eval-run.py` | clone parziale: la storia del file non si vede | `eval-offline.py`, `eval-run.py` |
+| `EXAMPLES_DIFFER` | `not_run` | modello, baseline o ripetizione su esempi diversi | `eval-offline.py` |
+| `PII_FOUND` | errore o avviso | dato personale nel set di valutazione o in un evento | `eval-run.py`, `event-schema.py` |
+
+Hanno qui un emittente in più, con lo stesso significato: `RUN_INCOMPLETE` e, con stato `not_run`, `STATE_LOCKED`, `GIT_FAILED` e `GIT_MISSING` (`eval-run.py`: senza repository non c'è dove tenere il conto), `NOT_REPRODUCIBLE` e `NOT_ENOUGH_DATA` (`eval-offline.py`), `DATE_UNCLEAR` (`leakage-check.py`), e nei tre script sui dati `KEY_DUPLICATE`, `NOT_COMPARED`, `TABLE_EMPTY`, `NULL_AMBIGUOUS`, `COLUMN_NOT_COMPARED`.
+
+**Specialisti: misura del prodotto e report**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `EVENT_INVALID` | `fail` | evento fuori dal piano: nome, proprietà o tipo diversi | `event-schema.py` |
+| `EVENT_NOT_SEEN` | avviso, `not_run` | evento del piano mai registrato nella prova | `event-schema.py` |
+| `PROPERTY_NOT_SEEN` | avviso, `not_run` | proprietà facoltativa del piano mai registrata nella prova | `event-schema.py` |
+| `NOT_PERSONAL_CLAIMED` | avviso | proprietà dal nome personale dichiarata non personale, con il motivo scritto in `not_personal_because` | `event-schema.py` |
+| `APPROXIMATION_INVALID` | avviso, `not_run` | campione troppo piccolo per la formula | `sample-size.py` |
+| `DURATION_UNKNOWN` | avviso | manca il traffico al giorno: durata non calcolata | `sample-size.py` |
+| `DURATION_TOO_LONG` | avviso | l'esperimento durerebbe più di 8 settimane | `sample-size.py` |
+| `NULLS_FOUND`, `DUPLICATE_KEYS`, `RELATIONSHIP_BROKEN`, `VALUE_NOT_ACCEPTED` | `fail` | valori assenti, chiave ripetuta, chiave che non esiste nell'altra tabella, valore fuori elenco | `data-tests.py` |
+| `NULL_AS_TEXT` | avviso | parola come `NULL` o `NaN`, contata come testo | `data-tests.py` |
+| `TOTALS_MISMATCH` | `fail`; avviso se ogni gruppo è entro la tolleranza e gli scarti non hanno un verso | totale o gruppo diverso tra modello analitico e fonte | `totals-reconcile.py` |
+| `METRIC_AMBIGUOUS` | `fail`; avviso se le definizioni sono uguali | metrica definita due volte | `totals-reconcile.py` |
+| `NUMBER_INVALID` | `fail` | cella che non è un numero leggibile | `totals-reconcile.py` |
+| `NUMBER_AMBIGUOUS` | avviso, `not_run` | `1.234` o `1,5` senza separatore dichiarato | `totals-reconcile.py` |
+
+Hanno qui un emittente in più: `ROW_COUNT_MISMATCH` e `SAMPLE_INCOMPLETE` (`data-tests.py`, il secondo dà `not_run`); `COLUMN_MISSING`, `COLUMN_NOT_COMPARED`, `TABLE_EMPTY` e `NULL_AMBIGUOUS` (`data-tests.py`, `totals-reconcile.py`); `NOT_COMPARED` e `NOT_ENOUGH_DATA` (`totals-reconcile.py`); `SECRET_SUSPECT` (dà `not_run`) e `NO_SAMPLES` (`event-schema.py`). In `data-tests.py` `TABLE_EMPTY` lascia `pass` se la tabella ha solo la prova `row_count`.
+
+**Specialisti: firmware e applicazioni desktop**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `MEMORY_OVER_BUDGET` | `fail` | regione di memoria oltre il limite | `mem-budget.py` |
+| `MAP_INCOMPLETE` | `not_run` | mappa tagliata: i byte contati sono un minimo | `mem-budget.py` |
+| `SECTION_NOT_PLACED` | `not_run` | sezione caricata fuori da ogni regione | `mem-budget.py` |
+| `REGION_UNBOUNDED` | `not_run` | regione senza una dimensione vera e senza `--limit` | `mem-budget.py` |
+| `LOAD_UNCERTAIN` | avviso | byte contati, ma forse la sezione è `(NOLOAD)` | `mem-budget.py` |
+| `BUDGET_UNCERTAIN` | `not_run` | il limite si supera solo contando byte dubbi | `mem-budget.py` |
+| `STACK_NOT_COUNTED` | avviso | stack e heap non riservati: il margine è più piccolo | `mem-budget.py` |
+| `SIGNATURE_MISSING` | `fail` | nessuna firma con un firmatario | `signature-check.py` |
+| `CODESIGN_INVALID` | `fail` | firma alterata, non attendibile o illeggibile | `signature-check.py` |
+| `CODESIGN_OTHER_SIGNER` | `fail` | firma valida, ma di un altro | `signature-check.py` |
+| `CODESIGN_NOT_VERIFIED` | `not_run` | la validità si controlla solo sul sistema a cui il file è destinato | `signature-check.py` |
+| `CODESIGN_EXTRA_DATA` | avviso | byte nella tabella dei certificati che la firma non copre | `signature-check.py` |
+| `CODESIGN_NO_TIMESTAMP` | avviso | manca la marca temporale: la firma scade con il certificato | `signature-check.py` |
+| `GATEKEEPER_NOT_CHECKED` | avviso | `spctl` giudica solo un `.app` | `signature-check.py` |
+| `INSTALL_FAILED` | `fail` | passo del ciclo fallito, o percorso non creato | `installer-test.py` |
+| `VERIFY_PROVES_NOTHING` | `fail` | la verifica riesce anche prima del passo che deve provare | `installer-test.py` |
+| `INSTALL_LEFTOVERS` | `fail` | percorsi rimasti dopo la disinstallazione | `installer-test.py` |
+| `ENVIRONMENT_NOT_DISPOSABLE` | `not_run` | l'ambiente non è dichiarato usa e getta, o lancia un agente (`CLAUDECODE`): nulla è stato avviato | `installer-test.py` |
+| `ENVIRONMENT_NOT_CLEAN` | `not_run` | un percorso di `paths` esiste già prima di installare | `installer-test.py` |
+| `UPDATE_NOT_TESTED` | `not_run` | aggiornamento non dichiarato | `installer-test.py` |
+| `RESTART_REQUIRED` | avviso | l'installer chiede di riavviare | `installer-test.py` |
+
+**Specialisti: pagine web e server propri**
+
+| Codice | Severità / stato | Significato | Chi lo emette |
+|---|---|---|---|
+| `CWV_POOR` | `fail`; avviso se è il laboratorio e il dato reale è buono | misura oltre la soglia "buona" | `cwv-check.py` |
+| `CWV_NOT_MEASURED` | `not_run` | manca una misura, un dispositivo o una pagina critica | `cwv-check.py` |
+| `STRUCTURED_DATA_INVALID` | `fail`; avviso se manca solo ciò che serve alle pagine dove si compra | JSON-LD illeggibile, proprietà o formato sbagliati | `structured-data-check.py` |
+| `STRUCTURED_DATA_MISSING` | `not_run` | nessun JSON-LD nella pagina indicata | `structured-data-check.py` |
+| `TYPE_NOT_CHECKED` | avviso | tipo che lo script non conosce | `structured-data-check.py` |
+| `CHECK_MODE_FAILED` | `fail` | server non raggiunto, compito fallito, o cartella cambiata durante la prova | `config-check.py` |
+| `CHECK_MODE_BYPASS` | avviso | compito che gira davvero anche in prova; l'elenco non è mai completo | `config-check.py` |
+| `TASKS_NOT_CHECKED` | avviso | compiti saltati, errori ignorati o recuperati, parti senza server, server senza un esito | `config-check.py` |
+| `CERT_EXPIRED`, `CERT_EXPIRING`, `CERT_NOT_YET_VALID`, `CERT_NAME_MISMATCH` | `fail` | scadenza e nome del certificato | `cert-check.py` |
+| `CERT_USAGE_INVALID` | `fail` | il certificato non è per un server | `cert-check.py` |
+| `CERT_ALGORITHM` | `fail`; avviso se il tipo non è riconosciuto | chiave RSA sotto 2048 bit, firma SHA-1 o MD5 | `cert-check.py` |
+| `CERT_CHAIN_INVALID` | `fail`; `not_run` se manca solo una radice nota | catena incompleta o sbagliata | `cert-check.py` |
+| `PRIVATE_KEY_FOUND` | `fail` | chiave privata nel file: non viene letta né mostrata | `cert-check.py` |
+| `UNEXPECTED_OPEN_PORT`, `EXPECTED_PORT_CLOSED` | `fail` | porte diverse da quelle attese | `ports-check.py` |
+| `SCAN_INCOMPLETE` | `not_run`; avviso per UDP o per una sola versione di IP | porte o server che il rilievo non copre | `ports-check.py` |
+
+Hanno qui un emittente in più: `PLAINTEXT_SECRET`, `LINT_ERROR` e `NO_CHECKS_CONFIGURED` (`config-check.py`); `NOT_ENOUGH_DATA` (`config-check.py`, `cwv-check.py`); `NO_FILES` e `FILE_SKIPPED` (`config-check.py`, `structured-data-check.py`); `ENV_NOT_READY` e `TARGET_NOT_ALLOWED` (`cert-check.py`).
 
 **Posta**
 
@@ -1497,6 +1599,30 @@ architecture:                        # facoltativo: strati, dall'alto al basso
     ".github/workflows/rilascio.yml": {production: [deploy-prod], other: [test, build]}
   pipeline_dryrun: {gitlab: [glab, ci, lint, "{file}"]}                                 # facoltativo: solo forme note
   kubeconform: {schemas: strumenti/schemi-k8s, version: "1.31.0"}                       # facoltativo; o network: true
+ai:                                  # facoltativo: componenti che usano un modello di AI
+  max_total_cost: 10.00              # tetto di spesa di tutte le esecuzioni insieme, lo sceglie l'utente; senza, eval-run.py non chiama nulla
+  max_run_cost: 2.00                 # facoltativo: tetto di una sola esecuzione, non oltre quello totale
+  eval_repeat: 3                     # da 2 a 20
+  prices: {currency: EUR, date: 2026-12-20, models: {nome-modello: {input_per_million: 3, output_per_million: 15}}}
+  evals:
+    rimborsi: {command: [node, evals/rimborsi.js], set: evals/rimborsi.yaml, model: nome-modello, timeout_s: 60}
+desktop:                             # facoltativo: applicazione installata
+  signer:                            # il firmatario atteso, per intero
+    windows: "CN=Acme S.r.l., O=Acme S.r.l., L=Milano, S=Milano, C=IT"
+    macos: "Developer ID Application: Acme S.r.l. (AB12CD34EF)"
+  installer:                         # per sistema: windows, macos, linux
+    windows:
+      install: [msiexec, /i, 'dist\ordini-1.4.0.msi', /qn, /norestart]
+      verify: [powershell, -NoProfile, -ExecutionPolicy, Bypass, -File, 'ci\verifica.ps1', "1.4.0"]
+      update: [msiexec, /i, 'dist\ordini-1.5.0.msi', /qn, /norestart]
+      verify_update: [powershell, -NoProfile, -ExecutionPolicy, Bypass, -File, 'ci\verifica.ps1', "1.5.0"]
+      uninstall: [msiexec, /x, 'dist\ordini-1.5.0.msi', /qn, /norestart]
+      paths: ["%ProgramFiles%/Ordini"]
+onprem:                              # facoltativo: configurazione dei server propri, per ambiente
+  ansible:
+    staging: {folder: infra/ansible, playbook: site.yml, inventory: inventari/staging.ini}
+  dsc:
+    staging: {folder: infra/dsc/staging}
 release:                             # facoltativo; `signer` serve per rilasciare
   non_production: [demo]             # ambienti che l'utente dichiara non di produzione
   platforms: [linux/amd64]           # solo per le immagini: ognuna vuole i suoi controlli
@@ -1559,6 +1685,9 @@ user_approvals:                      # punti [A] (protetti: si possono solo aggi
 - `release.non_production`: nel dubbio un ambiente è di produzione. Non lo sono solo i nomi noti (`dev`, `test`, `qa`, `staging`, `preprod`, `local` e simili) e quelli elencati qui dall'utente; lo è comunque chi ha lo stesso indirizzo di una produzione. L'ambiente delle prove di rilascio si chiama `staging`. La stessa regola vale per rilasci, piani Terraform, prove di carico, di ripristino e di migrazione.
 - `release.platforms`: `sbom` e `sbom-scan` di un'immagine devono essere `pass` per ognuna. `release.signer`: l'unica identità di cui il gate accetta la firma, confrontata per intero; `{version}` è il solo segnaposto. Li decide l'utente.
 - `porting.modules.<nome>`: `{old, new, sources, compare_stderr, timeout_s}`. `old` e `new` sono liste di argomenti, mai una riga di shell, e girano nella radice: l'ingresso arriva su stdin e si confrontano stdout e codice d'uscita. `sources: {old: [...], new: [...]}` elenca il codice di ogni lato, con almeno una voce ciascuno: se cambia, i risultati sono vecchi (`RESULT_STALE`). Il confronto si può fare anche senza, ma il gate della wave non lo accetta. `compare_stderr` vale `false`, `timeout_s` 10 (al massimo 600). I comandi sono eseguiti: li scrive il manager, mai un agente di porting.
+- `ai` (`eval-run.py`): `command` riceve un caso su stdin e risponde in JSON con i token consumati; `set` è il file dei casi; il modello deve avere un prezzo in `prices`, con la data in cui è stato letto. `max_total_cost` vale per tutte le esecuzioni insieme: ogni chiamata si scrive prima di partire in `avt/ai-spesa.jsonl`, nella cartella comune di git, e una mai chiusa conta il suo costo massimo. Lì il registro non si versiona ed è lo stesso per tutti i rami e i worktree; un altro clone ha un conto suo. `max_run_cost` ferma prima una singola esecuzione. Una chiave ripetuta in `project.yaml` ferma `eval-run.py`: di due tetti varrebbe l'ultimo. Formato dei casi nella skill `ai-integration`.
+- `desktop.installer` (`installer-test.py`): i comandi sono liste di argomenti; le variabili d'ambiente si espandono solo in `paths` e nel nome del programma. `update` e `verify_update` stanno insieme; ogni verifica deve fallire prima del suo passo, o non prova nulla. Niente parte se l'ambiente non è dichiarato usa e getta (7.3).
+- `onprem` (`config-check.py`): `playbook` e `inventory` sono relativi a `folder`. `lint` non si collega ai server; `check` chiede sempre un'`action` con la riga che stampa, legata all'impronta della cartella e del programma che parte. Se riesce restituisce `apply_command`, che non lancia: per applicare serve un altro sì, con la riga `config apply:` e la finestra, valido una volta sola (`approval.py check --once`).
 
 **Bersaglio del livello 4 (`--target`)**: è il nome di una voce di `environments`. È rifiutato con `TARGET_NOT_ALLOWED` se:
 - si chiama `production` o ha lo stesso host e la stessa porta della produzione (80 e 443 valgono come una sola; gli indirizzi locali valgono come un solo host; un IPv6 che contiene un IPv4 vale come quell'IPv4), oppure l'indirizzo della produzione non è leggibile;
@@ -1645,7 +1774,7 @@ flows:
       - id: rilascio
         lead: DeliveryLead
         steps:
-          - parallel: [InfrastructureProvisioning, ContainerOrchestration]
+          - parallel: [InfrastructureProvisioning, OnPremInfrastructure, ContainerOrchestration]
             optional: true
           - [SupplyChainSecurity]
           - [DeploymentOrchestrator]                     # staging; la produzione è il task rilascio-produzione
@@ -1719,8 +1848,10 @@ rules:
     reviewers: [DataEncodingFormat]
   - match: {content_patterns: ["ctypes", "cffi", "wasm", "WebAssembly.", "JNI", "System.loadLibrary", "import \"C\"", "extern \"C\"", "extern \"system\"", "#[no_mangle]", "pyo3", "#[pyfunction]", "#[pymodule]", "pybind11", "napi", "Napi::", "node_api.h", "DllImport", "LibraryImport"]}
     reviewers: [LanguageInteroperability]
-  - match: {globs: [".github/workflows/**", ".gitlab-ci.yml", "azure-pipelines.yml", "**/Dockerfile", "**/Dockerfile.*", "**/Containerfile", "**/*.tf", "**/k8s/**", "**/helm/**"]}
+  - match: {globs: [".github/workflows/**", ".gitlab-ci.yml", "azure-pipelines.yml", "**/Dockerfile", "**/Dockerfile.*", "**/Containerfile", "**/*.tf", "**/k8s/**", "**/helm/**", "**/ansible/**", "**/dsc/**", "**/playbooks/**", "**/roles/*/tasks/**"]}
     reviewers: [CICDRelease]
+  - match: {globs: ["**/prompts/**", "**/*.prompt"]}     # un prompt è codice, anche in un file .md
+    reviewers: [SecuritySAST, TestingRegression]
   - match: {tags: [pii, payments]}                       # tag assegnati in architettura ai componenti
     reviewers: [ComplianceRegulatory]
   - match: {tags: [hot_path], requirements_category: [prestazioni]}

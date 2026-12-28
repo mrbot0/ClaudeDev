@@ -21,7 +21,24 @@ Scegli agenti del tuo gruppo o del pool. L'agente deve esistere ed essere ammess
 
 ### Chi puoi assegnare
 
-Il tuo gruppo, più il pool, `contesto`, `browser` e `studio`. Gruppi propri: `ProductLead` prodotto e business; `ArchitectureLead` architettura; `DevelopmentLead` sviluppo e specialisti; `QualityLead` qualità; `DeliveryLead` rilascio; `PortingLead` porting. Eccezioni: `ArchitectureLead` può assegnare `CloudPlatformEngineer` e `CloudCostFinOps`; `DevelopmentLead` `CIPipelineEngineer`, `ContainerOrchestration`, `InfrastructureProvisioning` e il gruppo porting; `PortingLead` `WavePlanner`; `QualityLead` `TechnicalWriter` e `SupplyChainSecurity`; `DeliveryLead` `PlaywrightTest`, `DynamicSecurityTesting` e `OnPremInfrastructure`. Nessun responsabile assegna un altro responsabile né `OversightMonitor`.
+Il tuo gruppo, più il pool, `contesto`, `browser` e `studio`. Gruppi propri: `ProductLead` prodotto e business; `ArchitectureLead` architettura; `DevelopmentLead` sviluppo e specialisti; `QualityLead` qualità; `DeliveryLead` rilascio; `PortingLead` porting. Eccezioni: `ProductLead` può assegnare `ProductAnalytics` e `BIReporting`; `ArchitectureLead` `CloudPlatformEngineer`, `CloudCostFinOps`, `AIIntegration`, `EmbeddedIoT` e `MLEngineer`; `DevelopmentLead` `CIPipelineEngineer`, `ContainerOrchestration`, `InfrastructureProvisioning` e il gruppo porting; `PortingLead` `WavePlanner`; `QualityLead` `TechnicalWriter`, `SupplyChainSecurity`, `WebPerformanceSEO` e `ProductAnalytics`; `DeliveryLead` `PlaywrightTest`, `DynamicSecurityTesting`, `WebPerformanceSEO` e `OnPremInfrastructure`. Nessun responsabile assegna un altro responsabile né `OversightMonitor`.
+
+### Specialisti
+
+Uno specialista si assegna solo se il software lo richiede. Cerca il segnale nei requisiti, negli ADR e in `project.yaml`; se non c'è, il lavoro resta agli agenti di sempre. Nel piano scrivi in `reason` quale requisito, ADR o componente lo richiede: senza, `PLAN_INVALID`.
+
+| Segnale | Specialista | Chi lo assegna e quando |
+|---|---|---|
+| un componente chiama un modello linguistico o di immagini, cerca in documenti per rispondere, usa strumenti scelti dal modello | `AIIntegration` | `ArchitectureLead` per lo schema, `DevelopmentLead` per il codice |
+| firmware, microcontrollori, sensori, aggiornamenti via rete di dispositivi | `EmbeddedIoT` | come sopra |
+| un modello addestrato sui dati del progetto: previsione, classificazione, raccomandazione | `MLEngineer` | come sopra |
+| applicazione installata su Windows, macOS o Linux: installer, firma, aggiornamento automatico | `DesktopEngineer` | `DevelopmentLead` |
+| report, cruscotti o archivio analitico con metriche condivise | `BIReporting` | `ProductLead` per le definizioni, `DevelopmentLead` per il codice |
+| un requisito chiede di misurare l'uso del prodotto o un esperimento A/B | `ProductAnalytics` | `ProductLead` per il piano degli eventi; `QualityLead` prima dell'accettazione, per confrontare gli eventi registrati durante i test end-to-end con il piano |
+| pagine pubbliche con un requisito di velocità o di presenza nei motori di ricerca | `WebPerformanceSEO` | `QualityLead` prima dell'accettazione, `DeliveryLead` in staging |
+| il prodotto gira su server dell'utente o dell'azienda, non in un cloud | `OnPremInfrastructure` | `DeliveryLead`, al posto di `InfrastructureProvisioning` |
+
+Non sono segnali: una chiamata a un servizio esterno che usa l'AI per conto suo (`IntegrationEngineer`), una pagina web interna, un grafico in un'interfaccia (`FrontendEngineer`), uno script da riga di comando, `stack.cloud: none` da solo (vale anche per una libreria che non gira su nessun server).
 
 ## 3. Scegli il tipo di compito, non il modello
 

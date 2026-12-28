@@ -25,10 +25,13 @@ GATE_PHASES = {"rilascio": ("rilascio", "rilascio-produzione")}
 BUDGET_LINE = re.compile(r"budget run: ([0-9]{1,15})")
 DEPLOY_LINE = re.compile(r"deploy production: \S.*")
 RESUME_PREFIX = "flow resume: "
-_ACTION_LINE = re.compile(
+_ACTION = (
     r"(?:budget run|flow resume|accept risk|accept difference|skip equivalence|deploy production|zap [a-z]+|git push"
-    r"|pr (?:create|comment|review|label|merge)|terraform (?:plan|apply)|irreversible migration): *\S.*"
-    r"|(?:npm|python|cargo|go): \S+ \S+ -> \S.*", re.IGNORECASE)  # aggiornamento major di deps-update.py
+    r"|pr (?:create|comment|review|label|merge)|terraform (?:plan|apply)|config (?:check|apply)|irreversible migration): *\S.*"
+    r"|(?:npm|python|cargo|go): \S+ \S+ -> \S.*")  # aggiornamento major di deps-update.py
+_ACTION_LINE = re.compile(_ACTION, re.IGNORECASE)
+_ACTION_INSIDE = re.compile(rf"[\s\"'`«(](?:{_ACTION})", re.IGNORECASE)
+_WINDOW = re.compile(r".* window:([^\s/]+)/([^\s/]+)")
 _PLACEHOLDER_ID = "APR-0000"
 
 
@@ -79,6 +82,49 @@ def _check_kind(meta: dict) -> None:
                         "un'`approval` chiude solo la sua fase: serve una voce a parte, `--kind action`")
 
 
+def _check_action(meta: dict, body: str) -> None:
+    """La riga di un'azione conta solo da sola in `question`: altrove il sì dell'utente non varrebbe, e lo si
+    saprebbe dopo averglielo chiesto."""
+    asked = question_lines(meta)
+    lines = [line for line in asked if _ACTION_LINE.fullmatch(line)]
+    if not lines:
+        lost = [row for row in (text.strip().strip("`") for text in body.splitlines()) if _ACTION_LINE.fullmatch(row)]
+        lost += [line for line in asked if _ACTION_INSIDE.search(line)]
+        if lost:
+            raise _fail("SCHEMA_INVALID", f"Campo 'question': la riga da autorizzare (`{clip(lost[0])}`) vale solo da sola su "
+                        "una riga di `question`, scritto con `question: |`: non nel testo, né in fondo a una frase")
+    for line in lines:
+        if window(line) == ():
+            raise _fail("SCHEMA_INVALID", "Campo 'question': in fondo a `config apply:` serve ` window:<inizio>/<fine>`, due "
+                        "orari ISO 8601 con il fuso, il primo prima del secondo")
+
+
+def window(line: str) -> tuple[datetime, datetime] | tuple[()] | None:
+    """La finestra di una riga `config apply:`, `()` se manca o non si legge, `None` per le altre azioni."""
+    if not line.lower().startswith("config apply:"):
+        return None
+    found = _WINDOW.fullmatch(line)
+    try:
+        start, end = (clock.parse_iso(text) for text in found.groups()) if found else (None, None)
+    except AvtError:
+        return ()
+    return (start, end) if start and start < end else ()
+
+
+def check_window(line: str) -> None:
+    """Il sì ad applicare vale solo negli orari che l'utente ha letto: fuori è `OUTSIDE_WINDOW`."""
+    found = window(line)
+    if found is None:
+        return
+    now = clock.now()
+    if found and found[0] <= now < found[1]:
+        return
+    raise _fail("OUTSIDE_WINDOW", "La riga non dice una finestra leggibile: serve un sì nuovo" if not found else
+                f"La finestra approvata non è ancora aperta: comincia alle {clock.iso(found[0])}, ora sono le {clock.iso(now)}"
+                if now < found[0] else
+                f"La finestra approvata è passata: finiva alle {clock.iso(found[1])}, ora sono le {clock.iso(now)}. Serve un sì nuovo")
+
+
 def _read(path: Path) -> tuple[dict, str]:
     try:
         return read_entry(path)
@@ -110,6 +156,8 @@ def create(root: Path, phase: str, kind: str, message_file: Path,
         _check_options(meta)
     if kind == "approval":
         _check_kind(meta)
+    if kind == "action":
+        _check_action(meta, body)
     if len(deploy_lines(meta)) > 1:
         raise _fail("SCHEMA_INVALID", "Campo 'question': una sola riga `deploy production:` per domanda, "
                     "ogni rilascio vuole il suo sì")

@@ -97,6 +97,15 @@ NUCLEUS_AGENTS: list[str] = [
     "platform-porting",
     "database-porting",
     "port-equivalence-verifier",
+    # fase 2F
+    "ai-integration",
+    "bi-reporting",
+    "desktop-engineer",
+    "embedded-iot",
+    "ml-engineer",
+    "on-prem-infrastructure",
+    "product-analytics",
+    "web-performance-seo",
 ]
 NUCLEUS_SKILLS: list[str] = [
     "deterministic-checks",
@@ -206,6 +215,15 @@ NUCLEUS_SKILLS: list[str] = [
     "platform-porting",
     "port-equivalence",
     "porting-plan",
+    # fase 2F
+    "ai-integration",
+    "bi-reporting",
+    "desktop-engineering",
+    "embedded-iot",
+    "ml-engineering",
+    "on-prem-infrastructure",
+    "product-analytics",
+    "web-performance-seo",
 ]
 FULL = ["new-project", "feature", "fix", "review", "release", "port", "ingest-docs", "mail", "status", "resume"]
 STUBS = ["studio", "business", "browser", "calibrate", "local-mode"]

@@ -160,7 +160,23 @@ SCRIPTS = ["skills/team-protocol/scripts/memory.py", "skills/coordination-board/
            "skills/database-porting/scripts/data-verify.py",
            "skills/port-equivalence/scripts/input-capture.py",
            "skills/port-equivalence/scripts/diff-harness.py",
-           "skills/port-equivalence/scripts/diff-report.py"]
+           "skills/port-equivalence/scripts/diff-report.py",
+           "skills/ai-integration/scripts/eval-run.py",
+           "skills/ml-engineering/scripts/data-contract.py",
+           "skills/ml-engineering/scripts/leakage-check.py",
+           "skills/ml-engineering/scripts/eval-offline.py",
+           "skills/product-analytics/scripts/event-schema.py",
+           "skills/product-analytics/scripts/sample-size.py",
+           "skills/bi-reporting/scripts/data-tests.py",
+           "skills/bi-reporting/scripts/totals-reconcile.py",
+           "skills/embedded-iot/scripts/mem-budget.py",
+           "skills/desktop-engineering/scripts/signature-check.py",
+           "skills/desktop-engineering/scripts/installer-test.py",
+           "skills/web-performance-seo/scripts/cwv-check.py",
+           "skills/web-performance-seo/scripts/structured-data-check.py",
+           "skills/on-prem-infrastructure/scripts/config-check.py",
+           "skills/on-prem-infrastructure/scripts/cert-check.py",
+           "skills/on-prem-infrastructure/scripts/ports-check.py"]
 
 READ_ONLY_COMMANDS = {
     "skills/team-protocol/scripts/memory.py": ["board-read", "--agent", "BackendEngineer"],
@@ -378,6 +394,24 @@ READ_ONLY_COMMANDS = {
         ["--module", "m", "--inputs", "a"],
     "skills/port-equivalence/scripts/diff-report.py":
         ["--results", "a"],
+    # eval-run e installer-test avviano comandi del progetto: qui contano solo i controlli che precedono l'avvio
+    "skills/ai-integration/scripts/eval-run.py": ["--set", "a"],
+    "skills/ml-engineering/scripts/data-contract.py": ["--data", "a.csv", "--contract", "c.yaml"],
+    "skills/ml-engineering/scripts/leakage-check.py": ["--train", "a.csv", "--test", "b.csv", "--target", "y"],
+    "skills/ml-engineering/scripts/eval-offline.py": ["--predictions", "a.csv", "--baseline", "b.csv", "--metrics", "m.yaml"],
+    "skills/product-analytics/scripts/event-schema.py": ["--plan", "p.yaml"],
+    "skills/product-analytics/scripts/sample-size.py":
+        ["--metric", "proportion", "--baseline", "0.1", "--mde", "0.02"],
+    "skills/bi-reporting/scripts/data-tests.py": ["--data", "a", "--tests", "t.yaml"],
+    "skills/bi-reporting/scripts/totals-reconcile.py": ["--model", "a", "--source", "b", "--metrics", "m.yaml"],
+    "skills/embedded-iot/scripts/mem-budget.py": ["--map", "a.map"],
+    "skills/desktop-engineering/scripts/signature-check.py": ["--file", "a.exe"],
+    "skills/desktop-engineering/scripts/installer-test.py": [],
+    "skills/web-performance-seo/scripts/cwv-check.py": ["--measures", "m.yaml"],
+    "skills/web-performance-seo/scripts/structured-data-check.py": ["--file", "a.html"],
+    "skills/on-prem-infrastructure/scripts/config-check.py": ["lint", "--tool", "ansible", "--env", "staging"],
+    "skills/on-prem-infrastructure/scripts/cert-check.py": ["--file", "a.pem"],
+    "skills/on-prem-infrastructure/scripts/ports-check.py": ["--expected", "a.yaml", "--scan", "s.txt", "--format", "ss"],
 }
 
 

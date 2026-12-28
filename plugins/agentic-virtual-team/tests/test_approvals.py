@@ -178,7 +178,8 @@ def _action_lines():
     out = [dast.approval_line("full", "https://s.example.com"), "budget run: 5000000",
            threats.acceptance_line("M-06", row), "accept difference: ordini sha256:0a1b", "skip equivalence: ordini", "git push: h/a/b ramo 0a1b",
            "pr merge: h/a/b #12 squash 0a1b", "terraform plan: infra/prod",
-           "terraform apply: infra/prod 0a1b", "irreversible migration: 0042 (1.4.0)"]
+           "terraform apply: infra/prod 0a1b", "config check: staging ansible infra/a sha256:0a",
+           "config apply: staging ansible infra/a sha256:0a window:2026-10-17T10:00+02:00/2026-10-17T11:00+02:00", "irreversible migration: 0042 (1.4.0)"]
     out += [depupdate.approval_line(eco, "web", "@a/b", "1.4.0", "2.0.0") for eco in depupdate._NAMES]
     return out + [oversight.resume_line(code) for code in oversight.HALT_CODES]
 
@@ -249,3 +250,55 @@ def test_a_yes_can_be_marked_once(project_root, tmp_path):
     with pytest.raises(AvtError) as e:
         approvals.mark_used(project_root, apr, "altro")
     assert e.value.code == "APPROVAL_STALE" and approvals.used(project_root, apr) == "1.4.0 in production"
+
+
+@pytest.mark.parametrize("window, text", [
+    ("2026-01-12T22:00+01:00/2026-01-12T23:00+01:00", "è passata"), ("2026-10-17T10:00:01+02:00/2026-10-17T11:00+02:00", "non è ancora"),
+    ("2026-10-17T09:00+02:00/2026-10-17T10:00+02:00", "è passata")])
+def test_an_apply_is_only_for_its_window(project_root, tmp_path, run_script, window, text):
+    """Fuori dalla finestra che l'utente ha letto il sì non vale, e non si consuma."""
+    import subprocess
+    subprocess.run(["git", "init", "-q", str(project_root)], check=True)
+    line = f"config apply: staging ansible infra/a sha256:0a window:{window}"
+    apr = create(project_root, "rilascio", "action", _msg(tmp_path, _asking(line).replace("id: A,", "id: approve,")))
+    record(project_root, apr, "approve")
+    code, out = run_script(SCRIPT, "--root", str(project_root), "check", "--id", apr, "--line", line, "--once")
+    assert code == 1 and out["details"][0]["code"] == "OUTSIDE_WINDOW" and text in out["details"][0]["message"]
+    assert _meta(project_root, apr)[0].get("used") is None
+
+
+@pytest.mark.parametrize("window", ["", " window:domani", " window:2026-10-17T10:00/2026-10-17T11:00",
+                                    " window:2026-10-17T11:00+02:00/2026-10-17T10:00+02:00"])
+def test_an_apply_must_say_its_window(project_root, tmp_path, window):
+    with pytest.raises(AvtError, match="window") as e:
+        create(project_root, "rilascio", "action", _msg(tmp_path, _asking("config apply: staging ansible infra/a sha256:0a" + window)))
+    assert e.value.code == "SCHEMA_INVALID"
+
+
+@pytest.mark.parametrize("question, body", [
+    ("Provo la configurazione?", "Riga:\n`config check: staging ansible infra/a sha256:0a`\n"),
+    ("Provo? config check: staging ansible infra/a sha256:0a", ""),
+    ("Provo?\n`config check: staging ansible infra/a sha256:0a`", ""), ("Provo \"config check: staging ansible infra/a\"?", "")])
+def test_an_action_line_out_of_place_is_refused_at_once(project_root, tmp_path, question, body):
+    """La riga vale solo da sola in `question`: lo si dice prima di disturbare l'utente, non dopo il suo sì."""
+    text = APPROVAL_MSG.replace("Approvi l'architettura B?", repr(question)) + body
+    with pytest.raises(AvtError, match="question") as e:
+        create(project_root, "rilascio", "action", _msg(tmp_path, text))
+    assert e.value.code == "SCHEMA_INVALID"
+
+
+def test_check_once_spends_the_yes(project_root, tmp_path, run_script):
+    """`--once` segna il sì come usato: un secondo controllo, con o senza `--once`, non autorizza più niente."""
+    import subprocess
+    subprocess.run(["git", "init", "-q", str(project_root)], check=True)
+    line = "config apply: staging ansible infra/a sha256:0a window:2026-10-17T09:30+02:00/2026-10-17T10:30+02:00"
+    apr = create(project_root, "rilascio", "action", _msg(tmp_path, _asking(line).replace("id: A,", "id: approve,")))
+    record(project_root, apr, "approve")
+
+    def check(text, *more):
+        code, out = run_script(SCRIPT, "--root", str(project_root), "check", "--id", apr, "--line", text, *more)
+        return code, [d["code"] for d in out["details"]]
+    assert check(line) == (0, []) and check(line) == (0, [])
+    assert check("config apply: altro", "--once") == (1, ["APPROVAL_MISMATCH"])
+    assert check(line, "--once") == (0, [])
+    assert check(line, "--once") == check(line) == (1, ["APPROVAL_STALE"])

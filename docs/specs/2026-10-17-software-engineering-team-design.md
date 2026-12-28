@@ -297,6 +297,8 @@ Per questo **tutti gli agenti dichiarano il modello con l'alias** (`haiku`/`sonn
 
 **Agentic Virtual Team** è distribuito come famiglia di plugin con prefisso comune [scelta di progetto]: `agentic-virtual-team` (nucleo: manager, contesto e conoscenza, prodotto, architettura, sviluppo, qualità nuovi), `agentic-virtual-team-review` (i 24 esistenti), `agentic-virtual-team-delivery`, `agentic-virtual-team-porting`, `agentic-virtual-team-specialists`. Ogni plugin contiene i propri agenti, skill e script deterministici. Se serve un agente non installato, il responsabile lo segnala all'utente.
 
+Finché i gruppi si costruiscono, anche rilascio, porting e specialisti stanno in `agentic-virtual-team`: la divisione si fa alla fine.
+
 Regole di distribuzione:
 - I nomi dei plugin non iniziano con `claude-`: `claude plugin validate` li rifiuta.
 - I cinque revisori esistenti che servono al nucleo (`BestPracticeIdiomatic`, `TestingRegression`, `SecuritySAST`, `RefactoringSynthesizer`, `ModelBudgetMeta`) stanno per ora in `agentic-virtual-team`. Passano a `agentic-virtual-team-review` insieme agli altri solo se un agente può precaricare le skill di un altro plugin; finché non è verificato, restano dove sono.
@@ -1075,7 +1077,7 @@ La definizione dettagliata delle **skill** di ogni agente (contenuto di ogni `SK
 
 ### 15.4 Stato della costruzione
 
-Agenti costruiti: **83 su 99**. "Costruito" vuol dire presente nel plugin con le sue skill; tutto il resto di questo documento è progetto.
+Agenti costruiti: **91 su 99**. "Costruito" vuol dire presente nel plugin con le sue skill; tutto il resto di questo documento è progetto.
 
 | Gruppo | Costruiti | Mancano |
 |---|---|---|
@@ -1088,7 +1090,7 @@ Agenti costruiti: **83 su 99**. "Costruito" vuol dire presente nel plugin con le
 | Revisori esistenti | tutti: 23, più `ContextKnowledge` contato sopra | — |
 | Rilascio e operazioni | `CIPipelineEngineer`, `InfrastructureProvisioning`, `ContainerOrchestration`, `SupplyChainSecurity`, `DeploymentOrchestrator`, `ObservabilitySRE`, `IncidentResponse`, `CloudCostFinOps`, `SupportTriage`, `TechnicalWriter` | — |
 | Porting | `CodePorting`, `PlatformPorting`, `DatabasePorting`, `PortEquivalenceVerifier` | — |
-| Specialisti condizionali | — | tutti (8) |
+| Specialisti condizionali | `AIIntegration`, `EmbeddedIoT`, `WebPerformanceSEO`, `ProductAnalytics`, `DesktopEngineer`, `MLEngineer`, `OnPremInfrastructure`, `BIReporting` | — |
 | Supervisione | `OversightMonitor` | — |
 | Browser, business, studio | — | tutti (2, 4, 2) |
 
@@ -1096,8 +1098,9 @@ Agenti costruiti: **83 su 99**. "Costruito" vuol dire presente nel plugin con le
 - **Script:** ci sono tutti quelli citati dalle skill del nucleo. Quelli degli agenti mancanti si costruiscono con il loro agente.
 - **Mai provati con lo strumento vero**, solo con programmi finti: `uv`, `poetry`, `cargo`, `go`, `osv-scanner`, `devcontainer`, `semgrep`, ZAP, `infracost`, `actionlint`, `hadolint`, `tflint` e `checkov`. `explain-read.py` non è mai stato provato su un piano di un PostgreSQL vero, né `ddl-compile.py --engine postgres` con un contenitore vero. Non provati nemmeno `.msg` e `.pst` reali e `conftest`. Del gruppo 2D: `syft`, `cosign`, `promtool`, `k6`, `kubeconform`, `helm`, `act`, `glab`, `markdownlint-cli2`, gli screenshot con Playwright e i backend remoti di Terraform. `terraform` 1.9.8 è stato usato davvero, ma non con provider di un cloud. `registry-check.py` ed `eol-check.py` sono provati sui servizi veri.
 - **Porting:** le schede di conversione verso PostgreSQL non sono mai state provate su Oracle, SQL Server, MySQL, Db2 o PostgreSQL veri; i riferimenti per Go, Kotlin, COBOL e VB6 non sono mai stati compilati. Il confronto di equivalenza è provato tra Python e Node su Windows.
+- **Specialisti:** nessun fornitore di AI, Mac, installer, Windows Sandbox, linker GNU, Ansible o server DSC veri; i formati vengono dalla documentazione. Le firme di Windows sono provate su programmi veri, i certificati su siti pubblici.
 - **Consegna (`pr-gitops`)**: i comandi del capitolo 4 sono provati come scritti in un repository temporaneo, con un server git locale e un `gh` finto che registra argomenti e testo; le opzioni sono confrontate con `gh` 2.90. Mai provati contro GitHub vero, `glab` e `az`.
-- **Lavori rimandati sul nucleo:** costo di lettura degli scalari YAML molto lunghi; un solo lettore YAML protetto per tutti i moduli; prova di FIFO e collegamenti simbolici su Linux e macOS prima di una pubblicazione.
+- **Lavori rimandati sul nucleo:** costo di lettura degli scalari YAML molto lunghi; un solo lettore YAML protetto per tutti i moduli, che rifiuti anche le chiavi ripetute (oggi lo fa solo chi usa `strictyaml.py`: altrove vince l'ultima, in silenzio); prova di FIFO e collegamenti simbolici su Linux e macOS prima di una pubblicazione.
 
 ### 15.5 Registro delle lacune
 
@@ -1118,7 +1121,7 @@ Punti che la specifica lasciava aperti, emersi durante la costruzione del nucleo
 | G11 | tipo di progetto e voci coperte dell'intake | chiusa | 02 §4.1 |
 | G12 | origine dei testi del pacchetto di contesto | chiusa | 00 §3.7, 02 §4.2 |
 | G13 | lunghezza dei messaggi e soglie dell'OCR | chiusa: costanti, non parametri | 00 §12.2 |
-| G14 | formati di posta e script degli agenti mancanti | posta e gruppi 2C, 2D e 2E fatti; gli altri script arrivano con i loro gruppi (punto 2 di 15.3) | 15.4 |
+| G14 | formati di posta e script degli agenti mancanti | posta e gruppi 2C, 2D, 2E e 2F fatti; gli altri script arrivano con i loro gruppi (punto 2 di 15.3) | 15.4 |
 | G15 | categorie dei requisiti non funzionali | chiusa | 03 §4.2 |
 | G16 | riconoscimento dei termini di dominio | chiusa | 00 §4, 03 §4.2 |
 | G17 | legame tra componenti e requisiti | chiusa | 04 §3.1 |

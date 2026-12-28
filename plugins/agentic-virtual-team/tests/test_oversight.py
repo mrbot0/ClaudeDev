@@ -527,7 +527,7 @@ def test_clear_needs_a_real_answer(repo, monkeypatch, tmp_path):
     refused(repo, halt_apr(repo, monkeypatch, tmp_path, 6, line, "reject"), "APPROVAL_NEGATIVE")
     refused(repo, halt_apr(repo, monkeypatch, tmp_path, 6, "Approvi la fase?", kind="approval"),
             "APPROVAL_NOT_FOUND")
-    refused(repo, halt_apr(repo, monkeypatch, tmp_path, 6, f"non {line}"), "APPROVAL_MISMATCH")
+    refused(repo, halt_apr(repo, monkeypatch, tmp_path, 6, f"non-{line}"), "APPROVAL_MISMATCH")
     good = halt_apr(repo, monkeypatch, tmp_path, 7, line)
     oversight.clear_halt(repo, good)
     assert not halted(repo)

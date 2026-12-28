@@ -22,8 +22,10 @@ rules:
     reviewers: [DataEncodingFormat]
   - match: {content_patterns: ["ctypes", "cffi", "wasm", "WebAssembly.", "JNI", "System.loadLibrary", "import \"C\"", "extern \"C\"", "extern \"system\"", "#[no_mangle]", "pyo3", "#[pyfunction]", "#[pymodule]", "pybind11", "napi", "Napi::", "node_api.h", "DllImport", "LibraryImport"]}
     reviewers: [LanguageInteroperability]
-  - match: {globs: [".github/workflows/**", ".gitlab-ci.yml", "azure-pipelines.yml", "**/Dockerfile", "**/Dockerfile.*", "**/Containerfile", "**/*.tf", "**/k8s/**", "**/helm/**"]}
+  - match: {globs: [".github/workflows/**", ".gitlab-ci.yml", "azure-pipelines.yml", "**/Dockerfile", "**/Dockerfile.*", "**/Containerfile", "**/*.tf", "**/k8s/**", "**/helm/**", "**/ansible/**", "**/dsc/**", "**/playbooks/**", "**/roles/*/tasks/**"]}
     reviewers: [CICDRelease]
+  - match: {globs: ["**/prompts/**", "**/*.prompt"]}     # un prompt è codice, anche in un file .md
+    reviewers: [SecuritySAST, TestingRegression]
   - match: {tags: [pii, payments]}                       # tag assegnati in architettura ai componenti
     reviewers: [ComplianceRegulatory]
   - match: {tags: [hot_path], requirements_category: [prestazioni]}

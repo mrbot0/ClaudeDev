@@ -63,6 +63,10 @@ Gli ID dei task di fase sono l'ID della fase; il lavoro di wave usa `Wnn-Tnn`, i
 | requisiti | `requisiti` | `Prototyping` | `implement_with_design` |
 | architettura | `architettura` | `ArchitectureLead`, `ArchitectureModeling`, `DomainModeling`, `APIDesign`, `ThreatModeling`, `IaCArchitect`, `DevilsAdvocate` | `design` |
 | architettura | `architettura` | `TechnologyAdvisor` | `design` (`classify` per una libreria minore) |
+| requisiti | `requisiti` | `ProductAnalytics`, `BIReporting`, se nel piano di `ProductLead` | `summarize`, `design` |
+| architettura | `architettura` | `AIIntegration`, `EmbeddedIoT`, `MLEngineer`, se nel piano di `ArchitectureLead` | `design` |
+| accettazione, rilascio | ID della fase | `WebPerformanceSEO`, se nel piano del responsabile | `review` |
+| accettazione | `accettazione` | `ProductAnalytics`, se esiste un piano degli eventi | `review` |
 | piano | `piano` | `DevelopmentLead`, `WavePlanner` | `design` |
 | piano (`port`) | `piano` | `PortingLead` | `design` |
 | piano | `piano` | `RiskRegister` | `summarize` |
@@ -72,7 +76,7 @@ Gli ID dei task di fase sono l'ID della fase; il lavoro di wave usa `Wnn-Tnn`, i
 | ogni fase e ogni wave, prima del gate | ID della fase o `Wnn-audit` | `OversightMonitor` | `review` |
 | rilascio | `rilascio` | `DeliveryLead` | `design` |
 | rilascio | `rilascio` | `SupplyChainSecurity`, `DynamicSecurityTesting` | `review` |
-| rilascio | `rilascio` | `InfrastructureProvisioning`, `ContainerOrchestration`, `CIPipelineEngineer`, `DeploymentOrchestrator` (staging), `ObservabilitySRE` | `integration` |
+| rilascio | `rilascio` | `InfrastructureProvisioning` o `OnPremInfrastructure` (server propri), `ContainerOrchestration`, `CIPipelineEngineer`, `DeploymentOrchestrator` (staging), `ObservabilitySRE` | `integration` |
 | rilascio | `rilascio-produzione` | `DeploymentOrchestrator`, solo per la produzione; poi `ObservabilitySRE` | `integration` |
 | rilascio, o quando l'utente segnala un incidente | `rilascio-produzione` | `IncidentResponse` (`rilascio` per i soli runbook) | `debug` (`design` per runbook e postmortem) |
 | su richiesta, con segnalazioni degli utenti | `rilascio` | `SupportTriage` | `classify` |
@@ -193,7 +197,7 @@ Usa il messaggio preparato da `ProjectReporter`, mai un riassunto a memoria. Una
 
 ## Agenti non installati
 
-Un agente è "non installato" quando la pagina del flusso in `references/flows/` lo marca "(non nel nucleo)" (per esempio `OnPremInfrastructure`). Quando il flusso lo richiede:
+Un agente è "non installato" quando la pagina del flusso in `references/flows/` lo marca "(non nel nucleo)". Quando il flusso lo richiede:
 
 1. dichiaralo all'utente in una riga;
 2. salta il passo (non metterlo in coda, non sostituirlo con un altro agente);

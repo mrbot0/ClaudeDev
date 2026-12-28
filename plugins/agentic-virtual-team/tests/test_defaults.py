@@ -19,5 +19,13 @@ def test_model_ranges_are_those_of_the_agent_cards():
                 default = re.search(r"predefinito `(\w+)`", line)
                 if span and default:
                     found[agent] = (span[1], default[1], span[2])
-    assert len(found) > 50
+        rows = [[cell.strip(" *`") for cell in line.strip().strip("|").split("|")]
+                for line in page.read_text(encoding="utf-8").splitlines() if line.startswith("|")]
+        names: list[str] = []
+        for row in rows:  # file 09, A.2: un agente per colonna
+            names = row[1:] if row[0] == "Voce" else names
+            if row[0] == "Modelli":
+                found.update({name: tuple(span.split("–")) for name, span in zip(names, row[1:])
+                              if name in DEFAULT_MODEL_RANGES and re.fullmatch(r"\w+–\w+–\w+", span)})
+    assert len(found) > 58 and "BIReporting" in found
     assert {name: DEFAULT_MODEL_RANGES[name] for name in found} == found

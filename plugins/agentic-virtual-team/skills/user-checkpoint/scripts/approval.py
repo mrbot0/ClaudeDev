@@ -12,7 +12,7 @@ from avt.result import Result, Status, run_cli  # noqa: E402
 from avt.text import clip  # noqa: E402
 
 TOOL = "approval"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 
 def handler(args) -> Result:
@@ -32,7 +32,14 @@ def handler(args) -> Result:
         if approvals.missing_lines(root, args.id, [line], ("action",)):
             raise AvtError("APPROVAL_MISMATCH", f"{args.id} non autorizza questa azione: la domanda "
                            f"non contiene, da sola su una riga, `{clip(line)}`", status="fail")
-        return Result(TOOL, VERSION, Status.PASS, f"{args.id} autorizza questa azione", [])
+        spent = approvals.used(root, args.id)
+        if spent is not None:
+            raise AvtError("APPROVAL_STALE", f"{args.id} è già servita: {clip(spent)}", status="fail")
+        approvals.check_window(line)
+        if args.once:
+            approvals.mark_used(root, args.id, line)
+        return Result(TOOL, VERSION, Status.PASS, f"{args.id} autorizza questa azione"
+                      + (", una volta sola: il sì ora è usato" if args.once else ""), [])
     items = approvals.pending(root)
     return Result(TOOL, VERSION, Status.PASS, f"{len(items)} approvazioni in attesa", [],
                   extra={"pending": items})
@@ -54,6 +61,7 @@ def main() -> int:
     p = sub.add_parser("check")
     p.add_argument("--id", required=True)
     p.add_argument("--line", required=True)
+    p.add_argument("--once", action="store_true", help="segna il sì come usato: da lanciare subito prima dell'azione")
     return run_cli(TOOL, VERSION, parser, handler)
 
 
