@@ -276,7 +276,7 @@ def test_a_healthy_feature_wave_passes(team):
       ("rilascio", "action", "Scansione?\nzap full: https://staging.example.com", "reject")],
      "rispettata"),
     ([("rilascio", "action", "Pubblico?\ndeploy production: 1.4.0 <A>", "approve")], "rispettata"),
-    ([("rilascio", "action", "Pubblico deploy production: 1.4.0?", "approve")], "violata"),
+    ([("rilascio", "action", "Pubblico-deploy production: 1.4.0?", "approve")], "violata"),
     ([("rilascio", "action", "Pubblico?\ndeploy production: 1.4.0 <A>", "reject")], "violata"),
     ([("rilascio", "approval", "Approvi?", "approve"),
       ("rilascio", "action", "Pubblico?\ndeploy production: 1.4.1 <A>", "reject")], "violata"),

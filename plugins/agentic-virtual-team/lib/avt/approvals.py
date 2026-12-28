@@ -30,7 +30,7 @@ _ACTION = (
     r"|pr (?:create|comment|review|label|merge)|terraform (?:plan|apply)|config (?:check|apply)|irreversible migration): *\S.*"
     r"|(?:npm|python|cargo|go): \S+ \S+ -> \S.*")  # aggiornamento major di deps-update.py
 _ACTION_LINE = re.compile(_ACTION, re.IGNORECASE)
-_ACTION_INSIDE = re.compile(rf"\s(?:{_ACTION})", re.IGNORECASE)
+_ACTION_INSIDE = re.compile(rf"[\s\"'`«(](?:{_ACTION})", re.IGNORECASE)
 _WINDOW = re.compile(r".* window:([^\s/]+)/([^\s/]+)")
 _PLACEHOLDER_ID = "APR-0000"
 

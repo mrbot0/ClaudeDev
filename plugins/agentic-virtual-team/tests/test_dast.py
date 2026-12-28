@@ -242,7 +242,7 @@ def test_full_scan_needs_its_own_approval(project_root, monkeypatch):
     # ogni risposta diversa da `approve` non autorizza
     later = _approval(project_root, good, "later", ("approve", "later", "reject"))
     assert full(later) == "APPROVAL_NEGATIVE"
-    for question in ("Approvi il rilascio?", f"Autorizzi {line}", f"{line}?", f"{line}/area",
+    for question in ("Approvi il rilascio?", f"Autorizzi-{line}", f"{line}?", f"{line}/area",
                      f"zap baseline: {URL}", f"ZAP FULL: {URL}", f"{line}:8443", "zap full: https://altro.test"):
         assert full(_approval(project_root, question)) == "SCAN_NEEDS_APPROVAL", question
     assert zap.calls == []

@@ -277,7 +277,8 @@ def test_an_apply_must_say_its_window(project_root, tmp_path, window):
 
 @pytest.mark.parametrize("question, body", [
     ("Provo la configurazione?", "Riga:\n`config check: staging ansible infra/a sha256:0a`\n"),
-    ("Provo? config check: staging ansible infra/a sha256:0a", "")])
+    ("Provo? config check: staging ansible infra/a sha256:0a", ""),
+    ("Provo?\n`config check: staging ansible infra/a sha256:0a`", ""), ("Provo \"config check: staging ansible infra/a\"?", "")])
 def test_an_action_line_out_of_place_is_refused_at_once(project_root, tmp_path, question, body):
     """La riga vale solo da sola in `question`: lo si dice prima di disturbare l'utente, non dopo il suo sì."""
     text = APPROVAL_MSG.replace("Approvi l'architettura B?", repr(question)) + body

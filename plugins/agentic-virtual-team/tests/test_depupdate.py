@@ -375,7 +375,7 @@ def test_major_needs_an_approval_that_names_it(repo, npm):
     assert "approve" in details[0].message and "reject" in details[0].message
     assert json.loads((repo / proposal).read_text(encoding="utf-8"))["updates"][0]["approval_line"] == line
     for wrong in ("npm: @types/alfa 1.0.0 -> 2.0.0", "npm: alfa 1.0.0 -> 2.0.0-rc.1", "alfa 2.0.0",
-                  "Aggiornare beta a 2.0.0 e alfa?", f"Non fare {line}", f"{line} e altro",
+                  "Aggiornare beta a 2.0.0 e alfa?", f"Non-{line}", f"{line} e altro",
                   "npm: alfa 1.0.1 -> 2.0.0", "python: alfa 1.0.0 -> 2.0.0"):
         assert _codes(depupdate.apply(repo, proposal, "deps/alfa2", _approve(repo, wrong))[1]) == [
             "MAJOR_NEEDS_APPROVAL"], wrong

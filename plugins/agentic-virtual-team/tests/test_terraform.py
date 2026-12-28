@@ -287,7 +287,7 @@ def test_production_needs_its_own_approval(infra, monkeypatch, call):
     tf = Terraform(monkeypatch, plan=(0, [_summary()]), state=(0, "a.b"))
     assert _refused(call, infra, "production") == "PLAN_NEEDS_APPROVAL"
     for question in ("deploy production: 1.2.0", f"terraform plan: staging {STAGING}", LINE + "x",
-                     f"Autorizzi {LINE}"):
+                     f"Autorizzi-{LINE}"):
         assert _refused(call, infra, "production", approval=_approval(infra, question)) == "PLAN_NEEDS_APPROVAL"
     assert _refused(call, infra, "production", approval=_approval(infra, LINE, "reject")) == "APPROVAL_NEGATIVE"
     assert _refused(call, infra, "production", approval=_approval(infra, LINE, None)) == "APPROVAL_PENDING"

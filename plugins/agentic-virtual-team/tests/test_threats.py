@@ -142,7 +142,7 @@ def test_pending_acceptance_is_reported(project_root):
     ("approve", "action", "accept risk: M-06", "APPROVAL_MISMATCH"),
     ("approve", "action", LINE.replace("6", "5", 1), "APPROVAL_MISMATCH"),
     ("approve", "action", LINE + "0", "APPROVAL_MISMATCH"),
-    ("approve", "action", "non " + LINE, "APPROVAL_MISMATCH")])
+    ("approve", "action", "non-" + LINE, "APPROVAL_MISMATCH")])
 def test_acceptance_needs_the_answer_of_the_user(project_root, answer, kind, line, code):
     model = _change("APR-0001", _approval(project_root, answer, kind, line))
     result = _check(project_root, model)
